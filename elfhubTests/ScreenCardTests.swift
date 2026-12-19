@@ -594,6 +594,32 @@ struct ScreenCardPresenterTests {
         #expect(!speechProvider.playedSentences.joined().contains("Passport"))
     }
 
+    /// The sentence that opens a card is still kept in the reply's lesson
+    /// recording: both wait on the same sentence being played.
+    @Test func theSentenceThatOpensACardIsKeptForTheLessonToo() async {
+        let companionEventBus = CompanionEventBus()
+        var shownCardCount = 0
+        let eventSubscription = companionEventBus.events.sink { companionEvent in
+            if case .replyCardShownOnScreen = companionEvent { shownCardCount += 1 }
+        }
+        defer { eventSubscription.cancel() }
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: SilentSpeechSynthesisProvider())
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: companionEventBus,
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: speechProvider,
+            replyCardPlace: .screen,
+            replyCardFileLocator: .none
+        )
+        streamingReplyPresenter.receive(replyTextDelta: Self.replyWithChecklist)
+        streamingReplyPresenter.finish(finalSpokenText: Self.replyWithChecklist)
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(shownCardCount == 1)
+        #expect(streamingReplyPresenter.speechRecording?.recordedSentences.map(\.text) == speechProvider.playedSentences)
+        #expect(speechProvider.playedSentences.contains { $0.contains("(the checklist is on screen)") })
+    }
+
     @Test func eachCardCarriesItsReplyAndItsPlaceInIt() async {
         let companionEventBus = CompanionEventBus()
         var shownCards: [ScreenReplyCard] = []
@@ -806,7 +832,7 @@ struct ScreenCardCutOffSpeechTests {
         streamingSpeechPlayer.enqueue(
             sentence: "The second sentence.",
             onSentenceStarted: { shownNotepadLineCount += 1 },
-            onlyWhenSentencePlays: { openedCardCount += 1 }
+            onSentencePlayed: { _ in openedCardCount += 1 }
         )
         streamingSpeechPlayer.stop()
         // With no utterance left, a sentence's own actions run now; what
@@ -814,7 +840,7 @@ struct ScreenCardCutOffSpeechTests {
         streamingSpeechPlayer.enqueue(
             sentence: "A sentence after the stop.",
             onSentenceStarted: { shownNotepadLineCount += 1 },
-            onlyWhenSentencePlays: { openedCardCount += 1 }
+            onSentencePlayed: { _ in openedCardCount += 1 }
         )
         #expect(shownNotepadLineCount == 2)
         #expect(openedCardCount == 0)
@@ -828,12 +854,46 @@ struct ScreenCardCutOffSpeechTests {
         streamingSpeechPlayer.enqueue(sentence: "The first sentence.")
         streamingSpeechPlayer.enqueue(
             sentence: "The second sentence.",
-            onlyWhenSentencePlays: { playedSentencesWhenTheActionRan = speechProvider.playedSentences }
+            onSentencePlayed: { _ in playedSentencesWhenTheActionRan = speechProvider.playedSentences }
         )
         streamingSpeechPlayer.finishUtterance()
         await waitUntil { !streamingSpeechPlayer.isSpeaking }
         #expect(playedSentencesWhenTheActionRan == ["The first sentence."])
         #expect(speechProvider.playedSentences == ["The first sentence.", "The second sentence."])
+    }
+
+    /// A card opens after the notepad lines its sentence shows, so it is
+    /// placed below them.
+    @Test func whatWaitsForASentenceRunsAfterItsNotepadLinesShow() async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        streamingSpeechPlayer.startUtterance(using: speechProvider)
+        var actionsInTheOrderTheyRan: [String] = []
+        streamingSpeechPlayer.enqueue(
+            sentence: "The sentence with a notepad line and a card.",
+            onSentenceStarted: { actionsInTheOrderTheyRan.append("notepad line") },
+            onSentencePlayed: { _ in actionsInTheOrderTheyRan.append("card") }
+        )
+        streamingSpeechPlayer.finishUtterance()
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(actionsInTheOrderTheyRan == ["notepad line", "card"])
+    }
+
+    /// A sentence with no words that only carries what waits for it still
+    /// takes its turn, after what was queued before it.
+    @Test func aWordlessSentenceThatOnlyWaitsToBePlayedStillTakesItsTurn() async {
+        let speechProvider = SilentSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        streamingSpeechPlayer.startUtterance(using: speechProvider)
+        var playedSentencesWhenTheActionRan: [String]?
+        streamingSpeechPlayer.enqueue(sentence: "The first sentence.")
+        streamingSpeechPlayer.enqueue(
+            sentence: "  ",
+            onSentencePlayed: { _ in playedSentencesWhenTheActionRan = speechProvider.playedSentences }
+        )
+        streamingSpeechPlayer.finishUtterance()
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(playedSentencesWhenTheActionRan == ["The first sentence."])
     }
 }
 

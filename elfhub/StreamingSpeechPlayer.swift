@@ -38,15 +38,18 @@ final class StreamingSpeechPlayer {
     var onSentenceSpeechProgress: ((_ sentence: String, _ revealedCharacterCount: Int) -> Void)?
 
     /// A sentence waiting to be spoken. Empty text is never synthesized —
-    /// it only runs its start action, after the sentences queued before it.
+    /// it only runs its start and played actions, after the sentences queued
+    /// before it.
     private struct QueuedSentence {
         let identifier = UUID()
         let text: String
         /// Asked right before the sentence plays; false skips it (a consent
         /// prompt for a card the user already answered).
         var isStillWanted: (@MainActor () -> Bool)? = nil
-        /// Told the speech it plays with as it starts (nil: skipped), so a
-        /// reply can keep the audio its voice made (lessons).
+        /// Told the speech it plays with as it starts (nil: skipped), after
+        /// its start actions and only if it plays, so a reply can keep the
+        /// audio its voice made (lessons) and open what the sentence
+        /// announces only once it is heard (cards on screen).
         var onPlayed: ((PreparedSpeech?) -> Void)? = nil
     }
 
@@ -60,10 +63,9 @@ final class StreamingSpeechPlayer {
     private let onDeviceFallbackProvider: SpeechSynthesisProvider
     private var sentenceContinuation: AsyncStream<QueuedSentence>.Continuation?
     /// Start actions of the current utterance's sentences that haven't
-    /// started yet, in order. `runsWhenSpeechIsCutOff` is false for an
-    /// action that only makes sense once the sentence is heard: stopping
-    /// drops it instead of running it.
-    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void, runsWhenSpeechIsCutOff: Bool)] = []
+    /// started yet, in order. (What waits for a sentence to be heard is its
+    /// `onPlayed`, which stopping drops with the sentence.)
+    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void)] = []
     private var playbackTask: Task<Void, Never>?
     private var activeSpeechProvider: SpeechSynthesisProvider?
     /// Identifies the current utterance so a stopped one finishing late can't
@@ -114,18 +116,17 @@ final class StreamingSpeechPlayer {
 
     /// Queues a sentence. `onSentenceStarted` runs right before it plays —
     /// or when speech is stopped first. `onSentencePlayed` gets the speech it
-    /// plays with, only if it plays. `onlyWhenSentencePlays` runs right
-    /// before it plays (after `onSentenceStarted`) and never otherwise: when
-    /// speech is stopped first, or there is no utterance to join, it is
-    /// dropped, so what the sentence announces never shows up unsaid.
+    /// plays with right before it plays (after `onSentenceStarted`) and never
+    /// otherwise: when speech is stopped first, or there is no utterance to
+    /// join, it is dropped, so what the sentence announces never shows up
+    /// unsaid.
     func enqueue(
         sentence: String,
         onSentenceStarted: (() -> Void)? = nil,
-        onSentencePlayed: ((PreparedSpeech?) -> Void)? = nil,
-        onlyWhenSentencePlays: (() -> Void)? = nil
+        onSentencePlayed: ((PreparedSpeech?) -> Void)? = nil
     ) {
         let trimmedSentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSentence.isEmpty || onSentenceStarted != nil || onlyWhenSentencePlays != nil else { return }
+        guard !trimmedSentence.isEmpty || onSentenceStarted != nil || onSentencePlayed != nil else { return }
         guard let sentenceContinuation else {
             // No utterance to join (speech was stopped): show what this
             // sentence carries now; what waits for it to be heard never runs.
@@ -134,10 +135,7 @@ final class StreamingSpeechPlayer {
         }
         let queuedSentence = QueuedSentence(text: trimmedSentence, onPlayed: onSentencePlayed)
         if let onSentenceStarted {
-            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted, true))
-        }
-        if let onlyWhenSentencePlays {
-            pendingSentenceStartActions.append((queuedSentence.identifier, onlyWhenSentencePlays, false))
+            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted))
         }
         sentenceContinuation.yield(queuedSentence)
     }
@@ -262,13 +260,13 @@ final class StreamingSpeechPlayer {
         }
     }
 
-    /// Speech was cut off: the actions of sentences that never played run
-    /// now (their notepad lines still show), except those that wait for
-    /// their sentence to be heard, which are dropped.
+    /// Speech was cut off: the start actions of sentences that never played
+    /// run now (their notepad lines still show); what waits for them to be
+    /// heard (`onPlayed`) goes with them.
     private func runPendingSentenceStartActions() {
         let pendingActions = pendingSentenceStartActions
         pendingSentenceStartActions.removeAll()
-        for pendingSentenceStartAction in pendingActions where pendingSentenceStartAction.runsWhenSpeechIsCutOff {
+        for pendingSentenceStartAction in pendingActions {
             pendingSentenceStartAction.action()
         }
     }
@@ -314,9 +312,8 @@ final class StreamingSpeechPlayer {
             if let isStillWanted = currentSentence.isStillWanted, !isStillWanted() {
                 preparedSpeech = nil
             }
-            currentSentence.onPlayed?(preparedSpeech)
-
             runSentenceStartActions(ofSentenceWithIdentifier: currentSentence.identifier)
+            currentSentence.onPlayed?(preparedSpeech)
             if preparedSpeech != nil, !hasAnnouncedSpeechStart {
                 hasAnnouncedSpeechStart = true
                 onSpeechStarted?()
@@ -592,24 +589,29 @@ final class StreamingReplyPresenter {
         let replyCardScreenRevealer = self.replyCardScreenRevealer
         let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
         let trimmedSentence = spokenSentenceSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var onSentencePlayed: ((PreparedSpeech?) -> Void)?
+        var recordedSentenceIndex: Int?
         if let speechRecording, !trimmedSentence.isEmpty {
-            let recordedSentenceIndex = speechRecording.sentenceQueued(trimmedSentence)
-            onSentencePlayed = { preparedSpeech in
-                speechRecording.sentencePlayed(atIndex: recordedSentenceIndex, preparedSpeech: preparedSpeech)
-            }
+            recordedSentenceIndex = speechRecording.sentenceQueued(trimmedSentence)
         }
+        let replySpeechRecording = self.speechRecording
+        let sentenceWaitsToBePlayed = recordedSentenceIndex != nil || !screenCardsMentioned.isEmpty
         streamingSpeechPlayer.enqueue(
             sentence: spokenSentenceSegment.text,
             onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) },
-            onSentencePlayed: onSentencePlayed,
-            // As its mention starts, and only if it is really said: a reply
-            // cut off before then (Esc, push-to-talk, a typed message, the
-            // Dictate key, the voice switched off) leaves the card in the
-            // chat, never on screen.
-            onlyWhenSentencePlays: screenCardsMentioned.isEmpty
-                ? nil
-                : { replyCardScreenRevealer?.reveal(screenCardsMentioned) }
+            onSentencePlayed: sentenceWaitsToBePlayed
+                ? { preparedSpeech in
+                    if let recordedSentenceIndex {
+                        replySpeechRecording?.sentencePlayed(atIndex: recordedSentenceIndex, preparedSpeech: preparedSpeech)
+                    }
+                    // As its mention starts, and only if it is really said: a
+                    // reply cut off before then (Esc, push-to-talk, a typed
+                    // message, the Dictate key, the voice switched off) leaves
+                    // the card in the chat, never on screen.
+                    if !screenCardsMentioned.isEmpty {
+                        replyCardScreenRevealer?.reveal(screenCardsMentioned)
+                    }
+                }
+                : nil
         )
     }
 

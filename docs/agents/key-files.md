@@ -141,7 +141,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~2,220 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2,290 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -164,11 +164,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~700 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions (`onlyWhenSentencePlays`: dropped, not run, when speech is cut off), `onUtteranceFinished`
-  for an utterance that ended on its own, `onSentencePlayed` and `onUtteranceEnded` for a lesson's recording; `StreamingReplyPresenter`
-  (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with
-  spoken updates off; its `speechRecording`; in a spoken turn decides once per card whether it opens on screen and opens it with its
-  mention) and `NotepadItemRevealer`.
+  utterances and per-sentence start actions, `onSentencePlayed` (after them, dropped, not run, when speech is cut off: a lesson's recording
+  and a card's reveal), `onUtteranceFinished` for an utterance that ended on its own, `onUtteranceEnded` for a lesson's recording;
+  `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech
+  around hand-overs with spoken updates off; its `speechRecording`; in a spoken turn decides once per card whether it opens on screen and
+  opens it with its mention) and `NotepadItemRevealer`.
 - **`SpeakableMarkdown.swift`** (~190 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
   headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and, where an
   `elfhub-` card's fence closes, its `ReplyCardKind.spokenMention(shownIn:)`, by its `ReplyCardPlace` or a per-card
@@ -545,7 +545,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ReplyCardChecklist`'s `togglingItem(atIndex:)`,
   `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
   parsed once per message and text version). Shared by chat replies and cards on screen (S4), result pages (W2) later.
-- **`ReplyCardViews.swift`** (~670 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
+- **`ReplyCardViews.swift`** (~725 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
   markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu),
   `ReplyCardContentView` (a card's content without frame, shared with cards on screen; tickable checklist boxes when given
   `onToggleChecklistItem`), `ReplyCardText` (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid`

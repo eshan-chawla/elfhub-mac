@@ -1529,7 +1529,8 @@
   an on-screen kind (`ReplyCardPlace.place(forCardOfKind:)`) that parses within the limits, while the reply isn't stopped and
   there is a screen; otherwise "(the table is in the chat)" — a malformed or over-limit card shows as text there, and the plan,
   files, question and sources stay there. Captions follow the same decision. With the voice on, the card is attached to that
-  same sentence (`StreamingSpeechPlayer.enqueue(sentence:onlyWhenSentencePlays:)`): `ReplyCardScreenRevealer` emits
+  same sentence (`StreamingSpeechPlayer.enqueue(sentence:onSentencePlayed:)`, which also keeps the sentence's audio for a
+  lesson and runs after the sentence's notepad lines show): `ReplyCardScreenRevealer` emits
   `.replyCardShownOnScreen(ScreenReplyCard)` right before the sentence plays and never when speech is stopped first (push-to-talk,
   the Dictate key, a typed message, the voice switched off, Esc) or no utterance is left — unlike notepad lines, which still show
   when speech is cut. With the voice off or speech held for screen work, the card opens at once. `abandon()` (Esc, an
