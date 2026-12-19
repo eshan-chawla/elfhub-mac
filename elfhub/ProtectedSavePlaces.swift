@@ -130,6 +130,26 @@ nonisolated enum ProtectedSavePlaces {
         return nil
     }
 
+    /// Files that hold logins, tokens or keys: their card and a parked task
+    /// show only line numbers and key names, never values.
+    static let credentialFileNames: Set<String> = [".netrc", ".git-credentials", ".npmrc", ".pypirc"]
+    static let credentialPathEndings: [[String]] = [[".aws", "credentials"], [".docker", "config.json"], [".config", "gh", "hosts.yml"]]
+    /// What's in .ssh that isn't a key: settings and public keys.
+    static let sshFilesThatArentKeys: Set<String> = ["config", "known_hosts", "known_hosts.old", "authorized_keys", "authorized_keys2", "environment", "rc"]
+
+    /// How a credential file's values are hidden, or nil when it isn't one.
+    static func credentialMasking(forPath path: String) -> ProtectedSaveDiff.ValueMasking? {
+        let foldedComponents = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.pathComponents.map { $0.lowercased() }
+        guard let fileName = foldedComponents.last else { return nil }
+        if fileName == ".netrc" { return .netrcWords }
+        if credentialFileNames.contains(fileName) { return .keyNames }
+        if credentialPathEndings.contains(where: { pathEnds(foldedComponents, with: $0) }) { return .keyNames }
+        if foldedComponents.dropLast().contains(".ssh"), !sshFilesThatArentKeys.contains(fileName), !fileName.hasSuffix(".pub") {
+            return .everything
+        }
+        return nil
+    }
+
     /// Whether the path's last components are these ("*" ends a name pattern).
     static func pathEnds(_ foldedComponents: [String], with endingComponents: [String]) -> Bool {
         guard foldedComponents.count >= endingComponents.count else { return false }
@@ -223,8 +243,12 @@ nonisolated struct ProtectedSave: Codable, Equatable, Sendable {
     let dialogApplicationName: String?
     /// What the place is ("SSH keys and settings").
     let protectedPlace: String
-    /// The whole new text of an Elf's save; nil for a Save dialog (the app writes it).
+    /// The whole new text of an Elf's save; nil for a Save dialog (the app
+    /// writes it) and for a credential file, whose text is kept in memory
+    /// only (`ProtectedSaveCredentialTexts`) so a parked card never stores it.
     let newText: String?
+    /// A credential file's new text, by its SHA-256, in memory only; nil otherwise.
+    var newTextSHA256InMemory: String? = nil
     /// The file's content when the card was made (nil: there was no file):
     /// the save goes ahead only while it is still exactly that.
     let previousContentSHA256: String?
@@ -235,19 +259,33 @@ nonisolated struct ProtectedSave: Codable, Equatable, Sendable {
 
     /// A save by an Elf's folder tool, with its diff from the file as it is now.
     /// `previousContent` is the file's bytes as they are now (nil: no file).
+    /// A credential file's values are hidden on the card, and its new text is
+    /// kept in memory only, out of the payload a parked task saves.
+    @MainActor
     static func elfSave(path: String, protectedPlace: String, previousContent: Data?, newText: String, origin: ElfChangeLogEntry.Origin) -> ProtectedSave {
         let previousText = previousContent.flatMap { String(data: $0, encoding: .utf8) }
-        return ProtectedSave(
+        let valueMasking = ProtectedSavePlaces.credentialMasking(forPath: path)
+        var protectedSave = ProtectedSave(
             path: path,
             dialogFileName: nil,
             dialogFolderName: nil,
             dialogApplicationName: nil,
             protectedPlace: protectedPlace,
-            newText: newText,
+            newText: valueMasking == nil ? newText : nil,
             previousContentSHA256: previousContent.map { ElfChangeLog.sha256(of: $0) },
-            diffSummary: ProtectedSaveDiff.summary(previousText: previousText, newText: newText),
+            diffSummary: ProtectedSaveDiff.summary(previousText: previousText, newText: newText, valueMasking: valueMasking),
             origin: origin
         )
+        if valueMasking != nil {
+            protectedSave.newTextSHA256InMemory = ProtectedSaveCredentialTexts.keep(newText)
+        }
+        return protectedSave
+    }
+
+    /// The text this save writes: its own, or a credential file's from memory.
+    @MainActor
+    var textToSave: String? {
+        newText ?? newTextSHA256InMemory.flatMap(ProtectedSaveCredentialTexts.text(forSHA256:))
     }
 
     /// A save through an app's Save dialog.
@@ -268,11 +306,26 @@ nonisolated struct ProtectedSave: Codable, Equatable, Sendable {
 
 /// Every added and removed line of a save, for its card.
 nonisolated enum ProtectedSaveDiff {
-    static func summary(previousText: String?, newText: String) -> String {
+    /// How a credential file's lines are shown: never their values.
+    enum ValueMasking: Equatable, Sendable {
+        /// "key = (hidden)", a section's "[name]", braces as they are.
+        case keyNames
+        /// .netrc's words: "machine … login … password …".
+        case netrcWords
+        /// A key file: nothing but "(hidden)".
+        case everything
+    }
+
+    static func summary(previousText: String?, newText: String, valueMasking: ValueMasking? = nil) -> String {
         let newLines = lines(of: newText)
+        let hiddenValuesNote = valueMasking == nil ? "" : " (values hidden)"
         guard let previousText else {
             let lineWord = newLines.count == 1 ? "line" : "lines"
-            return "A new file, \(newLines.count) \(lineWord):\n" + newLines.map { "+ " + $0 }.joined(separator: "\n")
+            guard let valueMasking else {
+                return "A new file, \(newLines.count) \(lineWord):\n" + newLines.map { "+ " + $0 }.joined(separator: "\n")
+            }
+            return "A new file, \(newLines.count) \(lineWord)\(hiddenValuesNote):\n"
+                + newLines.enumerated().map { "+ line \($0.offset + 1): " + maskedLine($0.element, valueMasking: valueMasking) }.joined(separator: "\n")
         }
         let previousLines = lines(of: previousText)
         let lineDifference = newLines.difference(from: previousLines)
@@ -285,10 +338,43 @@ nonisolated enum ProtectedSaveDiff {
             }
         }
         guard !removedLines.isEmpty || !addedLines.isEmpty else { return "No change to its text." }
-        let countLine = "\(addedLines.count) \(addedLines.count == 1 ? "line" : "lines") added, \(removedLines.count) removed:"
-        let shownChanges = removedLines.sorted { $0.offset < $1.offset }.map { "− line \($0.offset + 1): " + $0.line }
-            + addedLines.sorted { $0.offset < $1.offset }.map { "+ line \($0.offset + 1): " + $0.line }
+        let countLine = "\(addedLines.count) \(addedLines.count == 1 ? "line" : "lines") added, \(removedLines.count) removed\(hiddenValuesNote):"
+        func shown(_ line: String) -> String {
+            valueMasking.map { maskedLine(line, valueMasking: $0) } ?? line
+        }
+        let shownChanges = removedLines.sorted { $0.offset < $1.offset }.map { "− line \($0.offset + 1): " + shown($0.line) }
+            + addedLines.sorted { $0.offset < $1.offset }.map { "+ line \($0.offset + 1): " + shown($0.line) }
         return countLine + "\n" + shownChanges.joined(separator: "\n")
+    }
+
+    /// A key name is shown only when it can't be a value in disguise: short,
+    /// and made of the characters keys are made of.
+    private static let keyNamePattern = #"^[A-Za-z0-9_.\-/@ ]{1,40}$"#
+    private static let netrcKeywords: Set<String> = ["machine", "default", "login", "password", "account", "macdef"]
+
+    static func maskedLine(_ line: String, valueMasking: ValueMasking) -> String {
+        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+        if trimmedLine.isEmpty { return "(blank)" }
+        switch valueMasking {
+        case .everything:
+            return "(hidden)"
+        case .netrcWords:
+            return trimmedLine.split(whereSeparator: \.isWhitespace)
+                .map { netrcKeywords.contains($0.lowercased()) ? String($0) : "…" }
+                .joined(separator: " ")
+        case .keyNames:
+            // Braces and brackets alone (JSON's structure) are shown as they are.
+            if trimmedLine.allSatisfy({ "{}[],".contains($0) }) { return trimmedLine }
+            // A section's name: "[default]".
+            if trimmedLine.hasPrefix("["), trimmedLine.hasSuffix("]") {
+                let sectionName = String(trimmedLine.dropFirst().dropLast())
+                if sectionName.range(of: keyNamePattern, options: .regularExpression) != nil { return trimmedLine }
+            }
+            guard let separatorIndex = trimmedLine.firstIndex(where: { $0 == "=" || $0 == ":" }) else { return "(hidden)" }
+            let keyName = trimmedLine[..<separatorIndex].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            guard keyName.range(of: keyNamePattern, options: .regularExpression) != nil else { return "(hidden)" }
+            return keyName + " " + String(trimmedLine[separatorIndex]) + " (hidden)"
+        }
     }
 
     private static func lines(of text: String) -> [String] {
@@ -344,8 +430,11 @@ final class ProtectedSavePerformer: ElfEffectPerforming {
     /// much later): the folder is still granted for writing, the path still
     /// lands where it did, and the file still holds what the diff was made from.
     func preconditionFailure(for payload: ProtectedSave, elf: Elf) async -> String? {
-        guard let path = payload.path, payload.newText != nil else {
+        guard let path = payload.path, payload.origin != nil else {
             return "a Save dialog's save is done by the screen agent's own step."
+        }
+        guard payload.textToSave != nil else {
+            return "its new text was kept only in memory, and elfhub was restarted since the card was shown. ask for it again."
         }
         let currentAccess = (grants: elf.home.readFolderGrants(), forbiddenFolders: [elf.home.directory])
         guard let resolvedURL = try? ElfFolderTools.resolvedURL(
@@ -374,7 +463,7 @@ final class ProtectedSavePerformer: ElfEffectPerforming {
     }
 
     func perform(_ payload: ProtectedSave, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
-        guard let path = payload.path, let newText = payload.newText, let origin = payload.origin else {
+        guard let path = payload.path, let newText = payload.textToSave, let origin = payload.origin else {
             return ElfEffectPerformanceResult(happened: false, resultText: "a Save dialog's save is done by the screen agent's own step.")
         }
         do {
@@ -610,5 +699,23 @@ nonisolated enum SaveDialogFolder {
             return (nil, protectedPopUp.value)
         }
         return (nil, nil)
+    }
+}
+
+/// A credential file's new text, kept in memory only between its card and
+/// its save, by its SHA-256: the card and a parked task's saved payload
+/// never hold it. Gone when elfhub quits (the save is then asked again).
+@MainActor
+enum ProtectedSaveCredentialTexts {
+    private static var textsBySHA256: [String: String] = [:]
+
+    static func keep(_ text: String) -> String {
+        let textSHA256 = ElfChangeLog.sha256(of: Data(text.utf8))
+        textsBySHA256[textSHA256] = text
+        return textSHA256
+    }
+
+    static func text(forSHA256 textSHA256: String) -> String? {
+        textsBySHA256[textSHA256]
     }
 }

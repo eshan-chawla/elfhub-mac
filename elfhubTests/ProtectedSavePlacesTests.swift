@@ -102,6 +102,52 @@ struct ProtectedSavePlacesTests {
         #expect(removedSummary.contains("− line 2: b"))
     }
 
+    /// A credential file's card shows line numbers and key names, never a value, and its text isn't in the payload.
+    @Test func credentialFilesShowOnlyLineNumbersAndKeyNames() throws {
+        let origin = ElfChangeLogEntry.Origin.turn(conversationIdentifier: nil)
+        let awsSave = ProtectedSave.elfSave(
+            path: "/Users/someone/.aws/credentials",
+            protectedPlace: "AWS credentials",
+            previousContent: Data("[default]\naws_access_key_id = AKIAOLDOLD\n".utf8),
+            newText: "[default]\naws_access_key_id = AKIANEWNEW\naws_secret_access_key = s3cr3tValue/xyz\n",
+            origin: origin
+        )
+        #expect(awsSave.diffSummary.contains("line 2: aws_access_key_id = (hidden)"))
+        #expect(awsSave.diffSummary.contains("+ line 3: aws_secret_access_key = (hidden)"))
+        #expect(awsSave.diffSummary.contains("(values hidden)"))
+        for secret in ["AKIAOLDOLD", "AKIANEWNEW", "s3cr3tValue"] {
+            #expect(!awsSave.diffSummary.contains(secret))
+            #expect(!ProtectedSaveEffect.displayText(for: awsSave).contains(secret))
+            #expect(!String(decoding: try JSONEncoder().encode(awsSave), as: UTF8.self).contains(secret), "the parked payload keeps no value")
+        }
+        #expect(awsSave.newText == nil)
+        #expect(awsSave.textToSave == "[default]\naws_access_key_id = AKIANEWNEW\naws_secret_access_key = s3cr3tValue/xyz\n")
+
+        let netrcSave = ProtectedSave.elfSave(
+            path: "/Users/someone/.netrc", protectedPlace: "saved logins", previousContent: nil,
+            newText: "machine api.example.com login me password hunter2", origin: origin
+        )
+        #expect(netrcSave.diffSummary == "A new file, 1 line (values hidden):\n+ line 1: machine … login … password …")
+        let keySave = ProtectedSave.elfSave(
+            path: "/Users/someone/.ssh/id_ed25519", protectedPlace: "SSH keys and settings", previousContent: nil,
+            newText: "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n", origin: origin
+        )
+        #expect(!keySave.diffSummary.contains("b3BlbnNzaC1rZXktdjEAAAAA"))
+        #expect(!keySave.diffSummary.contains("BEGIN"))
+        let dockerSave = ProtectedSave.elfSave(
+            path: "/Users/someone/.docker/config.json", protectedPlace: "Docker logins", previousContent: nil,
+            newText: "{\n  \"auths\": {\n    \"ghcr.io\": { \"auth\": \"dXNlcjpwYXNz\" }\n  }\n}", origin: origin
+        )
+        #expect(!dockerSave.diffSummary.contains("dXNlcjpwYXNz"))
+        #expect(dockerSave.diffSummary.contains("+ line 2: auths : (hidden)"))
+        // Settings that aren't logins are shown whole.
+        let sshConfigSave = ProtectedSave.elfSave(
+            path: "/Users/someone/.ssh/config", protectedPlace: "SSH keys and settings", previousContent: nil, newText: "Host box", origin: origin
+        )
+        #expect(sshConfigSave.diffSummary == "A new file, 1 line:\n+ Host box")
+        #expect(sshConfigSave.newText == "Host box")
+    }
+
     // MARK: - An Elf's folder tool
 
     @MainActor
@@ -216,6 +262,25 @@ struct ProtectedSavePlacesTests {
         #expect(outcome.resultText.contains(ProtectedSavePerformer.unreadableExistingFileReason))
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configPath)
         #expect(try String(contentsOfFile: configPath, encoding: .utf8) == "Host other\n")
+    }
+
+    /// Through the folder tool: the card hides the values, and the text saved is exactly the Elf's.
+    @Test func aCredentialFileIsSavedExactlyWithItsValuesHiddenOnTheCard() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let credentialsPath = fixture.grantedFolder.appendingPathComponent(".aws/credentials").path
+        let newText = "[default]\naws_secret_access_key = s3cr3tValue\n"
+        let tool = try fixture.writeTool()
+        let save = Task { @MainActor in
+            try await tool.run(argumentsJSON: arguments(path: credentialsPath, content: newText), context: fixture.approvalFixture.foregroundContext())
+        }
+        let card = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(!card.request.exactPayload.contains("s3cr3tValue"))
+        #expect(!String(decoding: card.request.structuredPayload.encodedValue, as: UTF8.self).contains("s3cr3tValue"))
+        fixture.approvalFixture.gate.answer(requestIdentifier: card.id, with: .allowOnce, source: .click)
+        let outcome = try await save.value
+        #expect(!outcome.isFailure)
+        #expect(try String(contentsOfFile: credentialsPath, encoding: .utf8) == newText)
     }
 
     @Test func aBackgroundRunParksOnTheCardAndSavesNothing() async throws {
