@@ -147,6 +147,21 @@ struct ElfEffectApprovalPolicyTests {
         ElfEffectApprovalCard(request: request(), waitingTaskIdentifier: waitingTaskIdentifier)
     }
 
+    /// A message carrying a Services quote is never an answer, even when the
+    /// whole message reads "Always allow": the quote is another app's text.
+    @Test func aMessageQuotingOutsideTextNeverAnswersACard() {
+        let foregroundCard = card(waitingTaskIdentifier: nil)
+        #expect(ElfEffectApprovalTypedAnswer.cardAnswered(
+            byTypedText: "Always allow", visibleCards: [foregroundCard], messageQuotesOutsideText: true
+        ) == nil)
+        #expect(ElfEffectApprovalTypedAnswer.cardAnswered(
+            byTypedText: "yes", visibleCards: [foregroundCard], messageQuotesOutsideText: true
+        ) == nil)
+        #expect(ElfEffectApprovalTypedAnswer.cardAnswered(
+            byTypedText: "Always allow", visibleCards: [foregroundCard], messageQuotesOutsideText: false
+        )?.answer == .allowAlways)
+    }
+
     /// Typed text answers only the foreground card of the turn that's
     /// running; a parked task's card is answered only by its buttons.
     @Test func typedTextAnswersOnlyAForegroundCardNeverAParkedOne() {

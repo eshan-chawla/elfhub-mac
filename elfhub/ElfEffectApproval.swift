@@ -462,9 +462,12 @@ nonisolated enum ElfEffectApprovalTypedAnswer {
     /// on screen (a turn waiting on it), never a parked task's.
     static func cardAnswered(
         byTypedText typedText: String,
-        visibleCards: [ElfEffectApprovalCard]
+        visibleCards: [ElfEffectApprovalCard],
+        messageQuotesOutsideText: Bool = false
     ) -> (card: ElfEffectApprovalCard, answer: ElfEffectApprovalAnswer)? {
-        guard let newestForegroundCard = visibleCards.last(where: { $0.waitingTaskIdentifier == nil }),
+        // A Services quote is another app's text: it never answers a card.
+        guard !messageQuotesOutsideText,
+              let newestForegroundCard = visibleCards.last(where: { $0.waitingTaskIdentifier == nil }),
               let typedAnswer = interpret(typedText, cardOffersAlwaysAllow: newestForegroundCard.offersAlwaysAllow) else { return nil }
         return (newestForegroundCard, typedAnswer)
     }

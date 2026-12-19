@@ -598,10 +598,13 @@ final class TextChatViewModel: ObservableObject {
         }
         // Exactly "allow", "yes", "don't allow", "no" or "always allow" answers the
         // foreground card waiting in this chat; anything else (and any text while
-        // only a parked task's card is here) is a new message.
-        if let (answeredCard, typedApprovalAnswer) = ElfEffectApprovalTypedAnswer.cardAnswered(
+        // only a parked task's card is here) is a new message — never a message
+        // carrying a quote from another app.
+        if !outgoingChatMessage.quotesOutsideText,
+           let (answeredCard, typedApprovalAnswer) = ElfEffectApprovalTypedAnswer.cardAnswered(
             byTypedText: trimmed,
-            visibleCards: visibleEffectApprovalCards
+            visibleCards: visibleEffectApprovalCards,
+            messageQuotesOutsideText: outgoingChatMessage.quotesOutsideText
         ) {
             draft = ""
             answerEffectApprovalCard(answeredCard, with: typedApprovalAnswer, source: .typedText)
@@ -2014,7 +2017,12 @@ struct TextChatView: View {
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
                     viewModel.composerFocusChanged(isFocused: isComposerFocused)
                 }
-                .onSubmit { viewModel.sendDraft() }
+                // Return sends only what the Send button would: while a reply
+                // runs, a quoted message waits like any other.
+                .onSubmit {
+                    guard viewModel.canSendDraft else { return }
+                    viewModel.sendDraft()
+                }
                 // A Services quote just arrived: the user types their question
                 // under it. A chat view built after the request takes it on appear.
                 .onReceive(viewModel.$composerFocusRequestCount.dropFirst()) { _ in
