@@ -966,18 +966,25 @@ struct SpokenStopSettingsRow: View {
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
+    /// The words named here are the ones the listener matches, in English, passed into the translated text.
+    private let primaryStopWord = SpokenStopCommand.primaryStopWord
+    private let stopWordsAsShown = SpokenStopCommand.stopWordsAndPhrasesAsShownInQuotes
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsToggleRow(
                 iconName: "hand.raised",
-                title: String(localized: "Listen for “stop” while acting", comment: "Settings: row title."),
+                title: String(
+                    localized: "Listen for “\(primaryStopWord)” while acting",
+                    comment: "Settings: row title. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
+                ),
                 detail: String(
-                    localized: "Say “stop” instead of pressing Esc. Heard and recognized on this Mac only.",
-                    comment: "Settings: detail of “Listen for “stop” while acting”."
+                    localized: "Say “\(primaryStopWord)” instead of pressing Esc. Heard and recognized on this Mac only.",
+                    comment: "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
                 ),
                 info: String(
-                    localized: "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
-                    comment: "Settings: info of “Listen for “stop” while acting”."
+                    localized: "While elfhub works on your screen step by step, you can say any of these English words instead of pressing Esc: \(stopWordsAsShown). The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
+                    comment: "Settings: info of the spoken-stop row. The argument is the list of English words the app listens for (“stop”, “cancel”, …): they are matched in English, so the app fills them in and they are never translated."
                 ),
                 isOn: Binding(
                     get: { listensForSpokenStopWhileActing },

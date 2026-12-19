@@ -21,13 +21,30 @@ import Speech
 import os
 
 enum SpokenStopCommand {
-    static let stopWords: Set<String> = ["stop", "cancel", "wait", "halt"]
+    /// The stop words in the order Settings names them. They are English on
+    /// purpose: the listener recognizes English (`SpokenStopListener.recognitionLocale`).
+    static let stopWordsInShownOrder = ["stop", "cancel", "wait", "halt"]
+    static let stopWords = Set(stopWordsInShownOrder)
     /// While elfhub is talking, only "stop" counts: its own narration ("i'll
     /// wait for it to load", "pressing cancel") can leak past echo
     /// cancellation, since its voice doesn't play through this microphone's
     /// audio engine.
     static let stopWordsWhileElfhubIsSpeaking: Set<String> = ["stop"]
     static let stopPhrases: [[String]] = [["hold", "on"], ["hang", "on"]]
+    /// The word Settings names first, and the one that works even while elfhub talks.
+    static let primaryStopWord = "stop"
+
+    /// Every word and phrase that stops a run, as Settings lists them: exactly
+    /// what `isStopCommand` matches, so the words shown are the words that work.
+    /// They go into the translated text as an argument and stay English.
+    static var stopWordsAndPhrasesAsShown: [String] {
+        stopWordsInShownOrder + stopPhrases.map { $0.joined(separator: " ") }
+    }
+
+    /// The shown list in one piece for a sentence: “stop”, “cancel”, … .
+    static var stopWordsAndPhrasesAsShownInQuotes: String {
+        stopWordsAndPhrasesAsShown.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
+    }
     /// Words that make the next one not a command ("don't stop").
     static let negationWords: Set<String> = ["don't", "dont", "never", "not", "won't", "can't"]
     /// Words that make "stop" a noun ("the bus stop").
@@ -63,6 +80,10 @@ final class SpokenStopListener {
     /// A run is at most a few minutes; recognition sessions end on their own
     /// after about a minute, so a few restarts cover it.
     static let maximumRestartsPerRun = 3
+    /// The stop words are English, so speech is recognized as English
+    /// whatever language the Mac or elfhub is in. Stop words in other
+    /// languages are a later change.
+    static let recognitionLocale = Locale(identifier: "en-US")
 
     /// Off unless the user switched it on.
     static var isEnabled: Bool {
@@ -71,7 +92,8 @@ final class SpokenStopListener {
 
     /// Whether on-device recognition can run: allowed, and supported here.
     static var canRecognizeOnThisMac: Bool {
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized, let speechRecognizer = SFSpeechRecognizer() else { return false }
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized,
+              let speechRecognizer = SFSpeechRecognizer(locale: recognitionLocale) else { return false }
         return speechRecognizer.supportsOnDeviceRecognition
     }
 
@@ -111,8 +133,8 @@ final class SpokenStopListener {
         }
         guard canRecognizeOnThisMac else {
             return String(
-                localized: "On-device speech recognition isn't available on this Mac for your language, so this can't listen.",
-                comment: "Settings: why listening for a spoken stop can't work (no on-device recognizer)."
+                localized: "On-device English speech recognition isn't available on this Mac, so this can't listen.",
+                comment: "Settings: why listening for a spoken stop can't work (no on-device English recognizer; the stop words are English)."
             )
         }
         return nil
@@ -143,7 +165,7 @@ final class SpokenStopListener {
         guard Self.isEnabled, !isListening,
               SFSpeechRecognizer.authorizationStatus() == .authorized,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-              let speechRecognizer = SFSpeechRecognizer(),
+              let speechRecognizer = SFSpeechRecognizer(locale: Self.recognitionLocale),
               speechRecognizer.isAvailable,
               speechRecognizer.supportsOnDeviceRecognition else { return }
 
@@ -159,7 +181,7 @@ final class SpokenStopListener {
         let recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
         recognitionRequest.requiresOnDeviceRecognition = true
         recognitionRequest.shouldReportPartialResults = true
-        recognitionRequest.contextualStrings = ["stop", "cancel", "wait", "hold on"]
+        recognitionRequest.contextualStrings = SpokenStopCommand.stopWordsAndPhrasesAsShown
 
         let inputFormat = inputNode.outputFormat(forBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: Self.makeTapBlock(appendingTo: recognitionRequest))

@@ -4681,8 +4681,8 @@
     "List: %@" : {
       "comment" : "Reminders card line: the list. Keep “: ” after the label."
     },
-    "Listen for “stop” while acting" : {
-      "comment" : "Settings: row title."
+    "Listen for “%@” while acting" : {
+      "comment" : "Settings: row title. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
     },
     "listening for a sentence; off after two quiet minutes" : {
       "comment" : "Menu bar panel: Hands-free row while on."
@@ -5437,11 +5437,11 @@
     "On-device (Apple)" : {
       "comment" : "Speech-to-text choice: Apple's on-device recognition.\nSpeech-to-text choice: Apple's on-device speech recognition.\nVoice choice: Apple's system voices."
     },
+    "On-device English speech recognition isn't available on this Mac, so this can't listen." : {
+      "comment" : "Settings: why listening for a spoken stop can't work (no on-device English recognizer; the stop words are English)."
+    },
     "On-device model" : {
       "comment" : "Speech-to-text choice: a downloaded speech model on this Mac.\nVoice choice: a downloaded voice model."
-    },
-    "On-device speech recognition isn't available on this Mac for your language, so this can't listen." : {
-      "comment" : "Settings: why listening for a spoken stop can't work (no on-device recognizer)."
     },
     "on-device transcription isn't available for this language." : {
       "comment" : "Speech-to-text error: Apple's on-device recognition lacks the chosen language."
@@ -6407,8 +6407,8 @@
     "Saving chats is off (Settings › Privacy and permissions)." : {
       "comment" : "Sidebar while saving chats is switched off."
     },
-    "Say “stop” instead of pressing Esc. Heard and recognized on this Mac only." : {
-      "comment" : "Settings: detail of “Listen for “stop” while acting”."
+    "Say “%@” instead of pressing Esc. Heard and recognized on this Mac only." : {
+      "comment" : "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
     },
     "Say “yes, %@”, or answer the card in elfhub: click Allow, or type allow." : {
       "comment" : "Status pill when a spoken yes lacked the card's verb. Keep “yes” and “allow” as is: they are matched."
@@ -8518,8 +8518,8 @@
     "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default. Dictate still types your own words there, but reads nothing from the page." : {
       "comment" : "Settings › Privacy: info of the private websites toggle."
     },
-    "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile." : {
-      "comment" : "Settings: info of “Listen for “stop” while acting”."
+    "While elfhub works on your screen step by step, you can say any of these English words instead of pressing Esc: %@. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile." : {
+      "comment" : "Settings: info of the spoken-stop row. The argument is the list of English words the app listens for (“stop”, “cancel”, …): they are matched in English, so the app fills them in and they are never translated."
     },
     "Whisper / OpenAI-compatible" : {
       "comment" : "Speech-to-text choice: a Whisper or OpenAI-compatible service."

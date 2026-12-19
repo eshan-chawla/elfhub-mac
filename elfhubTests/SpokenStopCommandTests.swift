@@ -21,6 +21,21 @@ struct SpokenStopCommandTests {
         }
     }
 
+    /// Settings names the words the listener matches, exactly those, in English (they go into the translated
+    /// text as an argument, so no translation can change them).
+    @Test func theWordsSettingsNamesAreExactlyTheMatchedOnes() {
+        let shownWords = SpokenStopCommand.stopWordsAndPhrasesAsShown
+        let matchedWords = SpokenStopCommand.stopWords.union(SpokenStopCommand.stopPhrases.map { $0.joined(separator: " ") })
+        #expect(Set(shownWords) == matchedWords)
+        #expect(shownWords.count == matchedWords.count)
+        for shownWord in shownWords {
+            #expect(SpokenStopCommand.isStopCommand(shownWord), "\(shownWord) is named in Settings but doesn't stop")
+            #expect(SpokenStopCommand.stopWordsAndPhrasesAsShownInQuotes.contains("\u{201C}\(shownWord)\u{201D}"))
+        }
+        #expect(SpokenStopCommand.stopWordsWhileElfhubIsSpeaking == [SpokenStopCommand.primaryStopWord])
+        #expect(SpokenStopListener.recognitionLocale.identifier == "en-US")
+    }
+
     @Test func otherSentencesArent() {
         for transcript in ["don't stop", "do not stop", "never stop", "keep going without stopping", "open the stopwatch", "no wait isn't needed... actually don't wait", "the bus stop", ""] {
             #expect(!SpokenStopCommand.isStopCommand(transcript), "\(transcript) shouldn't stop")
