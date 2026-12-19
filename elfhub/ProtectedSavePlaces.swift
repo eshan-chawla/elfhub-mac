@@ -29,6 +29,7 @@ nonisolated enum ProtectedSavePlaces {
         ".gnupg": "GnuPG keys",
         ".aws": "AWS credentials",
         ".kube": "Kubernetes settings",
+        ".husky": "git hooks (husky has git run them)",
     ]
 
     /// Two folders in a row whose files run or unlock things.
@@ -38,6 +39,17 @@ nonisolated enum ProtectedSavePlaces {
         ("library", "launchagents", "launch agents (they run at login)"),
         ("library", "launchdaemons", "launch daemons (they run at startup)"),
         (".git", "hooks", "git hooks (git runs them)"),
+        (".config", "fish", "fish shell settings (they run in every new terminal)"),
+    ]
+
+    /// Files known by their last folders and name, anywhere ("*" at the end
+    /// of the name matches any ending: nvim's init.lua and init.vim).
+    static let protectedPathEndings: [(components: [String], description: String)] = [
+        ([".config", "git", "config"], "git settings (they can run commands)"),
+        ([".config", "gh", "hosts.yml"], "GitHub CLI logins"),
+        ([".config", "nvim", "init.*"], "Neovim's startup file (it runs when Neovim starts)"),
+        ([".docker", "config.json"], "Docker logins"),
+        ([".vscode", "tasks.json"], "editor tasks (they run commands)"),
     ]
 
     /// Files that run or unlock things, by name, anywhere.
@@ -54,6 +66,12 @@ nonisolated enum ProtectedSavePlaces {
         ".profile": "a shell startup file (it runs in every new terminal)",
         ".gitconfig": "git settings (they can run commands)",
         ".netrc": "saved logins",
+        ".git-credentials": "saved git logins",
+        ".envrc": "a folder's startup file (direnv runs it on entering the folder)",
+        ".npmrc": "npm settings and logins",
+        ".pypirc": "Python package index logins",
+        ".tmux.conf": "tmux settings (they can run commands)",
+        ".vimrc": "Vim's startup file (it runs when Vim starts)",
     ]
 
     /// What the protected place is, in plain words, or nil for an ordinary
@@ -64,7 +82,19 @@ nonisolated enum ProtectedSavePlaces {
             return protectedPlace
         }
         let resolvedPath = ElfHome.resolvedPath(of: URL(fileURLWithPath: expandedPath))
-        return protectedPlace(forPathComponents: URL(fileURLWithPath: resolvedPath).pathComponents)
+        if let protectedPlace = protectedPlace(forPathComponents: URL(fileURLWithPath: resolvedPath).pathComponents) {
+            return protectedPlace
+        }
+        // A folder git was set to run hooks from (core.hooksPath).
+        let standardizedPath = URL(fileURLWithPath: expandedPath).standardizedFileURL.path
+        for hooksFolderPath in configuredGitHooksFolders(forPath: standardizedPath) {
+            let hooksFolderPrefix = hooksFolderPath.hasSuffix("/") ? hooksFolderPath : hooksFolderPath + "/"
+            if standardizedPath.lowercased().hasPrefix(hooksFolderPrefix.lowercased())
+                || resolvedPath.lowercased().hasPrefix(hooksFolderPrefix.lowercased()) {
+                return "git hooks (git runs them)"
+            }
+        }
+        return nil
     }
 
     static func protectedPlace(forPathComponents pathComponents: [String]) -> String? {
@@ -90,11 +120,69 @@ nonisolated enum ProtectedSavePlaces {
         }
         guard let fileName = foldedComponents.last else { return nil }
         if let description = protectedFileNames[fileName] { return description }
+        for protectedPathEnding in protectedPathEndings where pathEnds(foldedComponents, with: protectedPathEnding.components) {
+            return protectedPathEnding.description
+        }
         // A repository's own git settings can run commands too.
         if fileName == "config", foldedComponents.dropLast().last == ".git" {
             return "a repository's git settings (they can run commands)"
         }
         return nil
+    }
+
+    /// Whether the path's last components are these ("*" ends a name pattern).
+    static func pathEnds(_ foldedComponents: [String], with endingComponents: [String]) -> Bool {
+        guard foldedComponents.count >= endingComponents.count else { return false }
+        for (pathComponent, endingComponent) in zip(foldedComponents.suffix(endingComponents.count), endingComponents) {
+            if endingComponent.hasSuffix("*") {
+                guard pathComponent.hasPrefix(String(endingComponent.dropLast())) else { return false }
+            } else if pathComponent != endingComponent {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// The folders git runs hooks from by its `core.hooksPath` setting, read
+    /// from the user's git settings and the settings of the repository the
+    /// path is in (a relative setting is the repository's own folder).
+    static func configuredGitHooksFolders(
+        forPath expandedPath: String,
+        homeDirectoryPath: String = NSHomeDirectory(),
+        readText: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }
+    ) -> [String] {
+        var repositoryRootPath: String?
+        var repositoryHooksPaths: [String] = []
+        var folderURL = URL(fileURLWithPath: expandedPath).deletingLastPathComponent()
+        while folderURL.path != "/" {
+            if let repositoryConfigText = readText(folderURL.appendingPathComponent(".git/config").path) {
+                repositoryRootPath = folderURL.path
+                repositoryHooksPaths = hooksPathSettings(in: repositoryConfigText)
+                break
+            }
+            folderURL.deleteLastPathComponent()
+        }
+        let userHooksPaths = [
+            (homeDirectoryPath as NSString).appendingPathComponent(".gitconfig"),
+            (homeDirectoryPath as NSString).appendingPathComponent(".config/git/config"),
+        ].compactMap(readText).flatMap(hooksPathSettings(in:))
+        return (repositoryHooksPaths + userHooksPaths).compactMap { hooksPath in
+            let expandedHooksPath = hooksPath.hasPrefix("~")
+                ? (homeDirectoryPath as NSString).appendingPathComponent(String(hooksPath.dropFirst()))
+                : hooksPath
+            if expandedHooksPath.hasPrefix("/") { return URL(fileURLWithPath: expandedHooksPath).standardizedFileURL.path }
+            guard let repositoryRootPath else { return nil }
+            return URL(fileURLWithPath: repositoryRootPath).appendingPathComponent(expandedHooksPath).standardizedFileURL.path
+        }
+    }
+
+    /// The values of `hooksPath = …` lines in a git settings file.
+    static func hooksPathSettings(in gitConfigText: String) -> [String] {
+        gitConfigText.split(whereSeparator: \.isNewline).compactMap { configLine in
+            let parts = configLine.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, parts[0].lowercased() == "hookspath", !parts[1].isEmpty else { return nil }
+            return parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        }
     }
 
     /// For a Save dialog whose full folder path can't be read: its file name
@@ -109,6 +197,10 @@ nonisolated enum ProtectedSavePlaces {
         }
         if foldedFolderName == "etc" { return "system settings in /etc" }
         if foldedFileName == "config", foldedFolderName == ".git" { return "a repository's git settings (they can run commands)" }
+        if let foldedFileName, let foldedFolderName,
+           let protectedPathEnding = protectedPathEndings.first(where: { pathEnds([foldedFolderName, foldedFileName], with: Array($0.components.suffix(2))) }) {
+            return protectedPathEnding.description
+        }
         return nil
     }
 

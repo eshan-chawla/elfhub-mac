@@ -41,6 +41,46 @@ struct ProtectedSavePlacesTests {
         #expect(ProtectedSavePlaces.protectedPlace(forPath: "~/.ssh/config") == "SSH keys and settings")
     }
 
+    @Test func theLaterAddedPlacesAreKnownToo() {
+        let protectedPaths = [
+            "~/.config/git/config", "~/.git-credentials", "~/.config/fish/config.fish", "~/.config/fish/functions/ls.fish",
+            "~/code/app/.envrc", "~/code/app/.vscode/tasks.json", "~/code/app/.husky/pre-commit", "~/.docker/config.json", "~/.npmrc",
+            "~/code/app/.npmrc", "~/.pypirc", "~/.config/gh/hosts.yml", "~/.tmux.conf", "~/.vimrc", "~/.config/nvim/init.lua",
+            "~/.config/nvim/init.vim",
+        ]
+        for protectedPath in protectedPaths {
+            #expect(ProtectedSavePlaces.protectedPlace(forPath: protectedPath) != nil, "\(protectedPath)")
+        }
+        for ordinaryPath in ["~/code/app/.vscode/settings.json", "~/.config/nvim/lua/plugins.lua", "~/.docker/notes.md", "~/code/app/config.json"] {
+            #expect(ProtectedSavePlaces.protectedPlace(forPath: ordinaryPath) == nil, "\(ordinaryPath)")
+        }
+        // A Save dialog's names alone.
+        #expect(ProtectedSavePlaces.protectedPlace(forFileName: "config.json", folderName: ".docker") != nil)
+        #expect(ProtectedSavePlaces.protectedPlace(forFileName: "tasks.json", folderName: ".vscode") != nil)
+        #expect(ProtectedSavePlaces.protectedPlace(forFileName: "init.lua", folderName: "nvim") != nil)
+        #expect(ProtectedSavePlaces.protectedPlace(forFileName: "pre-commit", folderName: ".husky") != nil)
+    }
+
+    /// A folder git was told to run hooks from (`core.hooksPath`), in the repository's settings or the user's.
+    @Test func aConfiguredGitHooksFolderIsProtected() throws {
+        let repositoryFolder = URL(fileURLWithPath: ElfHome.resolvedPath(of: FileManager.default.temporaryDirectory
+            .appendingPathComponent("hooks-path-\(UUID().uuidString)", isDirectory: true)), isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: repositoryFolder) }
+        try FileManager.default.createDirectory(at: repositoryFolder.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try Data("[core]\n\thooksPath = scripts/git-hooks\n".utf8).write(to: repositoryFolder.appendingPathComponent(".git/config"))
+        let hookPath = repositoryFolder.appendingPathComponent("scripts/git-hooks/pre-push").path
+        #expect(ProtectedSavePlaces.protectedPlace(forPath: hookPath) == "git hooks (git runs them)")
+        #expect(ProtectedSavePlaces.protectedPlace(forPath: repositoryFolder.appendingPathComponent("scripts/build.sh").path) == nil)
+        // The user's own setting, from their git settings.
+        let userSettings = ["/home/someone/.gitconfig": "[core]\n  hooksPath = ~/.githooks\n"]
+        let userHooksFolders = ProtectedSavePlaces.configuredGitHooksFolders(
+            forPath: "/home/someone/.githooks/pre-commit",
+            homeDirectoryPath: "/home/someone",
+            readText: { userSettings[$0] }
+        )
+        #expect(userHooksFolders == ["/home/someone/.githooks"])
+    }
+
     @Test func aSaveDialogIsJudgedByItsPathOrElseItsNames() {
         func destination(fileName: String?, folderPath: String?, folderName: String?) -> SaveDialogDestination {
             SaveDialogDestination(applicationName: "TextEdit", fileName: fileName, folderPath: folderPath, folderName: folderName)
