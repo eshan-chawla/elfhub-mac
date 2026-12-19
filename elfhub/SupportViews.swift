@@ -55,6 +55,7 @@ nonisolated enum SupportRequestKind: String, CaseIterable, Sendable {
     }
 
     /// What a new issue or email starts with, before the versions.
+    // Not localized, like the title prefix and subject: the maintainers read issues and emails in English.
     var templatePrompts: [String] {
         switch self {
         case .bugReport:
@@ -192,62 +193,89 @@ struct SupportSheet: View {
                 // Discord is the preferred way in: most questions are
                 // answered there fastest, by us or other people.
                 if let discordInviteURL = supportLinks.discordInviteURL {
-                    SupportSectionLabel(title: "Fastest help")
+                    SupportSectionLabel(title: String(
+                        localized: "Fastest help",
+                        comment: "Support window: heading over the Discord option."
+                    ))
                     SupportOptionRow(
                         iconName: "bubble.left.and.bubble.right",
-                        title: "Join the elfhub Discord",
-                        detail: "The best place for quick questions, setup help and bug reports. Ask us and other people who use elfhub, and hear about updates first.",
+                        title: String(localized: "Join the elfhub Discord", comment: "Support window: title of the Discord option."),
+                        detail: String(
+                            localized: "The best place for quick questions, setup help and bug reports. Ask us and other people who use elfhub, and hear about updates first.",
+                            comment: "Support window: detail of the Discord option."
+                        ),
                         destination: discordInviteURL,
                         isRecommended: true
                     )
-                    SupportSectionLabel(title: "On GitHub")
+                    SupportSectionLabel(title: String(localized: "On GitHub", comment: "Support window: heading over the GitHub options."))
                         .padding(.top, 8)
                 } else {
-                    SupportSectionLabel(title: "On GitHub")
+                    SupportSectionLabel(title: String(localized: "On GitHub", comment: "Support window: heading over the GitHub options."))
                 }
                 if let bugReportURL = supportLinks.gitHubNewIssueURL(for: .bugReport, supportDiagnostics: supportDiagnostics) {
                     SupportOptionRow(
                         iconName: "ladybug",
-                        title: "Report a bug",
-                        detail: "Opens a new issue with your app and macOS versions filled in. Everyone can follow it.",
+                        title: String(localized: "Report a bug", comment: "Support window: title of the bug report option."),
+                        detail: String(
+                            localized: "Opens a new issue with your app and macOS versions filled in. Everyone can follow it.",
+                            comment: "Support window: detail of the bug report option."
+                        ),
                         destination: bugReportURL
                     )
                 }
                 if let featureRequestURL = supportLinks.gitHubNewIssueURL(for: .featureRequest, supportDiagnostics: supportDiagnostics) {
                     SupportOptionRow(
                         iconName: "lightbulb",
-                        title: "Request a feature",
-                        detail: "Tell us what you'd like elfhub or your Elfs to do next.",
+                        title: String(localized: "Request a feature", comment: "Support window: title of the feature request option."),
+                        detail: String(
+                            localized: "Tell us what you'd like elfhub or your Elfs to do next.",
+                            comment: "Support window: detail of the feature request option."
+                        ),
                         destination: featureRequestURL
                     )
                 }
                 if let questionURL = supportLinks.gitHubNewIssueURL(for: .question, supportDiagnostics: supportDiagnostics) {
                     SupportOptionRow(
                         iconName: "questionmark.bubble",
-                        title: "Ask a question",
-                        detail: "Stuck on setup or not sure how something works? Ask in the open.",
+                        title: String(localized: "Ask a question", comment: "Support window: title of the question option."),
+                        detail: String(
+                            localized: "Stuck on setup or not sure how something works? Ask in the open.",
+                            comment: "Support window: detail of the question option."
+                        ),
                         destination: questionURL
                     )
                 }
 
                 if hasOtherWaysToReachUs {
-                    SupportSectionLabel(title: "Other ways")
+                    SupportSectionLabel(title: String(
+                        localized: "Other ways",
+                        comment: "Support window: heading over email and website options."
+                    ))
                         .padding(.top, 8)
                 }
                 if let supportEmailURL = supportLinks.supportEmailURL(supportDiagnostics: supportDiagnostics),
                    let supportEmailAddress = supportLinks.supportEmailAddress {
                     SupportOptionRow(
                         iconName: "envelope",
-                        title: "Email the developers",
-                        detail: "Write to \(supportEmailAddress) from your mail app — for anything you'd rather not post publicly.",
+                        title: String(localized: "Email the developers", comment: "Support window: title of the email option."),
+                        detail: String(
+                            localized: "Write to \(supportEmailAddress) from your mail app — for anything you'd rather not post publicly.",
+                            comment: "Support window: detail of the email option; the support address."
+                        ),
                         destination: supportEmailURL
                     )
                 }
                 if let websiteReportURL = supportLinks.websiteReportURL {
                     SupportOptionRow(
                         iconName: "globe",
-                        title: "Send a report on our website",
-                        detail: "No GitHub account needed. Leave your email to hear when it's fixed.",
+                        title: String(
+                            localized: "Send a report on our website",
+                            comment: "Support window: title of the website report option."
+                        ),
+                        detail: String(
+                            localized: "No GitHub account needed. Leave your email to hear when it's fixed.",
+                            comment: "Support window: detail of the website report option."
+                        ),
                         destination: websiteReportURL
                     )
                 }
@@ -320,7 +348,10 @@ private struct SupportOptionRow: View {
                             .font(DS.Typography.bodyMedium)
                             .foregroundColor(DS.Colors.textPrimary)
                         if isRecommended {
-                            DSStatusBadge(text: "Recommended", tone: .info)
+                            DSStatusBadge(text: String(
+                                localized: "Recommended",
+                                comment: "Support window: badge on the Discord option."
+                            ), tone: .info)
                         }
                     }
                     Text(detail)
@@ -345,7 +376,11 @@ private struct SupportOptionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(destination.scheme == "mailto" ? "Opens your mail app" : "Opens in your browser")
+        .help(
+            destination.scheme == "mailto"
+                ? String(localized: "Opens your mail app", comment: "Support window: tooltip of the email option.")
+                : String(localized: "Opens in your browser", comment: "Support window: tooltip of a web option.")
+        )
         .onHover { isHovered = $0 }
         .pointerCursor()
     }

@@ -25,9 +25,9 @@ enum ModelsSettingsTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .languageModel: return "Language model"
-        case .speechToText: return "Speech-to-text"
-        case .voice: return "Voice"
+        case .languageModel: return String(localized: "Language model", comment: "Settings › Models: tab of the language model layer.")
+        case .speechToText: return String(localized: "Speech-to-text", comment: "Settings › Models: tab of the speech-to-text layer.")
+        case .voice: return String(localized: "Voice", comment: "Settings › Models: tab of the voice layer.")
         }
     }
 
@@ -83,9 +83,15 @@ struct ModelsSettingsContent: View {
             switch selectedTab {
             case .languageModel:
                 ModelLayerCard(
-                    title: "Language model",
-                    subtitle: "What thinks. Click a model to use it.",
-                    info: "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
+                    title: String(localized: "Language model", comment: "Settings › Models: title of the language model card."),
+                    subtitle: String(
+                        localized: "What thinks. Click a model to use it.",
+                        comment: "Settings › Models: subtitle of the language model card."
+                    ),
+                    info: String(
+                        localized: "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
+                        comment: "Settings › Models: explanation (ⓘ) of the language model card."
+                    ),
                     isReady: providerConfigurationStore.isActiveConfigurationReady
                 ) {
                     LanguageModelLayerSection(
@@ -95,8 +101,11 @@ struct ModelsSettingsContent: View {
                 }
             case .speechToText:
                 ModelLayerCard(
-                    title: "Speech-to-text",
-                    subtitle: "What hears you when you hold the push-to-talk keys. Click one to use it.",
+                    title: String(localized: "Speech-to-text", comment: "Settings › Models: title of the speech-to-text card."),
+                    subtitle: String(
+                        localized: "What hears you when you hold the push-to-talk keys. Click one to use it.",
+                        comment: "Settings › Models: subtitle of the speech-to-text card."
+                    ),
                     isReady: isSpeechToTextReady
                 ) {
                     SpeechToTextLayerSection(
@@ -106,8 +115,11 @@ struct ModelsSettingsContent: View {
                 }
             case .voice:
                 ModelLayerCard(
-                    title: "Voice",
-                    subtitle: "How your Elf talks back. Click a voice to use it.",
+                    title: String(localized: "Voice", comment: "Settings › Models: title of the voice card."),
+                    subtitle: String(
+                        localized: "How your Elf talks back. Click a voice to use it.",
+                        comment: "Settings › Models: subtitle of the voice card."
+                    ),
                     isReady: companionManager.speechOutputUnavailableExplanation == nil
                 ) {
                     TextToSpeechLayerSection(companionManager: companionManager)

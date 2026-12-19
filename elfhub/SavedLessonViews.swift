@@ -27,9 +27,17 @@ struct KeepLessonRow: View {
 
     private var helpText: String {
         switch lessonOffer {
-        case .waitingForSpeech: return "Available once it finishes speaking"
-        case .keeping: return "Keeping the lesson"
-        case .available, .none: return "Keep this explanation to replay here, marks and voice together"
+        case .waitingForSpeech:
+            return String(
+                localized: "Available once it finishes speaking",
+                comment: "Chat reply: help on Keep as lesson while the reply is spoken."
+            )
+        case .keeping: return String(localized: "Keeping the lesson", comment: "Chat reply: help on Keep as lesson while saving.")
+        case .available, .none:
+            return String(
+                localized: "Keep this explanation to replay here, marks and voice together",
+                comment: "Chat reply: help on the Keep as lesson button."
+            )
         }
     }
 
@@ -39,7 +47,11 @@ struct KeepLessonRow: View {
                 Button(action: onKeep) {
                     HStack(spacing: DS.Spacing.xs) {
                         Image(systemName: "graduationcap")
-                        Text(lessonOffer == .keeping ? "Keeping…" : "Keep as lesson")
+                        Text(
+                            lessonOffer == .keeping
+                                ? String(localized: "Keeping…", comment: "Chat reply: Keep as lesson button while saving.")
+                                : String(localized: "Keep as lesson", comment: "Chat reply: button that keeps an explanation as a lesson.")
+                        )
                     }
                 }
                 .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
@@ -157,10 +169,16 @@ struct SavedLessonReplayCard: View {
     /// "3 sentences, 12 s" — and that it's silent when no voice was kept.
     private var summaryText: String {
         let sentenceCount = keptLesson.sentences.count
-        let sentencesText = sentenceCount == 1 ? "1 sentence" : "\(sentenceCount) sentences"
-        let secondsText = "\(Int(keptLesson.totalDurationSeconds.rounded())) s"
-        let soundText = keptLesson.hasSound ? "" : ", no sound kept"
-        return "\(sentencesText), \(secondsText)\(soundText)"
+        let sentencesText = String(localized: "\(sentenceCount) sentences", comment: "Kept lesson: how many sentences it has.")
+        let durationSeconds = Int(keptLesson.totalDurationSeconds.rounded())
+        let secondsText = String(localized: "\(durationSeconds) s", comment: "Kept lesson: its length in seconds.")
+        if keptLesson.hasSound {
+            return String(localized: "\(sentencesText), \(secondsText)", comment: "Kept lesson summary: sentences, then length.")
+        }
+        return String(
+            localized: "\(sentencesText), \(secondsText), no sound kept",
+            comment: "Kept lesson summary: sentences, then length, for a lesson without its voice."
+        )
     }
 
     private var picture: some View {
@@ -273,9 +291,9 @@ struct SavedLessonReplayCard: View {
 
     private var playButtonTitle: String {
         switch replayPlayer.playbackState {
-        case .playing: return "Pause"
-        case .paused: return "Resume"
-        case .notStarted, .finished: return "Play"
+        case .playing: return String(localized: "Pause", comment: "Kept lesson: button that pauses the replay.")
+        case .paused: return String(localized: "Resume", comment: "Kept lesson: button that resumes the replay.")
+        case .notStarted, .finished: return String(localized: "Play", comment: "Kept lesson: button that plays the replay.")
         }
     }
 

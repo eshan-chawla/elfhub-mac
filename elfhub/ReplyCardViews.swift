@@ -195,9 +195,9 @@ private struct ReplyCardPlanView: View {
 
     private func statusWord(for status: ReplyCardPlanStep.Status) -> String {
         switch status {
-        case .done: return "Done"
-        case .doing: return "In progress"
-        case .todo: return "To do"
+        case .done: return String(localized: "Done", comment: "Reply card plan: a step's status, read by VoiceOver.")
+        case .doing: return String(localized: "In progress", comment: "Reply card plan: a step's status, read by VoiceOver.")
+        case .todo: return String(localized: "To do", comment: "Reply card plan: a step's status, read by VoiceOver.")
         }
     }
 }
@@ -224,7 +224,9 @@ private struct ReplyCardChecklistView: View {
                     ReplyCardText(text: item.text, color: item.isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                 }
                 .accessibilityElement(children: onToggleItem == nil ? .combine : .contain)
-                .accessibilityLabel("\(item.isDone ? "Done" : "Not done"): \(item.text)")
+                .accessibilityLabel(item.isDone
+                    ? String(localized: "Done: \(item.text)", comment: "Reply card checklist: VoiceOver label of a ticked item.")
+                    : String(localized: "Not done: \(item.text)", comment: "Reply card checklist: VoiceOver label of an unticked item."))
             }
         }
     }
@@ -249,8 +251,12 @@ private struct ReplyCardTickBox: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .pointerCursor()
-        .help(isDone ? "Untick" : "Tick")
-        .accessibilityLabel(isDone ? "Untick \(itemText)" : "Tick \(itemText)")
+        .help(isDone
+            ? String(localized: "Untick", comment: "Reply card checklist: help of a ticked box.")
+            : String(localized: "Tick", comment: "Reply card checklist: help of an unticked box."))
+        .accessibilityLabel(isDone
+            ? String(localized: "Untick \(itemText)", comment: "Reply card checklist: VoiceOver label of a ticked box.")
+            : String(localized: "Tick \(itemText)", comment: "Reply card checklist: VoiceOver label of an unticked box."))
     }
 
     private var boxColor: Color {
@@ -361,7 +367,7 @@ struct ReplyCardChartView: View {
                 }
             }
             .frame(height: Self.plotHeight)
-            .accessibilityLabel(chart.title ?? "Chart")
+            .accessibilityLabel(chart.title ?? String(localized: "Chart", comment: "Reply card: VoiceOver label of an untitled chart."))
 
             if seriesDisplayNames.count > 1 {
                 legend(seriesDisplayNames: seriesDisplayNames)
@@ -457,7 +463,11 @@ private struct ReplyCardFileRow: View {
                     .buttonStyle(.plain)
                     .onHover { isNameHovered = $0 }
                     .pointerCursor()
-                    .help(elfPage != nil ? "Open page" : (reachableFile.opensWithDefaultApp ? "Open" : "Show in Finder"))
+                    .help(elfPage != nil
+                        ? String(localized: "Open page", comment: "Reply card file row: help when it opens an Elf page.")
+                        : (reachableFile.opensWithDefaultApp
+                            ? String(localized: "Open", comment: "Reply card file row: help when it opens the file.")
+                            : String(localized: "Show in Finder", comment: "Reply card file row: help when it reveals the file.")))
                     if elfPage != nil {
                         Button("Open page") {
                             openPageAfterCheckingAgain()
@@ -543,7 +553,7 @@ private struct ReplyCardImageView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let loadedPicture {
                 // Labelled (not decorative), so VoiceOver names the picture.
-                Image(loadedPicture.thumbnail, scale: 1, label: Text(verbatim: image.title ?? "Picture"))
+                Image(loadedPicture.thumbnail, scale: 1, label: Text(verbatim: image.title ?? String(localized: "Picture", comment: "Reply card: untitled picture.")))
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()

@@ -36,8 +36,8 @@ struct SystemVoiceOption: Identifiable, Equatable {
         /// Badge text; standard voices get no badge.
         var badgeLabel: String? {
             switch self {
-            case .premium: return "Premium"
-            case .enhanced: return "Enhanced"
+            case .premium: return String(localized: "Premium", comment: "Voice chooser: badge on an Apple Premium voice.")
+            case .enhanced: return String(localized: "Enhanced", comment: "Voice chooser: badge on an Apple Enhanced voice.")
             case .standard: return nil
             }
         }
@@ -108,9 +108,12 @@ enum SystemVoiceCatalog {
         var id: String { title }
     }
 
-    static let mostNaturalSectionTitle = "Most natural"
-    static let standardSectionTitle = "Standard"
-    static let noveltySectionTitle = "Novelty"
+    static let mostNaturalSectionTitle = String(
+        localized: "Most natural",
+        comment: "Voice chooser: section of Premium and Enhanced voices."
+    )
+    static let standardSectionTitle = String(localized: "Standard", comment: "Voice chooser: section of standard voices.")
+    static let noveltySectionTitle = String(localized: "Novelty", comment: "Voice chooser: section of novelty voices.")
 
     static func installedVoiceOptions() -> [SystemVoiceOption] {
         AVSpeechSynthesisVoice.speechVoices().map(SystemVoiceOption.init(voice:))
@@ -406,7 +409,10 @@ struct SystemVoiceChooserSheet: View {
             if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 SystemVoiceChooserRow(
                     title: systemDefaultRowTitle,
-                    subtitle: "Follows the voice set for your language in System Settings",
+                    subtitle: String(
+                        localized: "Follows the voice set for your language in System Settings",
+                        comment: "Voice chooser: line under the System default row."
+                    ),
                     qualityBadgeLabel: nil,
                     isSelected: selectedVoiceIdentifier.isEmpty,
                     isPreviewing: voicePreviewPlayer.previewingVoiceIdentifier == "",
@@ -445,9 +451,12 @@ struct SystemVoiceChooserSheet: View {
 
     private var systemDefaultRowTitle: String {
         if let systemDefaultVoiceName = SystemVoiceCatalog.systemDefaultVoiceName() {
-            return "System default (\(systemDefaultVoiceName))"
+            return String(
+                localized: "System default (\(systemDefaultVoiceName))",
+                comment: "Voice chooser: the system default row. The argument is the voice's name."
+            )
         }
-        return "System default"
+        return String(localized: "System default", comment: "Voice chooser: the system default row.")
     }
 
     private var footer: some View {
@@ -492,7 +501,9 @@ private struct SystemVoiceChooserRow: View {
 
     /// What the preview button does right now: its tooltip, and its name for VoiceOver.
     private var previewButtonName: String {
-        isPreviewing ? "Stop" : "Hear this voice"
+        isPreviewing
+            ? String(localized: "Stop", comment: "Voice chooser: tooltip on the button that stops a preview.")
+            : String(localized: "Hear this voice", comment: "Voice chooser: tooltip on the button that plays a preview.")
     }
 
     var body: some View {

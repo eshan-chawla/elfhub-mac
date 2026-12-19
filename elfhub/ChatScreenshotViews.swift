@@ -179,7 +179,11 @@ struct CollapsibleScreenshotRow: View {
                 )
             }
             .buttonStyle(.plain)
-            .help(isExpanded ? "Hide screenshot" : "Show screenshot")
+            .help(
+                isExpanded
+                    ? String(localized: "Hide screenshot", comment: "Chat: tooltip of an open screenshot's header.")
+                    : String(localized: "Show screenshot", comment: "Chat: tooltip of a closed screenshot's header.")
+            )
             .onHover { isHeaderHovered = $0 }
             .pointerCursor()
 
@@ -236,7 +240,10 @@ struct ScreenshotViewerRequest: Identifiable {
 struct BeforeAfterPicker: View {
     @Binding var showsMarks: Bool
     /// What Before and After mean where the picker is used.
-    var helpText = "Before: the screenshot as captured. After: with the drawing and marks."
+    var helpText = String(
+        localized: "Before: the screenshot as captured. After: with the drawing and marks.",
+        comment: "Tooltip of the Before / After switch on a screenshot."
+    )
 
     var body: some View {
         Picker("Version", selection: $showsMarks) {
@@ -268,7 +275,13 @@ struct ScreenshotViewerSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(screenshotViewerRequest.hasMarks ? (showsMarks ? "Screenshot — after" : "Screenshot — before") : "Screenshot")
+                Text(
+                    screenshotViewerRequest.hasMarks
+                        ? (showsMarks
+                            ? String(localized: "Screenshot — after", comment: "Screenshot viewer title, showing the drawing and marks.")
+                            : String(localized: "Screenshot — before", comment: "Screenshot viewer title, showing the original."))
+                        : String(localized: "Screenshot", comment: "Screenshot viewer title when nothing was drawn on it.")
+                )
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .foregroundColor(DS.Colors.textPrimary)
 

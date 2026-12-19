@@ -62,7 +62,14 @@ struct OnboardingStepHeading: View {
 struct ElfAvatarColorPicker: View {
     @Binding var selectedFillIndex: Int
 
-    private static let fillNames = ["Deep blue", "Teal", "Violet", "Amber", "Rose", "Night"]
+    private static let fillNames = [
+        String(localized: "Deep blue", comment: "Elf avatar colour swatch name, for VoiceOver."),
+        String(localized: "Teal", comment: "Elf avatar colour swatch name, for VoiceOver."),
+        String(localized: "Violet", comment: "Elf avatar colour swatch name, for VoiceOver."),
+        String(localized: "Amber", comment: "Elf avatar colour swatch name, for VoiceOver."),
+        String(localized: "Rose", comment: "Elf avatar colour swatch name, for VoiceOver."),
+        String(localized: "Night", comment: "Elf avatar colour swatch name, for VoiceOver."),
+    ]
 
     var body: some View {
         HStack(spacing: 8) {

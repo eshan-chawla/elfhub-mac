@@ -41,14 +41,14 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
 
     var displayTitle: String {
         switch self {
-        case .general: return "General"
-        case .models: return "Models"
-        case .providersAndKeys: return "Providers and keys"
-        case .usageAndLimits: return "Usage and limits"
-        case .tools: return "Tools and capabilities"
-        case .kits: return "Kits"
-        case .controls: return "Controls"
-        case .privacy: return "Privacy and permissions"
+        case .general: return String(localized: "General", comment: "Settings: page title in the sidebar and heading.")
+        case .models: return String(localized: "Models", comment: "Settings: page title in the sidebar and heading.")
+        case .providersAndKeys: return String(localized: "Providers and keys", comment: "Settings: page title in the sidebar and heading.")
+        case .usageAndLimits: return String(localized: "Usage and limits", comment: "Settings: page title in the sidebar and heading.")
+        case .tools: return String(localized: "Tools and capabilities", comment: "Settings: page title in the sidebar and heading.")
+        case .kits: return String(localized: "Kits", comment: "Settings: page title in the sidebar and heading.")
+        case .controls: return String(localized: "Controls", comment: "Settings: page title in the sidebar and heading.")
+        case .privacy: return String(localized: "Privacy and permissions", comment: "Settings: page title in the sidebar and heading.")
         }
     }
 
@@ -70,21 +70,45 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .general:
-            return "Startup, sounds, updates, and the tour and setup."
+            return String(
+                localized: "Startup, sounds, updates, and the tour and setup.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .models:
-            return "The language model, speech-to-text and the voice."
+            return String(
+                localized: "The language model, speech-to-text and the voice.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .providersAndKeys:
-            return "Your keys and sign-ins, each saved once in your Keychain."
+            return String(
+                localized: "Your keys and sign-ins, each saved once in your Keychain.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .usageAndLimits:
-            return "What each provider cost, and monthly spend limits, kept on this Mac."
+            return String(
+                localized: "What each provider cost, and monthly spend limits, kept on this Mac.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .tools:
-            return "Act on your screen, search the web, and reach pages and folders."
+            return String(
+                localized: "Act on your screen, search the web, and reach pages and folders.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .kits:
-            return "Packaged commands every Elf can run, like loading the extension into Chrome."
+            return String(
+                localized: "Packaged commands every Elf can run, like loading the extension into Chrome.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .controls:
-            return "How you talk to elfhub, how to stop it, and how it reports back."
+            return String(
+                localized: "How you talk to elfhub, how to stop it, and how it reports back.",
+                comment: "Settings: subtitle under the page title."
+            )
         case .privacy:
-            return "Permissions, chats, screenshots, and what's never captured or acted on."
+            return String(
+                localized: "Permissions, chats, screenshots, and what's never captured or acted on.",
+                comment: "Settings: subtitle under the page title."
+            )
         }
     }
 
@@ -94,13 +118,25 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitleInfo: String? {
         switch self {
         case .models:
-            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers and keys."
+            return String(
+                localized: "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers and keys.",
+                comment: "Settings: the page subtitle's ⓘ text."
+            )
         case .providersAndKeys:
-            return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
+            return String(
+                localized: "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.",
+                comment: "Settings: the page subtitle's ⓘ text."
+            )
         case .tools:
-            return "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac."
+            return String(
+                localized: "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.",
+                comment: "Settings: the page subtitle's ⓘ text."
+            )
         case .kits:
-            return "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use."
+            return String(
+                localized: "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use.",
+                comment: "Settings: the page subtitle's ⓘ text."
+            )
         case .general, .usageAndLimits, .controls, .privacy:
             return nil
         }
@@ -155,7 +191,7 @@ private struct GeneralSettingsContent: View {
     @State private var isConfirmingRedoOnboarding = false
 
     var body: some View {
-        SettingsSection(title: "General") {
+        SettingsSection(title: String(localized: "General", comment: "Settings: section title.")) {
             LaunchAtLoginToggleRow()
             SettingsRowDivider()
             SoundCuesToggleRow()
@@ -167,8 +203,11 @@ private struct GeneralSettingsContent: View {
             SettingsMoreDisclosure {
                 SettingsRowDivider()
                 SettingsLabeledRow(
-                    title: "Tour",
-                    detail: "Four short live demos with your own models. Uses a few tokens."
+                    title: String(localized: "Tour", comment: "Settings: row title."),
+                    detail: String(
+                        localized: "Four short live demos with your own models. Uses a few tokens.",
+                        comment: "Settings: detail of “Tour”."
+                    )
                 ) {
                     // The pane's default secondary buttons, so they read as buttons.
                     // A tour that was left picks up where it was; Start over forgets it.
@@ -186,9 +225,15 @@ private struct GeneralSettingsContent: View {
                 }
                 SettingsRowDivider()
                 SettingsLabeledRow(
-                    title: "Onboarding",
-                    detail: "Go through every setup screen again, filled in with your settings.",
-                    info: "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset."
+                    title: String(localized: "Onboarding", comment: "Settings: row title."),
+                    detail: String(
+                        localized: "Go through every setup screen again, filled in with your settings.",
+                        comment: "Settings: detail of “Onboarding”."
+                    ),
+                    info: String(
+                        localized: "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset.",
+                        comment: "Settings: info of “Onboarding”."
+                    )
                 ) {
                     Button("Redo onboarding…") { isConfirmingRedoOnboarding = true }
                         .pointerCursor()
@@ -201,7 +246,7 @@ private struct GeneralSettingsContent: View {
             Text("elfhub shows setup from the first screen until you press Finish. Your Elfs, models, voices, chats and settings stay as they are, and each screen opens with them filled in.")
         }
 
-        SettingsSection(title: "Updates") {
+        SettingsSection(title: String(localized: "Updates", comment: "Settings: section title.")) {
             AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
         }
     }
@@ -228,9 +273,15 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
 
     var body: some View {
         SettingsSection(
-            title: "Acting on your screen",
-            caption: "Your Elfs work in your apps step by step. Esc stops them at once.",
-            info: "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once."
+            title: String(localized: "Acting on your screen", comment: "Settings: section title."),
+            caption: String(
+                localized: "Your Elfs work in your apps step by step. Esc stops them at once.",
+                comment: "Settings: caption of “Acting on your screen”."
+            ),
+            info: String(
+                localized: "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once.",
+                comment: "Settings: info of “Acting on your screen”."
+            )
         ) {
             ScreenActionModeControls(
                 coordinator: companionManager.screenActionCoordinator,
@@ -265,27 +316,36 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
         }
 
         SettingsSection(
-            title: "Web search",
-            caption: "How Elfs with the web on find pages. The service gets only the search words."
+            title: String(localized: "Web search", comment: "Settings: section title."),
+            caption: String(
+                localized: "How Elfs with the web on find pages. The service gets only the search words.",
+                comment: "Settings: caption of “Web search”."
+            )
         ) {
             WebSearchSettingsCard()
         }
 
         SettingsSection(
-            title: "Your Mac's data",
-            caption: "Off until you switch them on. Changes ask first; Messages is read only."
+            title: String(localized: "Your Mac's data", comment: "Settings: section title."),
+            caption: String(
+                localized: "Off until you switch them on. Changes ask first; Messages is read only.",
+                comment: "Settings: caption of “Your Mac's data”."
+            )
         ) {
             MacDataSettingsSection(macDataServices: companionManager.macDataServices)
         }
 
         SettingsSection(
-            title: "Connectors",
-            caption: "Servers that give Elfs extra tools. Every call asks you first."
+            title: String(localized: "Connectors", comment: "Settings: section title."),
+            caption: String(
+                localized: "Servers that give Elfs extra tools. Every call asks you first.",
+                comment: "Settings: caption of “Connectors”."
+            )
         ) {
             ConnectorSettingsSection(connectorServices: companionManager.connectorServices)
         }
 
-        SettingsSection(title: "What your Elfs reach") {
+        SettingsSection(title: String(localized: "What your Elfs reach", comment: "Settings: section title.")) {
             ElfsReachSettingsSection()
         }
     }
@@ -298,7 +358,7 @@ private struct ControlsSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
 
     var body: some View {
-        SettingsSection(title: "Talking to elfhub") {
+        SettingsSection(title: String(localized: "Talking to elfhub", comment: "Settings: section title.")) {
             InputModePicker(companionManager: companionManager)
             SettingsRowDivider()
             PushToTalkShortcutPicker(companionManager: companionManager)
@@ -308,7 +368,7 @@ private struct ControlsSettingsContent: View {
 
         // Only with voice input: text-only mode removes the key tap.
         if companionManager.interactionInputMode.isVoiceInputEnabled {
-            SettingsSection(title: "Dictate into any app") {
+            SettingsSection(title: String(localized: "Dictate into any app", comment: "Settings: section title.")) {
                 DictationSettingsRows(
                     companionManager: companionManager,
                     focusedFieldDictationController: companionManager.focusedFieldDictationController
@@ -316,16 +376,25 @@ private struct ControlsSettingsContent: View {
             }
         }
 
-        SettingsSection(title: "Replies and background work") {
+        SettingsSection(title: String(localized: "Replies and background work", comment: "Settings: section title.")) {
             LiveCaptionsSettingsRow()
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "checklist",
-                title: "Say when background work is done",
+                title: String(localized: "Say when background work is done", comment: "Settings: row title."),
                 detail: companionManager.speaksTaskReports
-                    ? "Your main Elf says when a task finishes or needs an answer."
-                    : "A sound and a note in the chat, mentioned in your next reply.",
-                info: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                    ? String(
+                        localized: "Your main Elf says when a task finishes or needs an answer.",
+                        comment: "Settings: detail of “Say when background work is done” when on."
+                    )
+                    : String(
+                        localized: "A sound and a note in the chat, mentioned in your next reply.",
+                        comment: "Settings: detail of “Say when background work is done” when off."
+                    ),
+                info: String(
+                    localized: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                    comment: "Settings: info of “Say when background work is done”."
+                ),
                 isOn: Binding(
                     get: { companionManager.speaksTaskReports },
                     set: { companionManager.speaksTaskReports = $0 }
@@ -341,11 +410,11 @@ private struct PrivacySettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
 
     var body: some View {
-        SettingsSection(title: "Permissions") {
+        SettingsSection(title: String(localized: "Permissions", comment: "Settings: section title.")) {
             PermissionGroupView(companionManager: companionManager)
         }
 
-        SettingsSection(title: "Chats") {
+        SettingsSection(title: String(localized: "Chats", comment: "Settings: section title.")) {
             ChatHistorySettingsSection(
                 chatConversationStore: companionManager.chatConversationStore,
                 onDeleteAllChats: { companionManager.textChatViewModel.deleteAllConversations() }
@@ -354,7 +423,7 @@ private struct PrivacySettingsContent: View {
             MainElfMemorySettingsRow(chatConversationStore: companionManager.chatConversationStore)
         }
 
-        SettingsSection(title: "Screenshots") {
+        SettingsSection(title: String(localized: "Screenshots", comment: "Settings: section title.")) {
             PersonalNumberMaskingSettingsSection()
             SettingsRowDivider()
             PrivateWebsiteListEditor(
@@ -365,15 +434,15 @@ private struct PrivacySettingsContent: View {
             ScreenCaptureBlocklistEditor(screenCapturePrivacyBlocklist: ScreenCapturePrivacyBlocklist.shared)
         }
 
-        SettingsSection(title: "Acting in apps") {
+        SettingsSection(title: String(localized: "Acting in apps", comment: "Settings: section title.")) {
             AppAccessLevelEditor(appAccessLevelStore: AppAccessLevelStore.shared)
         }
 
-        SettingsSection(title: "Action log") {
+        SettingsSection(title: String(localized: "Action log", comment: "Settings: section title.")) {
             ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
         }
 
-        SettingsSection(title: "Run traces") {
+        SettingsSection(title: String(localized: "Run traces", comment: "Settings: section title.")) {
             RunTraceStorageSettingsSection(runTraceStore: ComputerUseRunTraceStore.shared)
         }
     }
@@ -387,15 +456,24 @@ private struct AppUpdatesSettingsSection: View {
     @ObservedObject var appUpdateController: AppUpdateController
 
     private var versionText: String {
-        let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
-        let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
-        return "elfhub v\(shortVersion) (build \(buildNumber))"
+        let unknownVersionText = String(localized: "unknown", comment: "Settings › General: version or build number that can't be read.")
+        let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? unknownVersionText
+        let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? unknownVersionText
+        return String(
+            localized: "elfhub v\(shortVersion) (build \(buildNumber))",
+            comment: "Settings › General: the app's version and build number."
+        )
     }
 
     private var lastCheckedText: String? {
         guard appUpdateController.isUpdatingAvailable else { return nil }
-        guard let lastUpdateCheckDate = appUpdateController.lastUpdateCheckDate else { return "Not checked yet" }
-        return "Last checked \(lastUpdateCheckDate.formatted(.relative(presentation: .named)))"
+        guard let lastUpdateCheckDate = appUpdateController.lastUpdateCheckDate else {
+            return String(localized: "Not checked yet", comment: "Settings › General: no update check has run yet.")
+        }
+        return String(
+            localized: "Last checked \(lastUpdateCheckDate.formatted(.relative(presentation: .named)))",
+            comment: "Settings › General: when updates were last checked, relative."
+        )
     }
 
     var body: some View {
@@ -403,9 +481,15 @@ private struct AppUpdatesSettingsSection: View {
             if appUpdateController.isUpdatingAvailable {
                 SettingsToggleRow(
                     iconName: "arrow.triangle.2.circlepath",
-                    title: "Check for updates automatically",
-                    detail: "Once a day, elfhub asks GitHub for a newer version.",
-                    info: "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
+                    title: String(localized: "Check for updates automatically", comment: "Settings: row title."),
+                    detail: String(
+                        localized: "Once a day, elfhub asks GitHub for a newer version.",
+                        comment: "Settings: detail of “Check for updates automatically”."
+                    ),
+                    info: String(
+                        localized: "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
+                        comment: "Settings: info of “Check for updates automatically”."
+                    ),
                     isOn: Binding(
                         get: { appUpdateController.automaticallyChecksForUpdates },
                         set: { appUpdateController.setAutomaticallyChecksForUpdates($0) }
@@ -414,11 +498,20 @@ private struct AppUpdatesSettingsSection: View {
                 SettingsRowDivider()
                 SettingsToggleRow(
                     iconName: "arrow.down.circle",
-                    title: "Download and install updates automatically",
+                    title: String(localized: "Download and install updates automatically", comment: "Settings: row title."),
                     detail: appUpdateController.automaticallyDownloadsUpdates
-                        ? "On: elfhub downloads and installs updates by itself."
-                        : "Off: elfhub shows what's new and installs only when you click Install.",
-                    info: "Off: elfhub shows what's new and installs only when you click Install. On: elfhub downloads and installs updates by itself.",
+                        ? String(
+                            localized: "On: elfhub downloads and installs updates by itself.",
+                            comment: "Settings: detail of “Download and install updates automatically” when on."
+                        )
+                        : String(
+                            localized: "Off: elfhub shows what's new and installs only when you click Install.",
+                            comment: "Settings: detail of “Download and install updates automatically” when off."
+                        ),
+                    info: String(
+                        localized: "Off: elfhub shows what's new and installs only when you click Install. On: elfhub downloads and installs updates by itself.",
+                        comment: "Settings: info of “Download and install updates automatically”."
+                    ),
                     isOn: Binding(
                         get: { appUpdateController.automaticallyDownloadsUpdates },
                         set: { appUpdateController.setAutomaticallyDownloadsUpdates($0) }
@@ -432,8 +525,11 @@ private struct AppUpdatesSettingsSection: View {
                 }
             } else {
                 SettingsLabeledRow(
-                    title: "Updates are off in development builds",
-                    detail: "Only the app published on GitHub Releases updates itself. This is \(versionText)."
+                    title: String(localized: "Updates are off in development builds", comment: "Settings: row title."),
+                    detail: String(
+                        localized: "Only the app published on GitHub Releases updates itself. This is \(versionText).",
+                        comment: "Settings: detail of “Updates are off in development builds”."
+                    )
                 ) {
                     EmptyView()
                 }
@@ -463,9 +559,15 @@ struct ChatHistorySettingsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsToggleRow(
                 iconName: "internaldrive",
-                title: "Save chats on this Mac",
-                detail: "Saved only on this Mac, in your Library folder — never on a server.",
-                info: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                title: String(localized: "Save chats on this Mac", comment: "Settings: row title."),
+                detail: String(
+                    localized: "Saved only on this Mac, in your Library folder — never on a server.",
+                    comment: "Settings: detail of “Save chats on this Mac”."
+                ),
+                info: String(
+                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                    comment: "Settings: info of “Save chats on this Mac”."
+                ),
                 isOn: Binding(
                     get: { chatConversationStore.isSavingChatsEnabled },
                     set: { chatConversationStore.setSavingChatsEnabled($0) }
@@ -474,9 +576,15 @@ struct ChatHistorySettingsSection: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "photo.on.rectangle",
-                title: "Save screenshots with chats",
-                detail: "Keeps each question's screenshot in the chat. Privacy-blocklist apps are never captured.",
-                info: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+                title: String(localized: "Save screenshots with chats", comment: "Settings: row title."),
+                detail: String(
+                    localized: "Keeps each question's screenshot in the chat. Privacy-blocklist apps are never captured.",
+                    comment: "Settings: detail of “Save screenshots with chats”."
+                ),
+                info: String(
+                    localized: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+                    comment: "Settings: info of “Save screenshots with chats”."
+                ),
                 isOn: Binding(
                     get: { chatConversationStore.isSavingScreenshotsEnabled },
                     set: { chatConversationStore.setSavingScreenshotsEnabled($0) }
@@ -487,11 +595,20 @@ struct ChatHistorySettingsSection: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "textformat",
-                title: "Name chats automatically",
+                title: String(localized: "Name chats automatically", comment: "Settings: row title."),
                 detail: namesChatsAutomatically
-                    ? "After the first reply, sends that exchange to your language model for a title."
-                    : "Chats are named with the first thing you said.",
-                info: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
+                    ? String(
+                        localized: "After the first reply, sends that exchange to your language model for a title.",
+                        comment: "Settings: detail of “Name chats automatically” when on."
+                    )
+                    : String(
+                        localized: "Chats are named with the first thing you said.",
+                        comment: "Settings: detail of “Name chats automatically” when off."
+                    ),
+                info: String(
+                    localized: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
+                    comment: "Settings: info of “Name chats automatically”."
+                ),
                 isOn: $namesChatsAutomatically
             )
 
@@ -563,9 +680,15 @@ struct ComputerUseAuditLogSettingsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsToggleRow(
                 iconName: "list.bullet.rectangle",
-                title: "Keep a log of actions",
-                detail: "Records actions and blocked attempts, only on this Mac. Typed text is never written.",
-                info: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+                title: String(localized: "Keep a log of actions", comment: "Settings: row title."),
+                detail: String(
+                    localized: "Records actions and blocked attempts, only on this Mac. Typed text is never written.",
+                    comment: "Settings: detail of “Keep a log of actions”."
+                ),
+                info: String(
+                    localized: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+                    comment: "Settings: info of “Keep a log of actions”."
+                ),
                 isOn: Binding(
                     get: { computerUseAuditLog.isLoggingEnabled },
                     set: { computerUseAuditLog.setLoggingEnabled($0) }
@@ -580,7 +703,10 @@ struct ComputerUseAuditLogSettingsSection: View {
                 Button("Show in Finder") { computerUseAuditLog.revealLogInFinder() }
                     .pointerCursor()
                 Text(logFileSizeInBytes > 0
-                     ? "Log uses \(ByteCountFormatter.string(fromByteCount: logFileSizeInBytes, countStyle: .file))"
+                     ? String(
+                         localized: "Log uses \(ByteCountFormatter.string(fromByteCount: logFileSizeInBytes, countStyle: .file))",
+                         comment: "Settings › Privacy: the action log's size on disk."
+                     )
                      : ComputerUseAuditLog.noActionsLoggedText(isLoggingEnabled: computerUseAuditLog.isLoggingEnabled))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
@@ -631,7 +757,10 @@ struct RunTraceStorageSettingsSection: View {
             Button("Show in Finder") { runTraceStore.revealInFinder() }
                 .pointerCursor()
             Text(traceStorageSizeInBytes > 0
-                 ? "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))"
+                 ? String(
+                     localized: "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))",
+                     comment: "Settings › Privacy: the run traces' size on disk."
+                 )
                  : ComputerUseRunTraceSettings.noRunsRecordedText(isRecordingRuns: recordsRunTraces))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
@@ -716,11 +845,14 @@ private struct WebSearchSettingsCard: View {
             }
             // One line for the chosen service; the full text sits behind the ⓘ.
             SettingsInfoLine(info: selectedPreset.flatMap { $0.explanation == $0.shortExplanation ? nil : $0.explanation }) {
-                SettingsRowDetail(text: selectedPreset?.shortExplanation ?? "Elfs can't search. They can still open addresses you give them.")
+                SettingsRowDetail(text: selectedPreset?.shortExplanation ?? String(
+                    localized: "Elfs can't search. They can still open addresses you give them.",
+                    comment: "Settings › Tools › Web search: detail when no search is chosen."
+                ))
             }
 
             if selectedPreset == .firecrawl {
-                DSLabelledField(label: "Firecrawl address") {
+                DSLabelledField(label: String(localized: "Firecrawl address", comment: "Settings › Tools › Web search: field label.")) {
                     TextField("Firecrawl address", text: $firecrawlBaseURLDraft, prompt: DS.fieldPrompt("https://firecrawl.example.com"))
                         .dsFieldChrome()
                         .onChange(of: firecrawlBaseURLDraft) { _, newAddress in
@@ -733,7 +865,7 @@ private struct WebSearchSettingsCard: View {
                 keyRow(for: selectedPreset)
             }
             if selectedPreset == .searxng {
-                DSLabelledField(label: "SearXNG address") {
+                DSLabelledField(label: String(localized: "SearXNG address", comment: "Settings › Tools › Web search: field label.")) {
                     TextField("SearXNG address", text: $searxngBaseURLDraft, prompt: DS.fieldPrompt("https://search.example.com"))
                         .dsFieldChrome()
                         .onChange(of: searxngBaseURLDraft) { _, newAddress in WebSearchSettings.searxngBaseURL = newAddress }
@@ -744,7 +876,18 @@ private struct WebSearchSettingsCard: View {
             }
             if selectedPreset != nil, selectedPreset != .modelsOwnSearch, !isReady {
                 // SearXNG needs no key, only a working address.
-                Label(selectedPreset == .searxng ? "Add your SearXNG server's address to use it." : "Add a key to use this service.", systemImage: "exclamationmark.circle")
+                Label(
+                    selectedPreset == .searxng
+                        ? String(
+                            localized: "Add your SearXNG server's address to use it.",
+                            comment: "Settings › Tools › Web search: SearXNG chosen without an address."
+                        )
+                        : String(
+                            localized: "Add a key to use this service.",
+                            comment: "Settings › Tools › Web search: service chosen without a key."
+                        ),
+                    systemImage: "exclamationmark.circle"
+                )
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.warning)
             }
@@ -778,17 +921,29 @@ private struct ElfsReachSettingsSection: View {
     var body: some View {
         SettingsInfoLine(info: Self.webReachExplanation + "\n\n" + Self.folderReachExplanation) {
             VStack(alignment: .leading, spacing: 3) {
-                SettingsRowDetail(text: "Search words go to the search above; this Mac fetches the pages.")
-                SettingsRowDetail(text: "Only folders you grant; what Elfs read goes to your language model.")
+                SettingsRowDetail(text: String(
+                    localized: "Search words go to the search above; this Mac fetches the pages.",
+                    comment: "Settings › Tools: row detail."
+                ))
+                SettingsRowDetail(text: String(
+                    localized: "Only folders you grant; what Elfs read goes to your language model.",
+                    comment: "Settings › Tools: row detail."
+                ))
             }
         }
         .padding(.vertical, 6)
     }
 
     /// The two paragraphs that used to be shown in full, word for word.
-    private static let webReachExplanation = "Elfs with the web switched on (every Elf you make, your main Elf included; imported Elfs start with it off) use it only in background tasks: they send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused."
+    private static let webReachExplanation = String(
+        localized: "Elfs with the web switched on (every Elf you make, your main Elf included; imported Elfs start with it off) use it only in background tasks: they send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused.",
+        comment: "Settings › Tools: ⓘ text about what Elfs reach on the web."
+    )
 
-    private static let folderReachExplanation = "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation."
+    private static let folderReachExplanation = String(
+        localized: "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
+        comment: "Settings › Tools: ⓘ text about which folders Elfs reach."
+    )
 }
 
 /// Settings › Privacy and permissions: black out personal numbers in screenshots and attached files (on by default).
@@ -798,9 +953,15 @@ struct PersonalNumberMaskingSettingsSection: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "rectangle.fill.badge.minus",
-            title: "Hide personal numbers in screenshots and files",
-            detail: "Blacked out on this Mac before screenshots and attached files reach your model.",
-            info: "Before a screenshot or an attached file leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out (in a document, hidden in its text). The text is read on this Mac.",
+            title: String(localized: "Hide personal numbers in screenshots and files", comment: "Settings: row title."),
+            detail: String(
+                localized: "Blacked out on this Mac before screenshots and attached files reach your model.",
+                comment: "Settings: detail of “Hide personal numbers in screenshots and files”."
+            ),
+            info: String(
+                localized: "Before a screenshot or an attached file leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out (in a document, hidden in its text). The text is read on this Mac.",
+                comment: "Settings: info of “Hide personal numbers in screenshots and files”."
+            ),
             isOn: $hidesPersonalNumbersInScreenshots
         )
     }
@@ -818,9 +979,15 @@ struct SpokenStopSettingsRow: View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsToggleRow(
                 iconName: "hand.raised",
-                title: "Listen for “stop” while acting",
-                detail: "Say “stop” instead of pressing Esc. Heard and recognized on this Mac only.",
-                info: "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
+                title: String(localized: "Listen for “stop” while acting", comment: "Settings: row title."),
+                detail: String(
+                    localized: "Say “stop” instead of pressing Esc. Heard and recognized on this Mac only.",
+                    comment: "Settings: detail of “Listen for “stop” while acting”."
+                ),
+                info: String(
+                    localized: "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
+                    comment: "Settings: info of “Listen for “stop” while acting”."
+                ),
                 isOn: Binding(
                     get: { listensForSpokenStopWhileActing },
                     set: { isOn in
@@ -853,11 +1020,20 @@ struct SpeakUpdatesWhileActingSettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "speaker.wave.2",
-            title: "Speak updates while acting",
+            title: String(localized: "Speak updates while acting", comment: "Settings: row title."),
             detail: speaksUpdatesWhileActing
-                ? "The Elf says what it's doing as it works."
-                : "The Elf works quietly and says only how it went at the end.",
-            info: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
+                ? String(
+                    localized: "The Elf says what it's doing as it works.",
+                    comment: "Settings: detail of “Speak updates while acting” when on."
+                )
+                : String(
+                    localized: "The Elf works quietly and says only how it went at the end.",
+                    comment: "Settings: detail of “Speak updates while acting” when off."
+                ),
+            info: String(
+                localized: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
+                comment: "Settings: info of “Speak updates while acting”."
+            ),
             isOn: $speaksUpdatesWhileActing
         )
     }
@@ -870,11 +1046,20 @@ struct ShowMarksWhileActingSettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "cursorarrow.rays",
-            title: "Show pointer and marks while acting",
+            title: String(localized: "Show pointer and marks while acting", comment: "Settings: row title."),
             detail: showsMarksWhileActing
-                ? "The Elf points before each step and draws on the result."
-                : "No pointer or drawing. The status pill and approval cards still show.",
-            info: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+                ? String(
+                    localized: "The Elf points before each step and draws on the result.",
+                    comment: "Settings: detail of “Show pointer and marks while acting” when on."
+                )
+                : String(
+                    localized: "No pointer or drawing. The status pill and approval cards still show.",
+                    comment: "Settings: detail of “Show pointer and marks while acting” when off."
+                ),
+            info: String(
+                localized: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+                comment: "Settings: info of “Show pointer and marks while acting”."
+            ),
             isOn: $showsMarksWhileActing
         )
     }
@@ -887,9 +1072,15 @@ struct RunTraceRecordingSettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "film.stack",
-            title: "Record screen agent runs",
-            detail: "Saves every step with before and after screenshots, on this Mac only.",
-            info: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+            title: String(localized: "Record screen agent runs", comment: "Settings: row title."),
+            detail: String(
+                localized: "Saves every step with before and after screenshots, on this Mac only.",
+                comment: "Settings: detail of “Record screen agent runs”."
+            ),
+            info: String(
+                localized: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+                comment: "Settings: info of “Record screen agent runs”."
+            ),
             isOn: $recordsRunTraces
         )
     }
@@ -922,7 +1113,9 @@ struct ComputerUseStepLimitSettingsRow: View {
                     set: { maximumSteps = $0 }
                 )) {
                     ForEach(ComputerUseRunLimits.stepChoices, id: \.self) { stepChoice in
-                        Text(stepChoice == ComputerUseRunLimits.defaultMaximumSteps ? "\(stepChoice) (default)" : "\(stepChoice)")
+                        Text(stepChoice == ComputerUseRunLimits.defaultMaximumSteps
+                             ? String(localized: "\(stepChoice) (default)", comment: "Settings › Tools: the default steps-per-task choice.")
+                             : "\(stepChoice)")
                             .tag(stepChoice)
                     }
                 }
@@ -931,8 +1124,14 @@ struct ComputerUseStepLimitSettingsRow: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            SettingsInfoLine(info: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work on the screen per request, shared by every part an Elf hands over, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.") {
-                SettingsRowDetail(text: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work per request.")
+            SettingsInfoLine(info: String(
+                localized: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work on the screen per request, shared by every part an Elf hands over, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.",
+                comment: "Settings › Tools: ⓘ text about steps per task."
+            )) {
+                SettingsRowDetail(text: String(
+                    localized: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work per request.",
+                    comment: "Settings › Tools: row detail."
+                ))
             }
             .padding(.leading, usesSettingsListStyle ? 0 : 24)
         }
@@ -1018,9 +1217,15 @@ struct ErrorReportSettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "ladybug",
-            title: "Offer to report problems",
-            detail: "Offers a GitHub issue you edit first; nothing is sent unless you submit it.",
-            info: "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
+            title: String(localized: "Offer to report problems", comment: "Settings: row title."),
+            detail: String(
+                localized: "Offers a GitHub issue you edit first; nothing is sent unless you submit it.",
+                comment: "Settings: detail of “Offer to report problems”."
+            ),
+            info: String(
+                localized: "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
+                comment: "Settings: info of “Offer to report problems”."
+            ),
             isOn: $offersErrorReports
         )
     }
@@ -1036,9 +1241,15 @@ struct LiveCaptionsSettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "captions.bubble",
-            title: "Show live captions",
-            detail: "Shows what your Elf says at the top of the screen, word by word.",
-            info: "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
+            title: String(localized: "Show live captions", comment: "Settings: row title."),
+            detail: String(
+                localized: "Shows what your Elf says at the top of the screen, word by word.",
+                comment: "Settings: detail of “Show live captions”."
+            ),
+            info: String(
+                localized: "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
+                comment: "Settings: info of “Show live captions”."
+            ),
             isOn: $showsLiveCaptions
         )
     }
@@ -1056,9 +1267,15 @@ struct MainElfMemorySettingsRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "book.closed",
-            title: "Build a memory from your chats",
-            detail: "Quiet chats go to your model once, to update your main Elf's notes.",
-            info: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+            title: String(localized: "Build a memory from your chats", comment: "Settings: row title."),
+            detail: String(
+                localized: "Quiet chats go to your model once, to update your main Elf's notes.",
+                comment: "Settings: detail of “Build a memory from your chats”."
+            ),
+            info: String(
+                localized: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+                comment: "Settings: info of “Build a memory from your chats”."
+            ),
             isOn: $buildsMemoryFromChats
         )
         .disabled(!chatConversationStore.isSavingChatsEnabled)

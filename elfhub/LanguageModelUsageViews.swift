@@ -124,12 +124,27 @@ struct LanguageModelPriceEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             UsagePriceSheetHeading(
-                title: "Price for \(modelName)",
-                explanation: "From \(providerName)'s pricing page, in US dollars per million tokens. Used for this model's usage, past and future."
+                title: String(localized: "Price for \(modelName)", comment: "Price sheet title; the argument is the model's name."),
+                explanation: String(
+                    localized: "From \(providerName)'s pricing page, in US dollars per million tokens. Used for this model's usage, past and future.",
+                    comment: "Language model price sheet explanation; the argument is the provider."
+                )
             )
-            UsagePriceField(title: "Input", example: "2.50", text: $inputPriceText)
-            UsagePriceField(title: "Cached input (optional)", example: "2.50", text: $cachedInputPriceText)
-            UsagePriceField(title: "Output", example: "2.50", text: $outputPriceText)
+            UsagePriceField(
+                title: String(localized: "Input", comment: "Language model price sheet: input tokens price field."),
+                example: "2.50",
+                text: $inputPriceText
+            )
+            UsagePriceField(
+                title: String(localized: "Cached input (optional)", comment: "Language model price sheet: cached input price field."),
+                example: "2.50",
+                text: $cachedInputPriceText
+            )
+            UsagePriceField(
+                title: String(localized: "Output", comment: "Language model price sheet: output tokens price field."),
+                example: "2.50",
+                text: $outputPriceText
+            )
             UsagePriceSheetButtons(
                 canRemove: existingPrices != nil,
                 canSave: enteredPrices != nil,
@@ -167,21 +182,31 @@ struct SpeechServicePriceEditorSheet: View {
         UsageAmountText.dollars(from: priceText)
     }
 
-    private var unitDescription: String {
+    private var priceExplanation: String {
         switch layer {
-        case .speechToText: return "per hour of audio"
-        case .voice: return "per million characters"
+        case .speechToText:
+            return String(
+                localized: "From \(providerName)'s pricing page, in US dollars per hour of audio. Used for this model's usage, past and future.",
+                comment: "Speech-to-text price sheet explanation; the argument is the provider."
+            )
+        case .voice:
+            return String(
+                localized: "From \(providerName)'s pricing page, in US dollars per million characters. Used for this model's usage, past and future.",
+                comment: "Voice price sheet explanation; the argument is the provider."
+            )
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             UsagePriceSheetHeading(
-                title: "Price for \(modelName)",
-                explanation: "From \(providerName)'s pricing page, in US dollars \(unitDescription). Used for this model's usage, past and future."
+                title: String(localized: "Price for \(modelName)", comment: "Price sheet title; the argument is the model's name."),
+                explanation: priceExplanation
             )
             UsagePriceField(
-                title: layer == .speechToText ? "Per hour of audio" : "Per million characters",
+                title: layer == .speechToText
+                    ? String(localized: "Per hour of audio", comment: "Speech-to-text price sheet: price field.")
+                    : String(localized: "Per million characters", comment: "Voice price sheet: price field."),
                 example: "2.50",
                 text: $priceText
             )
@@ -232,7 +257,9 @@ private struct UsagePriceField: View {
 
     private var underFieldText: String? {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        guard let enteredDollars = UsageAmountText.dollars(from: text) else { return "Type an amount, like 2.50" }
+        guard let enteredDollars = UsageAmountText.dollars(from: text) else {
+            return String(localized: "Type an amount, like 2.50", comment: "Price field hint when the text isn't an amount.")
+        }
         return UsageAmountText.previewText(for: enteredDollars)
     }
 

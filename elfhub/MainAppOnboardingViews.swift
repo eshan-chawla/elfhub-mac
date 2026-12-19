@@ -62,14 +62,17 @@ struct OnboardingPane: View {
         /// 7: Your Elf") and used in the snapshots' file names.
         var title: String {
             switch self {
-            case .welcome: return "Welcome"
-            case .yourElf: return "Your Elf"
-            case .model: return "Model"
-            case .voice: return "Voice"
-            case .shortcutAndPermissions: return "Shortcut and permissions"
-            case .dictation: return "Dictate"
-            case .browser: return "Browser"
-            case .yourData: return "Your data"
+            case .welcome: return String(localized: "Welcome", comment: "Onboarding: a step's name in the footer.")
+            case .yourElf: return String(localized: "Your Elf", comment: "Onboarding: a step's name in the footer.")
+            case .model: return String(localized: "Model", comment: "Onboarding: a step's name in the footer.")
+            case .voice: return String(localized: "Voice", comment: "Onboarding: a step's name in the footer.")
+            case .shortcutAndPermissions: return String(
+                localized: "Shortcut and permissions",
+                comment: "Onboarding: a step's name in the footer."
+            )
+            case .dictation: return String(localized: "Dictate", comment: "Onboarding: a step's name in the footer.")
+            case .browser: return String(localized: "Browser", comment: "Onboarding: a step's name in the footer.")
+            case .yourData: return String(localized: "Your data", comment: "Onboarding: a step's name in the footer.")
             }
         }
 
@@ -116,7 +119,10 @@ struct OnboardingPane: View {
 
     /// What VoiceOver reads for the footer's "Step n of 7".
     static func stepPositionAccessibilityLabel(for step: OnboardingStep) -> String {
-        "Step \(step.rawValue) of \(numberedStepCount): \(step.title)"
+        String(
+            localized: "Step \(step.rawValue) of \(numberedStepCount): \(step.title)",
+            comment: "Onboarding: VoiceOver label of the footer's step count; the step's name."
+        )
     }
 
     /// `initialStep` is for the visual snapshot tests; the app starts where
@@ -232,8 +238,11 @@ struct OnboardingPane: View {
     private var yourElfStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Name your Elf",
-                explanation: "Your Elf is the AI agent you talk to. You'll call it by name, and it introduces itself with it. Keep this one or pick your own."
+                title: String(localized: "Name your Elf", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "Your Elf is the AI agent you talk to. You'll call it by name, and it introduces itself with it. Keep this one or pick your own.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
 
             VStack(alignment: .leading, spacing: 16) {
@@ -243,8 +252,8 @@ struct OnboardingPane: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .bottom, spacing: 8) {
                             DSTextField(
-                                label: "Name",
-                                example: "Juniper",
+                                label: String(localized: "Name", comment: "Onboarding › Your Elf: field label."),
+                                example: String(localized: "Juniper", comment: "Onboarding: example in an empty field."),
                                 text: $mainElfNameDraft,
                                 onSubmit: continueFromYourElfStep
                             )
@@ -262,13 +271,13 @@ struct OnboardingPane: View {
                     }
                 }
 
-                DSLabelledField(label: "Picture (optional)") {
+                DSLabelledField(label: String(localized: "Picture (optional)", comment: "Onboarding › Your Elf: field label.")) {
                     ElfAvatarPictureButtons(elfIdentifier: ElfManager.mainElfIdentifier, elfManager: companionManager.elfManager)
                 }
 
                 DSTextField(
-                    label: "What it's for (optional)",
-                    example: "Helps me with my day at work",
+                    label: String(localized: "What it's for (optional)", comment: "Onboarding › Your Elf: field label."),
+                    example: String(localized: "Helps me with my day at work", comment: "Onboarding: example in an empty field."),
                     text: $mainElfDescriptionDraft
                 )
 
@@ -304,10 +313,10 @@ struct OnboardingPane: View {
             }
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: canContinueFromYourElfStep,
                 hintWhenDisabled: nil,
-                secondaryActionTitle: "Import an .elf file…",
+                secondaryActionTitle: String(localized: "Import an .elf file…", comment: "Onboarding › Your Elf: button to import an Elf."),
                 // Bring an Elf someone shared (it's added beside yours).
                 secondaryAction: { ElfImportPicker.chooseAndPreview(companionManager: companionManager) },
                 primaryAction: continueFromYourElfStep
@@ -395,8 +404,11 @@ struct OnboardingPane: View {
     private var modelStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Choose a model",
-                explanation: "The model is what thinks. There's no elfhub account or server: your questions go from this Mac straight to the service you pick, or stay on this Mac."
+                title: String(localized: "Choose a model", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "The model is what thinks. There's no elfhub account or server: your questions go from this Mac straight to the service you pick, or stay on this Mac.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
 
             // Every option in one place: the ChatGPT plan, cloud APIs with a
@@ -409,9 +421,12 @@ struct OnboardingPane: View {
             .mainAppCard()
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: providerConfigurationStore.isActiveConfigurationReady,
-                hintWhenDisabled: "Choose a model to continue.",
+                hintWhenDisabled: String(
+                    localized: "Choose a model to continue.",
+                    comment: "Onboarding: hint beside a disabled Continue button."
+                ),
                 primaryAction: goForward
             )
         }
@@ -435,12 +450,15 @@ struct OnboardingPane: View {
     private var voiceStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "How your Elf hears and sounds",
-                explanation: "You hold a shortcut and talk; your Elf answers out loud as it writes. Both can run entirely on this Mac."
+                title: String(localized: "How your Elf hears and sounds", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "You hold a shortcut and talk; your Elf answers out loud as it writes. Both can run entirely on this Mac.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
 
             VStack(alignment: .leading, spacing: 10) {
-                LayerFieldLabel(text: "Hearing")
+                LayerFieldLabel(text: String(localized: "Hearing", comment: "Onboarding: label above a group of controls."))
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "waveform")
                         .foregroundColor(DS.Colors.textSecondary)
@@ -477,7 +495,7 @@ struct OnboardingPane: View {
             .mainAppCard()
 
             VStack(alignment: .leading, spacing: 12) {
-                LayerFieldLabel(text: "Voice")
+                LayerFieldLabel(text: String(localized: "Voice", comment: "Onboarding: label above a group of controls."))
                 if shouldOfferNaturalVoice {
                     naturalVoiceOffer
                 } else {
@@ -501,9 +519,12 @@ struct OnboardingPane: View {
             )
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: isSpeechToTextReady,
-                hintWhenDisabled: "Finish setting up how your Elf hears to continue.",
+                hintWhenDisabled: String(
+                    localized: "Finish setting up how your Elf hears to continue.",
+                    comment: "Onboarding: hint beside a disabled Continue button."
+                ),
                 primaryAction: continueFromVoiceStep
             )
         }
@@ -582,8 +603,11 @@ struct OnboardingPane: View {
     private var shortcutAndPermissionsStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Your shortcut",
-                explanation: "Hold the shortcut, say what you need, and let go. Your Elf only looks at your screen when you press it or send a chat message."
+                title: String(localized: "Your shortcut", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "Hold the shortcut, say what you need, and let go. Your Elf only looks at your screen when you press it or send a chat message.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
 
             NaturalVoiceDownloadStatusRow(
@@ -592,7 +616,10 @@ struct OnboardingPane: View {
             )
 
             VStack(alignment: .leading, spacing: 10) {
-                LayerFieldLabel(text: "How you talk to your Elf")
+                LayerFieldLabel(text: String(
+                    localized: "How you talk to your Elf",
+                    comment: "Onboarding: label above a group of controls."
+                ))
                 InputModePicker(companionManager: companionManager)
                 if companionManager.interactionInputMode.isVoiceInputEnabled {
                     PushToTalkShortcutPicker(companionManager: companionManager)
@@ -605,9 +632,12 @@ struct OnboardingPane: View {
                 .mainAppCard()
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: companionManager.hasPermissionsRequiredForActiveModes,
-                hintWhenDisabled: "Grant the permissions above to continue.",
+                hintWhenDisabled: String(
+                    localized: "Grant the permissions above to continue.",
+                    comment: "Onboarding: hint beside a disabled Continue button."
+                ),
                 primaryAction: goForward
             )
         }
@@ -620,13 +650,16 @@ struct OnboardingPane: View {
         let dictationKeyText = (focusedFieldDictationController.dictationShortcutOption ?? DictationSettings.defaultShortcutOption).displayText
         return VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Dictate into any app",
-                explanation: "Hold \(dictationKeyText), talk, and let go: your words appear wherever you're typing, in any app. No Elf is involved and nothing on your screen is seen — only your words go to your speech-to-text."
+                title: String(localized: "Dictate into any app", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "Hold \(dictationKeyText), talk, and let go: your words appear wherever you're typing, in any app. No Elf is involved and nothing on your screen is seen — only your words go to your speech-to-text.",
+                    comment: "Onboarding › Dictate: explanation under the heading; the Dictate key."
+                )
             )
 
             if companionManager.interactionInputMode.isVoiceInputEnabled {
                 VStack(alignment: .leading, spacing: 10) {
-                    LayerFieldLabel(text: "Your Dictate key")
+                    LayerFieldLabel(text: String(localized: "Your Dictate key", comment: "Onboarding: label above a group of controls."))
                     OnboardingDictationControls(
                         companionManager: companionManager,
                         focusedFieldDictationController: focusedFieldDictationController
@@ -636,7 +669,7 @@ struct OnboardingPane: View {
 
                 if focusedFieldDictationController.dictationShortcutOption != nil {
                     VStack(alignment: .leading, spacing: 10) {
-                        LayerFieldLabel(text: "Try it")
+                        LayerFieldLabel(text: String(localized: "Try it", comment: "Onboarding: label above a group of controls."))
                         ZStack(alignment: .topLeading) {
                             TextEditor(text: $dictationTryItText)
                                 .font(DS.Typography.interface(size: 14))
@@ -668,11 +701,13 @@ struct OnboardingPane: View {
             }
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: true,
                 hintWhenDisabled: nil,
                 secondaryActionTitle: companionManager.interactionInputMode.isVoiceInputEnabled
-                    && focusedFieldDictationController.dictationShortcutOption != nil ? "Turn off Dictate" : nil,
+                    && focusedFieldDictationController.dictationShortcutOption != nil
+                    ? String(localized: "Turn off Dictate", comment: "Onboarding › Dictate: button that turns the Dictate key off.")
+                    : nil,
                 secondaryAction: {
                     focusedFieldDictationController.setDictationShortcutOption(nil)
                     goForward()
@@ -693,12 +728,12 @@ struct OnboardingPane: View {
     private var browserStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Work in your browser",
+                title: String(localized: "Work in your browser", comment: "Onboarding: step heading."),
                 explanation: BrowserExtensionDescriptions.onboardingStep
             )
 
             VStack(alignment: .leading, spacing: 10) {
-                LayerFieldLabel(text: "Browsers on this Mac")
+                LayerFieldLabel(text: String(localized: "Browsers on this Mac", comment: "Onboarding: label above a group of controls."))
                 BrowserExtensionBrowserList(rowState: $browserExtensionRowState, browserExtensionSetup: browserExtensionSetup)
                 Text(BrowserExtensionDescriptions.automaticSetupNote)
                     .font(DS.Typography.small)
@@ -708,7 +743,7 @@ struct OnboardingPane: View {
             .mainAppCard()
 
             stepFooter(
-                primaryTitle: "Continue",
+                primaryTitle: String(localized: "Continue", comment: "Onboarding: the step's primary button."),
                 isPrimaryEnabled: true,
                 hintWhenDisabled: nil,
                 primaryAction: goForward
@@ -721,8 +756,11 @@ struct OnboardingPane: View {
     private var yourDataStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Your data stays on this Mac",
-                explanation: "elfhub keeps what you choose here, in your Library folder. Your words go only to the models and services you picked."
+                title: String(localized: "Your data stays on this Mac", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "elfhub keeps what you choose here, in your Library folder. Your words go only to the models and services you picked.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
 
             NaturalVoiceDownloadStatusRow(
@@ -752,9 +790,14 @@ struct OnboardingPane: View {
             .mainAppCard()
 
             stepFooter(
-                primaryTitle: shouldStartTutorial ? "Finish and take the tour" : "Finish setup",
+                primaryTitle: shouldStartTutorial
+                    ? String(localized: "Finish and take the tour", comment: "Onboarding: last step's button when the tour is ticked.")
+                    : String(localized: "Finish setup", comment: "Onboarding: last step's button."),
                 isPrimaryEnabled: companionManager.hasPermissionsRequiredForActiveModes,
-                hintWhenDisabled: "Grant the permissions in the shortcut and permissions step to finish.",
+                hintWhenDisabled: String(
+                    localized: "Grant the permissions in the shortcut and permissions step to finish.",
+                    comment: "Onboarding: hint beside a disabled Continue button."
+                ),
                 primaryAction: {
                     addChosenStarterElfs()
                     // Done first, then the saved step cleared: a cleared step
@@ -771,8 +814,11 @@ struct OnboardingPane: View {
     private var revokedPermissionsContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
-                title: "Permissions needed",
-                explanation: "Some permissions were turned off. Turn them back on below to keep using elfhub."
+                title: String(localized: "Permissions needed", comment: "Onboarding: step heading."),
+                explanation: String(
+                    localized: "Some permissions were turned off. Turn them back on below to keep using elfhub.",
+                    comment: "Onboarding: explanation under a step heading."
+                )
             )
             PermissionGroupView(companionManager: companionManager)
                 .mainAppCard()
@@ -816,11 +862,14 @@ struct NameYourElfCard: View {
                     Image(systemName: "xmark")
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                 }
-                .dsIconButtonStyle(size: 24, tooltip: "Don't ask again", tooltipAlignment: .trailing)
+                .dsIconButtonStyle(size: 24, tooltip: String(
+                    localized: "Don't ask again",
+                    comment: "Naming card: tooltip of the close button."
+                ), tooltipAlignment: .trailing)
             }
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfManager.mainElf, displayedName: nameDraft, size: 32)
-                DSTextField(unlabelled: "Name", example: "Juniper", text: $nameDraft, onSubmit: saveName)
+                DSTextField(unlabelled: String(localized: "Name", comment: "Naming card: VoiceOver name of the name field."), example: String(localized: "Juniper", comment: "Onboarding: example in an empty field."), text: $nameDraft, onSubmit: saveName)
                     .frame(maxWidth: 240)
                 Button("Suggest another") {
                     nameDraft = ElfNameSuggestions.suggestion(after: nameDraft, otherElfNames: otherElfNames)
@@ -879,12 +928,15 @@ struct OnboardingDataOnThisMacCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: "Your data on this Mac")
+            LayerFieldLabel(text: String(localized: "Your data on this Mac", comment: "Onboarding: label above a group of controls."))
 
             SettingsToggleRow(
                 iconName: "internaldrive",
-                title: "Save chats on this Mac",
-                detail: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                title: String(localized: "Save chats on this Mac", comment: "Onboarding › Your data: toggle title."),
+                detail: String(
+                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                    comment: "Onboarding › Your data: toggle detail."
+                ),
                 isOn: Binding(
                     get: { chatConversationStore.isSavingChatsEnabled },
                     set: { chatConversationStore.setSavingChatsEnabled($0) }
@@ -895,8 +947,11 @@ struct OnboardingDataOnThisMacCard: View {
 
             SettingsToggleRow(
                 iconName: "photo.on.rectangle",
-                title: "Save screenshots with chats",
-                detail: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+                title: String(localized: "Save screenshots with chats", comment: "Onboarding › Your data: toggle title."),
+                detail: String(
+                    localized: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+                    comment: "Onboarding › Your data: toggle detail."
+                ),
                 isOn: Binding(
                     get: { chatConversationStore.isSavingScreenshotsEnabled },
                     set: { chatConversationStore.setSavingScreenshotsEnabled($0) }
@@ -907,8 +962,11 @@ struct OnboardingDataOnThisMacCard: View {
 
             SettingsToggleRow(
                 iconName: "list.bullet.rectangle",
-                title: "Keep a log of actions",
-                detail: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+                title: String(localized: "Keep a log of actions", comment: "Onboarding › Your data: toggle title."),
+                detail: String(
+                    localized: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+                    comment: "Onboarding › Your data: toggle detail."
+                ),
                 isOn: Binding(
                     get: { computerUseAuditLog.isLoggingEnabled },
                     set: { computerUseAuditLog.setLoggingEnabled($0) }

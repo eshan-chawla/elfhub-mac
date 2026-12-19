@@ -65,18 +65,27 @@ enum ProviderMonthSpendLine {
     /// total limit is named, never left as "no limit" while every request to the provider stops.
     static func text(monthDollars: Double, limitDollars: Double?, isMonthUnknown: Bool = false, isTotalLimitReached: Bool = false) -> String {
         let spentText = LanguageModelUsageFormatting.dollars(monthDollars)
-        let spentPhrase = isMonthUnknown ? "at least \(spentText)" : spentText
+        let spentThisMonthPhrase = isMonthUnknown
+            ? String(localized: "at least \(spentText) this month", comment: "Settings › Providers and keys: spend so far, a floor.")
+            : String(localized: "\(spentText) this month", comment: "Settings › Providers and keys: spend so far this month.")
         var limitPhrases: [String] = []
         if let limitDollars {
-            limitPhrases.append("limit \(LanguageModelUsageFormatting.dollars(limitDollars))")
+            let limitText = LanguageModelUsageFormatting.dollars(limitDollars)
+            limitPhrases.append(String(
+                localized: "limit \(limitText)",
+                comment: "Settings › Providers and keys: the provider's monthly spend limit."
+            ))
         }
         if isTotalLimitReached {
-            limitPhrases.append("total limit reached")
+            limitPhrases.append(String(
+                localized: "total limit reached",
+                comment: "Settings › Providers and keys: the total spend limit is reached."
+            ))
         }
         if limitPhrases.isEmpty {
-            limitPhrases.append("no limit")
+            limitPhrases.append(String(localized: "no limit", comment: "Settings › Providers and keys: no spend limit is set."))
         }
-        return "\(spentPhrase) this month · " + limitPhrases.joined(separator: " · ")
+        return ([spentThisMonthPhrase] + limitPhrases).joined(separator: " · ")
     }
 
     /// Free providers (and hosts the user marked free) cost nothing and are never limited, so they show no line.
@@ -157,8 +166,20 @@ struct ProvidersAndKeysSettingsContent: View {
 
     var body: some View {
         if case let .signedIn(email, _) = chatGPTPlanAccount.signInStatus {
-            SettingsSection(title: "ChatGPT", caption: "Your ChatGPT plan answers with OpenAI's models, signed in instead of with a key.") {
-                SettingsLabeledRow(title: "ChatGPT", detail: email ?? "Signed in") {
+            SettingsSection(
+                title: "ChatGPT",
+                caption: String(
+                    localized: "Your ChatGPT plan answers with OpenAI's models, signed in instead of with a key.",
+                    comment: "Settings › Providers and keys: caption of the ChatGPT section."
+                )
+            ) {
+                SettingsLabeledRow(
+                    title: "ChatGPT",
+                    detail: email ?? String(
+                        localized: "Signed in",
+                        comment: "Settings › Providers and keys: ChatGPT row when the account has no email."
+                    )
+                ) {
                     HStack(spacing: 8) {
                         Button("Use a different account") { chatGPTPlanAccount.startSignIn(asDifferentAccount: true) }
                             .pointerCursor()
@@ -170,8 +191,11 @@ struct ProvidersAndKeysSettingsContent: View {
         }
 
         SettingsSection(
-            title: "Keys",
-            caption: "Kept in your Keychain. Requests go from this Mac straight to each service."
+            title: String(localized: "Keys", comment: "Settings › Providers and keys: title of the Keys section."),
+            caption: String(
+                localized: "Kept in your Keychain. Requests go from this Mac straight to each service.",
+                comment: "Settings › Providers and keys: caption of the Keys section."
+            )
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 if let kindBeingAdded {
@@ -191,7 +215,9 @@ struct ProvidersAndKeysSettingsContent: View {
                         }
                     }
                     HStack(spacing: 16) {
-                        ModelProviderAddButton(title: "Add a key") {
+                        ModelProviderAddButton(
+                            title: String(localized: "Add a key", comment: "Settings › Providers and keys: button that adds a key.")
+                        ) {
                             keychainErrorMessage = nil
                             isShowingAddPicker = true
                         }
@@ -309,7 +335,11 @@ struct ProvidersAndKeysSettingsContent: View {
                     alsoWorksForHint(account)
                 }
             }
-            ModelProviderAddButton(title: "Add another key") { startAdding(providerKeyRow.kind) }
+            ModelProviderAddButton(
+                title: String(localized: "Add another key", comment: "Settings › Providers and keys: adds another key.")
+            ) {
+                startAdding(providerKeyRow.kind)
+            }
         }
         // One card per provider, its key lines inside it.
         .padding(12)
@@ -344,7 +374,13 @@ struct ProvidersAndKeysSettingsContent: View {
 
     private func accountRow(_ account: ServiceAccount) -> some View {
         let accountUsages = usages(of: account)
-        let usedByText = accountUsages.isEmpty ? "" : " · used by \(accountUsages.joined(separator: ", "))"
+        let accountUsageList = accountUsages.joined(separator: ", ")
+        let usedByText = accountUsages.isEmpty
+            ? ""
+            : " · " + String(
+                localized: "used by \(accountUsageList)",
+                comment: "Settings › Providers and keys: key row: what uses the key."
+            )
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: "key")
                 .font(DS.Typography.interface(size: 13))
@@ -356,7 +392,10 @@ struct ProvidersAndKeysSettingsContent: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if accountUsages.isEmpty {
-                ModelProviderBadgeView(badge: ModelProviderRowBadge(text: "not used yet", tone: .neutral))
+                ModelProviderBadgeView(badge: ModelProviderRowBadge(
+                    text: String(localized: "not used yet", comment: "Settings › Providers and keys: badge on a key nothing uses."),
+                    tone: .neutral
+                ))
             }
             balanceText(for: account)
             Button(action: { startEditing(account) }) {
@@ -429,12 +468,30 @@ struct ProvidersAndKeysSettingsContent: View {
             if isRowChecking {
                 ProgressView().controlSize(.small)
             }
-            Button(hasRowBeenChecked ? "Check balance again" : "Check balance") {
+            Button(
+                hasRowBeenChecked
+                    ? String(localized: "Check balance again", comment: "Settings › Providers and keys: button after a balance check.")
+                    : String(
+                        localized: "Check balance",
+                        comment: "Settings › Providers and keys: button that asks the provider for the balance."
+                    )
+            ) {
                 balanceChecker.check(rowBalanceAccounts)
             }
             .controlSize(.small)
             .disabled(isRowChecking || rowBalanceAccounts.isEmpty)
-            .help("Asks \(providerKeyRow.balanceService?.displayName ?? "the service") what's left on your account, with this provider's keys")
+            .help(
+                providerKeyRow.balanceService.map { balanceService in
+                    let balanceServiceName = balanceService.displayName
+                    return String(
+                        localized: "Asks \(balanceServiceName) what's left on your account, with this provider's keys",
+                        comment: "Settings › Providers and keys: help of Check balance."
+                    )
+                } ?? String(
+                    localized: "Asks the service what's left on your account, with this provider's keys",
+                    comment: "Settings › Providers and keys: help of Check balance when the service has no name."
+                )
+            )
             .pointerCursor(isEnabled: !isRowChecking && !rowBalanceAccounts.isEmpty)
         }
     }
@@ -502,9 +559,18 @@ struct ProvidersAndKeysSettingsContent: View {
     private func alsoWorksForHint(_ account: ServiceAccount) -> some View {
         let otherLayerNames = account.provider.capabilities.compactMap { capability -> String? in
             switch capability {
-            case .languageModel: return "a model"
-            case .speechToText: return "speech recognition"
-            case .textToSpeech: return "a voice"
+            case .languageModel: return String(
+                localized: "a model",
+                comment: "Settings › Providers and keys: a list item: what a new key is ready for."
+            )
+            case .speechToText: return String(
+                localized: "speech recognition",
+                comment: "Settings › Providers and keys: a list item: what a new key is ready for."
+            )
+            case .textToSpeech: return String(
+                localized: "a voice",
+                comment: "Settings › Providers and keys: a list item: what a new key is ready for."
+            )
             case .webSearch: return nil
             }
         }
@@ -535,29 +601,49 @@ struct ProvidersAndKeysSettingsContent: View {
     /// The caption under "Replace the key" while a saved key is edited: its ending ("…a1b2", from
     /// `ServiceAccountStore.keyEnding(for:)`, as the list shows it), never more of the key.
     static func savedKeyCaption(savedKeyEnding: String) -> String {
-        "\(savedKeyEnding) saved · paste a new one to replace it"
+        String(
+            localized: "\(savedKeyEnding) saved · paste a new one to replace it",
+            comment: "Settings › Providers and keys: caption under Replace the key; starts with the saved key's ending."
+        )
     }
 
     private func accountEditor(account: ServiceAccount?, kind: ServiceAccountKind) -> some View {
         let isAdding = account == nil
         let trimmedKeyInput = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kindName = kind.displayName
+        let capabilitiesSummary = kind.provider.capabilitiesSummary
+        let keyFieldLabel = isAdding
+            ? String(localized: "Key", comment: "Settings › Providers and keys: label of the key field when adding a key.")
+            : String(localized: "Replace the key", comment: "Settings › Providers and keys: label of the key field when editing a key.")
         return ModelProviderEditorPanel(
-            title: isAdding ? "Add a \(kind.displayName) key" : "\(kind.displayName) key",
+            title: isAdding
+                ? String(
+                    localized: "Add a \(kindName) key",
+                    comment: "Settings › Providers and keys: title of the editor adding a key of a service."
+                )
+                : String(localized: "\(kindName) key", comment: "Settings › Providers and keys: title of the editor of a service's key."),
             explanation: kind.provider.capabilities.isEmpty
                 ? nil
-                : "Used for \(kind.provider.capabilitiesSummary). Every \(kind.displayName) setup takes its key from here.",
+                : String(
+                    localized: "Used for \(capabilitiesSummary). Every \(kindName) setup takes its key from here.",
+                    comment: "Settings › Providers and keys: key editor: what the service's key is used for."
+                ),
             apiKeyPageURL: kind.provider.keyPageURL,
-            primaryTitle: isAdding ? "Save key" : "Done",
+            primaryTitle: isAdding
+                ? String(localized: "Save key", comment: "Settings › Providers and keys: key editor button that saves a new key.")
+                : String(localized: "Done", comment: "Settings › Providers and keys: key editor button that closes the editor."),
             onPrimary: { finishEditing(account: account, kind: kind) },
             onCancel: { cancelEditing() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                DSLabelledField(label: "Name") {
+                DSLabelledField(
+                    label: String(localized: "Name", comment: "Settings › Providers and keys: label of the key's name field.")
+                ) {
                     TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
                         .dsFieldChrome()
                 }
-                DSLabelledField(label: isAdding ? "Key" : "Replace the key") {
-                    SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
+                DSLabelledField(label: keyFieldLabel) {
+                    SecureField(keyFieldLabel, text: $keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }
                 if let account {
@@ -570,7 +656,14 @@ struct ProvidersAndKeysSettingsContent: View {
                 if ServiceAccountKeyCheck.canCheck(kind) {
                     HStack(spacing: 8) {
                         let keyToCheck = trimmedKeyInput.isEmpty ? account.flatMap(serviceAccountStore.key(for:)) : trimmedKeyInput
-                        Button(isCheckingKey ? "Checking…" : "Check key") {
+                        Button(
+                            isCheckingKey
+                                ? String(localized: "Checking…", comment: "Settings › Providers and keys: Check key button while checking.")
+                                : String(
+                                    localized: "Check key",
+                                    comment: "Settings › Providers and keys: button that checks the key with its service."
+                                )
+                        ) {
                             guard let keyToCheck else { return }
                             isCheckingKey = true
                             keyCheckMessage = nil
@@ -592,7 +685,18 @@ struct ProvidersAndKeysSettingsContent: View {
                 }
                 if let account {
                     let accountUsages = usages(of: account)
-                    Text(accountUsages.isEmpty ? "Nothing uses this key yet." : "Used by \(accountUsages.joined(separator: ", ")).")
+                    let accountUsageList = accountUsages.joined(separator: ", ")
+                    Text(
+                        accountUsages.isEmpty
+                            ? String(
+                                localized: "Nothing uses this key yet.",
+                                comment: "Settings › Providers and keys: key editor: nothing uses the key."
+                            )
+                            : String(
+                                localized: "Used by \(accountUsageList).",
+                                comment: "Settings › Providers and keys: key editor: what uses the key."
+                            )
+                    )
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -668,12 +772,23 @@ struct ProvidersAndKeysSettingsContent: View {
         let accountUsages = usages(of: account)
         let otherAccountOfService = serviceAccountStore.accounts(of: account.kind).contains { $0.id != account.id }
         guard !accountUsages.isEmpty else {
-            return "It's deleted from your Keychain."
+            return String(
+                localized: "It's deleted from your Keychain.",
+                comment: "Settings › Providers and keys: message of Remove key when nothing uses it."
+            )
         }
+        let accountUsageList = accountUsages.joined(separator: ", ")
+        let kindName = account.kind.displayName
         if otherAccountOfService {
-            return "It's deleted from your Keychain. \(accountUsages.joined(separator: ", ")) will use your other \(account.kind.displayName) key."
+            return String(
+                localized: "It's deleted from your Keychain. \(accountUsageList) will use your other \(kindName) key.",
+                comment: "Settings › Providers and keys: message of Remove key when another key of the service is left."
+            )
         }
-        return "It's deleted from your Keychain. \(accountUsages.joined(separator: ", ")) will need a key. If speech recognition or the voice used it, it goes back to Apple's, unless its endpoint is on this Mac or your network, which works without a key."
+        return String(
+            localized: "It's deleted from your Keychain. \(accountUsageList) will need a key. If speech recognition or the voice used it, it goes back to Apple's, unless its endpoint is on this Mac or your network, which works without a key.",
+            comment: "Settings › Providers and keys: message of Remove key when no other key of the service is left."
+        )
     }
 
     private func remove(_ account: ServiceAccount) {

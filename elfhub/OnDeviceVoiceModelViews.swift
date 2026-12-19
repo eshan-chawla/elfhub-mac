@@ -47,8 +47,14 @@ struct OnDeviceVoiceModelSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             if store.activeModelIdentifier(forKind: kind) == nil {
                 Text(kind == .speechToText
-                     ? "Until you choose one, push-to-talk uses Apple's on-device speech recognition."
-                     : "Until you choose one, your Elf speaks with Apple's on-device voice.")
+                     ? String(
+                         localized: "Until you choose one, push-to-talk uses Apple's on-device speech recognition.",
+                         comment: "Settings › On-device speech models: note while no speech-to-text model is chosen."
+                     )
+                     : String(
+                         localized: "Until you choose one, your Elf speaks with Apple's on-device voice.",
+                         comment: "Settings › On-device voice models: note while no voice model is chosen."
+                     ))
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -105,14 +111,40 @@ struct OnDeviceVoiceModelSection: View {
             }
         } message: {
             Text(repositoryIdentifierPendingDeletion.map { store.activeModelIdentifier(forKind: kind) == $0 } == true
-                 ? "It's the one in use, so elfhub goes back to Apple's on-device \(kind == .speechToText ? "speech recognition" : "voice"). You'd need to download it again."
-                 : "You'd need to download it again to use it.")
+                 ? (kind == .speechToText
+                    ? String(
+                        localized: "It's the one in use, so elfhub goes back to Apple's on-device speech recognition. You'd need to download it again.",
+                        comment: "Delete download dialog: message when deleting the speech-to-text model in use."
+                    )
+                    : String(
+                        localized: "It's the one in use, so elfhub goes back to Apple's on-device voice. You'd need to download it again.",
+                        comment: "Delete download dialog: message when deleting the voice model in use."
+                    ))
+                 : String(
+                    localized: "You'd need to download it again to use it.",
+                    comment: "Delete download dialog: message when deleting a model not in use."
+                 ))
         }
+    }
+
+    private func checkedRepositorySummary(for repositoryCheck: OnDeviceVoiceModelRepositoryCheck) -> String {
+        let repositoryIdentifier = repositoryCheck.repositoryIdentifier
+        let downloadSizeInGigabytesText = String(format: "%.1f", Double(repositoryCheck.approximateDownloadSizeInBytes) / 1_000_000_000)
+        return String(
+            localized: "\(repositoryIdentifier) · about \(downloadSizeInGigabytesText) GB",
+            comment: "On-device models: a checked model's address and download size in GB."
+        )
     }
 
     private func detailLines(for recommendedModel: RecommendedOnDeviceVoiceModel) -> [String] {
         var detailLines = [recommendedModel.summary]
-        var sizeAndLicense = String(format: "%.1f GB · %@ · %@", recommendedModel.approximateDownloadSizeInGigabytes, recommendedModel.languagesSummary, recommendedModel.licenseName)
+        let downloadSizeInGigabytesText = String(format: "%.1f", recommendedModel.approximateDownloadSizeInGigabytes)
+        let languagesSummary = recommendedModel.languagesSummary
+        let licenseName = recommendedModel.licenseName
+        var sizeAndLicense = String(
+            localized: "\(downloadSizeInGigabytesText) GB · \(languagesSummary) · \(licenseName)",
+            comment: "On-device model row: download size in GB, languages, license."
+        )
         if let creditLine = recommendedModel.creditLine {
             sizeAndLicense += " · " + creditLine
         }
@@ -201,7 +233,9 @@ struct OnDeviceVoiceModelSection: View {
                 .help("Delete this download")
                 .accessibilityLabel("Delete this download")
             } else {
-                Button(store.activeModelIdentifier(forKind: kind) == nil ? "Download and use" : "Download") {
+                Button(store.activeModelIdentifier(forKind: kind) == nil
+                       ? String(localized: "Download and use", comment: "On-device model row button while no model of its kind is chosen.")
+                       : String(localized: "Download", comment: "On-device model row button.")) {
                     let usesWhenDownloaded = store.activeModelIdentifier(forKind: kind) == nil
                     store.download(repositoryIdentifier: repositoryIdentifier, kind: kind, displayName: displayName) {
                         if usesWhenDownloaded { choose(repositoryIdentifier) }
@@ -267,19 +301,24 @@ struct OnDeviceVoiceModelSection: View {
 
     private var otherModelField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DSLabelledField(label: "Another Hugging Face model") {
+            DSLabelledField(label: String(localized: "Another Hugging Face model", comment: "On-device models: label of the field for a model's address.")) {
                 HStack(spacing: 8) {
                     TextField("Another Hugging Face model", text: $pastedRepositoryText, prompt: DS.fieldPrompt("mlx-community/Kokoro-82M-bf16"))
                         .dsFieldChrome()
                         .onSubmit(checkPastedRepository)
-                    Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)
+                    Button(
+                        isCheckingRepository
+                            ? String(localized: "Checking…", comment: "On-device models: button while a pasted model is checked.")
+                            : String(localized: "Check", comment: "On-device models: button that checks a pasted model."),
+                        action: checkPastedRepository
+                    )
                         .disabled(isCheckingRepository || pastedRepositoryText.trimmingCharacters(in: .whitespaces).isEmpty)
                         .pointerCursor()
                 }
             }
             if let repositoryCheck {
                 HStack {
-                    Text(String(format: "%@ · about %.1f GB", repositoryCheck.repositoryIdentifier, Double(repositoryCheck.approximateDownloadSizeInBytes) / 1_000_000_000))
+                    Text(checkedRepositorySummary(for: repositoryCheck))
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                     Spacer()

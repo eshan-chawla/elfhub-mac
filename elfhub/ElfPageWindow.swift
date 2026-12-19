@@ -130,7 +130,7 @@ final class ElfPageWindowModel: ObservableObject {
     func showCurrentPage() async {
         guard let currentPage = elfHome.elfPage(forPath: page.homeRelativePath) else {
             shownEarlierVersion = nil
-            showProblem("This page is no longer in the Elf's folder.")
+            showProblem(String(localized: "This page is no longer in the Elf's folder.", comment: "Elf page window: the page was removed."))
             return
         }
         await load(currentPage, earlierVersionContent: nil)
@@ -143,7 +143,10 @@ final class ElfPageWindowModel: ObservableObject {
     /// HTML is shown (nothing beside it is served).
     func showEarlierVersion(_ earlierVersion: ElfFileVersion) async {
         guard let versionContent = ElfChangeLog(home: elfHome).keptContent(of: earlierVersion) else {
-            showProblem("That version is no longer kept.")
+            showProblem(String(
+                localized: "That version is no longer kept.",
+                comment: "Elf page window: the chosen earlier version is gone."
+            ))
             return
         }
         let versionPage = elfHome.elfPage(forPath: page.homeRelativePath) ?? ElfPageLocation(
@@ -161,7 +164,10 @@ final class ElfPageWindowModel: ObservableObject {
         do {
             pdfData = try await webView.pdf(configuration: WKPDFConfiguration())
         } catch {
-            problemMessageForSave = "The PDF couldn't be made."
+            problemMessageForSave = String(
+                localized: "The PDF couldn't be made.",
+                comment: "Elf page window: Save as PDF failed to make the PDF."
+            )
             return
         }
         let savePanel = NSSavePanel()
@@ -173,7 +179,10 @@ final class ElfPageWindowModel: ObservableObject {
             try pdfData.write(to: chosenPDFURL, options: .atomic)
             problemMessageForSave = nil
         } catch {
-            problemMessageForSave = "The PDF couldn't be saved there."
+            problemMessageForSave = String(
+                localized: "The PDF couldn't be saved there.",
+                comment: "Elf page window: Save as PDF couldn't write to the chosen place."
+            )
         }
     }
 
@@ -183,7 +192,7 @@ final class ElfPageWindowModel: ObservableObject {
     /// Shows the page in Finder after `ElfHome` checks it again.
     func showInFinder() {
         guard let currentPage = elfHome.elfPage(forPath: page.homeRelativePath) else {
-            showProblem("This page is no longer in the Elf's folder.")
+            showProblem(String(localized: "This page is no longer in the Elf's folder.", comment: "Elf page window: the page was removed."))
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([currentPage.pageFileURL])
@@ -230,7 +239,12 @@ final class ElfPageWindowModel: ObservableObject {
         let pageWebViewDelegate = ElfPageWebViewDelegate(
             windowToken: fileServer.windowToken,
             offerToOpenInBrowser: { [weak self] openableURL in self?.offeredWebAddress = openableURL },
-            pageStopped: { [weak self] in self?.showProblem("This page stopped. Close the window and open it again.") }
+            pageStopped: { [weak self] in
+                self?.showProblem(String(
+                    localized: "This page stopped. Close the window and open it again.",
+                    comment: "Elf page window: the page's web content stopped."
+                ))
+            }
         )
         let pageWebView = ElfPageWebView(
             frame: .zero,
@@ -346,9 +360,12 @@ struct ElfPageWindowView: View {
     /// "Made by the Elf · no network", or which earlier version is shown.
     private var pageStatusLine: String {
         if let shownEarlierVersion = model.shownEarlierVersion {
-            return "Earlier version from \(shownEarlierVersion.savedDate.formatted(date: .abbreviated, time: .shortened)) · read only"
+            return String(
+                localized: "Earlier version from \(shownEarlierVersion.savedDate.formatted(date: .abbreviated, time: .shortened)) · read only",
+                comment: "Elf page window: status line while an earlier version is shown; its date."
+            )
         }
-        return "Made by the Elf · runs with no network"
+        return String(localized: "Made by the Elf · runs with no network", comment: "Elf page window: status line for the current page.")
     }
 
     /// Opens a list of the page's earlier versions, read from the Elf's
@@ -393,7 +410,10 @@ private struct ElfPageVersionsList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-            versionButton(title: "Current version", isShown: !model.isShowingEarlierVersion) {
+            versionButton(
+                title: String(localized: "Current version", comment: "Elf page window: Versions list entry for the page as it is now."),
+                isShown: !model.isShowingEarlierVersion
+            ) {
                 await model.showCurrentPage()
             }
             if model.earlierVersions.isEmpty {

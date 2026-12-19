@@ -128,12 +128,23 @@ struct AddLanguageModelSheet: View {
 
     private var title: String {
         if draft.isEditingExisting {
-            return "Edit \(draft.originalConfiguration?.displayName ?? draft.configuration.displayName)"
+            let editedModelName = draft.originalConfiguration?.displayName ?? draft.configuration.displayName
+            return String(localized: "Edit \(editedModelName)", comment: "Add a model sheet: title when editing a saved model.")
         }
         switch draft.step {
-        case .choose: return "Add a model"
-        case .connect: return "Connect to \(draft.connectedCatalogPreset?.displayName ?? "a custom URL")"
-        case .pickModel: return "Choose a model"
+        case .choose: return String(localized: "Add a model", comment: "Add a model sheet: title of the Choose step.")
+        case .connect:
+            if let connectedServiceName = draft.connectedCatalogPreset?.displayName {
+                return String(
+                    localized: "Connect to \(connectedServiceName)",
+                    comment: "Add a model sheet: title of the Connect step for a provider."
+                )
+            }
+            return String(
+                localized: "Connect to a custom URL",
+                comment: "Add a model sheet: title of the Connect step for a custom address."
+            )
+        case .pickModel: return String(localized: "Choose a model", comment: "Add a model sheet: title of the Pick a model step.")
         }
     }
 
@@ -229,7 +240,12 @@ struct AddLanguageModelSheet: View {
         let serviceName = draft.connectedCatalogPreset?.displayName
             ?? ModelEndpointAddress.host(of: draft.configuration.baseURL)
             ?? draft.configuration.baseURL
-        let keyText = keyForRequests.map { "key \(ServiceAccountResolver.keyEnding($0))" } ?? "no key"
+        let keyText = keyForRequests.map { keyForSummary in
+            String(
+                localized: "key \(ServiceAccountResolver.keyEnding(keyForSummary))",
+                comment: "Add a model sheet: connection summary part naming the key's last characters."
+            )
+        } ?? String(localized: "no key", comment: "Add a model sheet: connection summary part when no key is used.")
         return "\(serviceName) · \(keyText)"
     }
 
@@ -242,7 +258,7 @@ struct AddLanguageModelSheet: View {
         let apiKeyForRequests = keyForRequests
         clearMessages()
         runningNetworkTask?.cancel()
-        progressText = "Looking for models…"
+        progressText = String(localized: "Looking for models…", comment: "Add a model sheet: status while listing a service's models.")
         runningNetworkTask = Task { @MainActor in
             var listingAttempts: [ModelEndpointListingAttempt] = []
             for candidateBaseURL in candidateBaseURLs {
@@ -342,7 +358,12 @@ struct AddLanguageModelSheet: View {
                             .dsSecondaryButtonStyle()
                             .disabled(isBusy)
                     }
-                    Button(draft.isEditingExisting ? "Save" : "Add model", action: saveCheckingCapabilitiesFirst)
+                    Button(
+                        draft.isEditingExisting
+                            ? String(localized: "Save", comment: "Add a model sheet: save button when editing a model.")
+                            : String(localized: "Add model", comment: "Add a model sheet: button that adds the model."),
+                        action: saveCheckingCapabilitiesFirst
+                    )
                         .dsPrimaryButtonStyle()
                         .keyboardShortcut(.defaultAction)
                         .disabled(!draft.canSave || isBusy)
@@ -451,18 +472,34 @@ struct AddLanguageModelSheet: View {
 
     private static func checkStageProgressText(for checkStage: ModelCapabilityCheckStage) -> String {
         switch checkStage {
-        case .answering: return "Checking it answers…"
-        case .usingTools: return "Checking tools…"
-        case .seeingImages: return "Checking images…"
+        case .answering:
+            return String(
+                localized: "Checking it answers…",
+                comment: "Add a model sheet: status while checking the model replies."
+            )
+        case .usingTools:
+            return String(
+                localized: "Checking tools…",
+                comment: "Add a model sheet: status while checking the model uses tools."
+            )
+        case .seeingImages:
+            return String(
+                localized: "Checking images…",
+                comment: "Add a model sheet: status while checking the model sees images."
+            )
         }
     }
 
     /// What was saved, which is the check's answer unless the user set it.
     private static func capabilityCheckResultText(for configuration: ProviderConfiguration) -> String {
         [
-            "Works",
-            configuration.supportsToolCalling ? "uses tools" : "no tools",
-            configuration.supportsVision ? "sees your screen" : "text only",
+            String(localized: "Works", comment: "Add a model sheet: first part of the check result line."),
+            configuration.supportsToolCalling
+                ? String(localized: "uses tools", comment: "Add a model sheet: check result part, the model uses tools.")
+                : String(localized: "no tools", comment: "Add a model sheet: check result part, the model can't use tools."),
+            configuration.supportsVision
+                ? String(localized: "sees your screen", comment: "Add a model sheet: check result part, the model sees images.")
+                : String(localized: "text only", comment: "Add a model sheet: check result part, the model reads text only."),
         ].joined(separator: " · ")
     }
 
@@ -526,6 +563,10 @@ struct AddLanguageModelSheet: View {
 
 /// One search box over every option; it also recognises a pasted address or key.
 private struct AddLanguageModelChooseStep: View {
+    private static let searchFieldExample = String(
+        localized: "Search, or paste a URL or key",
+        comment: "Add a model sheet: placeholder of the search field."
+    )
     @Binding var searchText: String
     let onChoose: (LanguageModelAddSearchResult) -> Void
 
@@ -538,7 +579,7 @@ private struct AddLanguageModelChooseStep: View {
     var body: some View {
         let searchOutcome = LanguageModelAddSearch.outcome(forSearchText: searchText)
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Search, or paste a URL or key", text: $searchText, prompt: DS.fieldPrompt("Search, or paste a URL or key"))
+            TextField("Search, or paste a URL or key", text: $searchText, prompt: DS.fieldPrompt(Self.searchFieldExample))
                 .accessibilityLabel("Search models, or paste a URL or key")
                 .dsFieldChrome(hasSearchGlyph: true, focusState: $isSearchFieldFocused)
                 .autocorrectionDisabled()
@@ -591,14 +632,23 @@ private struct AddLanguageModelChooseStep: View {
     private func searchResultRow(_ searchResult: LanguageModelAddSearchResult) -> some View {
         switch searchResult {
         case let .pastedAddress(normalizedAddress):
-            AddLanguageModelChoiceRow(title: "Use this address", detail: normalizedAddress) {
+            AddLanguageModelChoiceRow(
+                title: String(localized: "Use this address", comment: "Add a model sheet: row for a pasted address."),
+                detail: normalizedAddress
+            ) {
                 onChoose(searchResult)
             }
         case let .pastedKey(provider, _):
             // Only the service is shown, never the key.
             AddLanguageModelChoiceRow(
-                title: "Use this \(provider.displayName) key",
-                detail: "Saved to your Keychain when you add the model"
+                title: String(
+                    localized: "Use this \(provider.displayName) key",
+                    comment: "Add a model sheet: row for a pasted key of a provider."
+                ),
+                detail: String(
+                    localized: "Saved to your Keychain when you add the model",
+                    comment: "Add a model sheet: detail of the pasted key row."
+                )
             ) {
                 onChoose(searchResult)
             }
@@ -613,7 +663,9 @@ private struct AddLanguageModelChooseStep: View {
         AddLanguageModelChoiceRow(
             title: choice.title,
             detail: choice.summary,
-            badgeText: hasSavedKey(for: choice) ? "key saved" : nil
+            badgeText: hasSavedKey(for: choice)
+                ? String(localized: "key saved", comment: "Add a model sheet: badge on a provider whose key is saved.")
+                : nil
         ) {
             onChoose(.choice(choice))
         }
@@ -656,7 +708,7 @@ private struct AddLanguageModelConnectStepFields: View {
             }
 
             if draft.showsAddressField {
-                DSLabelledField(label: "Address") {
+                DSLabelledField(label: String(localized: "Address", comment: "Add a model sheet: label of the address field.")) {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
             }
@@ -703,7 +755,7 @@ private struct AddLanguageModelPickModelStepFields: View {
             }
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
-                DSLabelledField(label: "Filter") {
+                DSLabelledField(label: String(localized: "Filter", comment: "Add a model sheet: label of the model list filter.")) {
                     TextField("Filter", text: $modelFilterText, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                         .autocorrectionDisabled()
@@ -791,7 +843,7 @@ private struct AddLanguageModelPickModelStepFields: View {
     @ViewBuilder
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || isShowingModelIdentifierField {
-            DSLabelledField(label: "Model ID") {
+            DSLabelledField(label: String(localized: "Model ID", comment: "Add a model sheet: label of the model ID field.")) {
                 TextField("Model ID", text: modelIdentifierBinding, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .autocorrectionDisabled()
@@ -838,7 +890,11 @@ private struct AddLanguageModelPickModelStepFields: View {
             }
             .buttonStyle(.plain)
             .pointerCursor()
-            .accessibilityValue(isShowingAdvancedOptions ? "Expanded" : "Collapsed")
+            .accessibilityValue(
+                isShowingAdvancedOptions
+                    ? String(localized: "Expanded", comment: "Add a model sheet: VoiceOver value of the open Advanced header.")
+                    : String(localized: "Collapsed", comment: "Add a model sheet: VoiceOver value of the closed Advanced header.")
+            )
 
             if isShowingAdvancedOptions {
                 advancedOptionFields
@@ -848,7 +904,7 @@ private struct AddLanguageModelPickModelStepFields: View {
 
     private var advancedOptionFields: some View {
         VStack(alignment: .leading, spacing: 12) {
-            DSLabelledField(label: "Name") {
+            DSLabelledField(label: String(localized: "Name", comment: "Add a model sheet: label of the model's name field.")) {
                 TextField("Name", text: displayNameBinding, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
@@ -865,7 +921,7 @@ private struct AddLanguageModelPickModelStepFields: View {
             .foregroundColor(DS.Colors.textSecondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("API format")
+                DSFieldLabel(String(localized: "API format", comment: "Add a model sheet: label of the API format picker."))
                 Picker("API format", selection: apiFormatBinding) {
                     // The ChatGPT plan has its own sign-in, not an address to point at.
                     ForEach(LanguageModelProviderKind.allCases.filter { $0 != .chatGPTPlan }) { kind in
@@ -878,14 +934,17 @@ private struct AddLanguageModelPickModelStepFields: View {
             }
 
             if draft.showsAddressField {
-                DSLabelledField(label: "Address") {
+                DSLabelledField(label: String(localized: "Address", comment: "Add a model sheet: label of the address field.")) {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
             }
 
             if draft.configuration.kind != .anthropic {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSFieldLabel("Screen coordinates")
+                    DSFieldLabel(String(
+                        localized: "Screen coordinates",
+                        comment: "Add a model sheet: label of the screen coordinates picker."
+                    ))
                     Picker("Screen coordinates", selection: $draft.configuration.coordinateConvention) {
                         ForEach(ModelCoordinateConvention.allCases) { coordinateConvention in
                             Text(coordinateConvention.displayLabel).tag(coordinateConvention)
@@ -996,7 +1055,7 @@ private struct AddLanguageModelKeyField: View {
             } else {
                 // Before the address has a host there's no service to file a key
                 // under; what's typed here moves into the key picker once it does.
-                DSLabelledField(label: "API key") {
+                DSLabelledField(label: String(localized: "API key", comment: "Add a model sheet: label of the API key field.")) {
                     SecureField("API key", text: keyInput, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }

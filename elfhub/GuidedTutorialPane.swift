@@ -133,10 +133,16 @@ struct GuidedTutorialPane: View {
                 demoStatusLine(isDone: isDone)
             case let .notSetUp(reason, setUpIn):
                 problemLine(reason)
-                setUpLink(title: "Set up", settingsCategory: setUpIn)
+                setUpLink(title: String(
+                    localized: "Set up",
+                    comment: "Tour: link to the Settings page that sets up a demo."
+                ), settingsCategory: setUpIn)
             case let .atSpendLimit(reason):
                 problemLine(reason)
-                setUpLink(title: "Usage and limits", settingsCategory: .usageAndLimits)
+                setUpLink(
+                    title: String(localized: "Usage and limits", comment: "Tour: link to Settings › Usage and limits."),
+                    settingsCategory: .usageAndLimits
+                )
             }
 
             // Below the demo's text, never above its title: nothing sits
@@ -168,8 +174,12 @@ struct GuidedTutorialPane: View {
 
     private var finishedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            cardTitle("That's the tour.")
-            cardText("Hold \(companionManager.pushToTalkShortcutOption.displayText) anytime to talk, or use Chat. The tour's chat stays with your chats. You can take the tour again from Settings › General.")
+            cardTitle(String(localized: "That's the tour.", comment: "Tour: title of the last card."))
+            let pushToTalkShortcutText = companionManager.pushToTalkShortcutOption.displayText
+            cardText(String(
+                localized: "Hold \(pushToTalkShortcutText) anytime to talk, or use Chat. The tour's chat stays with your chats. You can take the tour again from Settings › General.",
+                comment: "Tour: text of the last card; the push-to-talk shortcut."
+            ))
             HStack {
                 Spacer()
                 Button("Close tour") { guidedTutorialController.finishTour() }
@@ -226,7 +236,10 @@ struct GuidedTutorialPane: View {
                 Text(reason)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
-                setUpLink(title: "Set up", settingsCategory: setUpIn)
+                setUpLink(title: String(
+                    localized: "Set up",
+                    comment: "Tour: link to the Settings page that sets up a demo."
+                ), settingsCategory: setUpIn)
             }
         case .ready, .atSpendLimit:
             HStack(spacing: 8) {

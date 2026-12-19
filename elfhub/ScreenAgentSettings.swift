@@ -61,11 +61,26 @@ nonisolated enum ScreenAgentSettings {
         return elfPrimaryConfiguration
     }
 
-    static let mainModelCannotCallToolsDetail = "Your main model can't call tools, so Elfs can point but not hand work to the screen agent. Pick a model that can call tools in Settings › Models."
-    static let noModelCanActDetail = "Acting on the screen needs a model that can see images and call tools. Add one in Settings › Models."
-    static let mainModelCannotActDetail = "Your main model can't act on the screen. Pick a model here for screen work."
-    static let screenAgentExplanationDetail = "The screen agent does the clicking and typing. A faster, cheaper model here makes long tasks quicker; the Elf still plans and talks with its own model."
-    static let screenAgentShortExplanationDetail = "The screen agent clicks and types; the Elf still plans with its own model."
+    static let mainModelCannotCallToolsDetail = String(
+        localized: "Your main model can't call tools, so Elfs can point but not hand work to the screen agent. Pick a model that can call tools in Settings › Models.",
+        comment: "Settings › Models: screen agent row when the main model can't call tools."
+    )
+    static let noModelCanActDetail = String(
+        localized: "Acting on the screen needs a model that can see images and call tools. Add one in Settings › Models.",
+        comment: "Settings › Models: screen agent row when no model can act."
+    )
+    static let mainModelCannotActDetail = String(
+        localized: "Your main model can't act on the screen. Pick a model here for screen work.",
+        comment: "Settings › Models: screen agent row when the main model can't act."
+    )
+    static let screenAgentExplanationDetail = String(
+        localized: "The screen agent does the clicking and typing. A faster, cheaper model here makes long tasks quicker; the Elf still plans and talks with its own model.",
+        comment: "Settings › Models: what the screen agent's model is for."
+    )
+    static let screenAgentShortExplanationDetail = String(
+        localized: "The screen agent clicks and types; the Elf still plans with its own model.",
+        comment: "Settings › Models: short note on what the screen agent does."
+    )
 
     /// The line under "Model for screen work". It says why acting is
     /// unavailable when it is, since nothing else in Settings would: the

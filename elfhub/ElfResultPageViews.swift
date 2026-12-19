@@ -135,7 +135,10 @@ struct ElfTaskTellControl: View {
         VStack(alignment: .leading, spacing: 6) {
             if isWritingSteeringWords {
                 HStack(spacing: 8) {
-                    TextField("What to tell it", text: $steeringDraft, prompt: DS.fieldPrompt("Only hotels near the river"))
+                    TextField("What to tell it", text: $steeringDraft, prompt: DS.fieldPrompt(String(
+                        localized: "Only hotels near the river",
+                        comment: "Task page: example in the Tell it field."
+                    )))
                         .dsFieldChrome()
                         .focused($isSteeringFieldFocused)
                         .onSubmit { sendSteeringWords() }
@@ -187,7 +190,12 @@ struct ElfTaskTellControl: View {
         let trimmedWords = steeringDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             try elfTaskScheduler.tell(taskIdentifier: elfTask.id, words: trimmedWords, usersOwnWords: trimmedWords)
-            toldNote = "Told \(elfTaskScheduler.elfName(forTask: elfTask) ?? "the Elf"): \(trimmedWords)"
+            let toldElfName = elfTaskScheduler.elfName(forTask: elfTask)
+                ?? String(localized: "the Elf", comment: "Task page: stands in for an unknown Elf's name.")
+            toldNote = String(
+                localized: "Told \(toldElfName): \(trimmedWords)",
+                comment: "Task page: note after the user told a working Elf something."
+            )
             stopWritingSteeringWords()
         } catch {
             tellErrorMessage = error.localizedDescription

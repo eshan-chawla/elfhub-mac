@@ -20,27 +20,61 @@ import UniformTypeIdentifiers
 enum KitSettingsText {
     static func sourceLabel(_ kitSource: KitSource) -> String {
         switch kitSource {
-        case .builtIn: return "Comes with elfhub"
-        case .official: return "Official, from elfhub's registry"
-        case .thirdParty: return "Imported"
-        case .madeByElf: return "Made by an Elf"
+        case .builtIn: return String(localized: "Comes with elfhub", comment: "Settings › Kits: where a kit came from (built in).")
+        case .official: return String(
+            localized: "Official, from elfhub's registry",
+            comment: "Settings › Kits: where a kit came from (official)."
+        )
+        case .thirdParty: return String(localized: "Imported", comment: "Settings › Kits: where a kit came from (imported).")
+        case .madeByElf: return String(localized: "Made by an Elf", comment: "Settings › Kits: where a kit came from (an Elf).")
         }
     }
 
     /// The kit's check, as a short badge and a line under it.
     static func checkStatus(trust: KitTrust, isChecking: Bool) -> (badge: String, tone: DSStatusTone, detail: String?) {
-        if isChecking { return ("Checking…", .info, nil) }
+        if isChecking { return (String(
+            localized: "Checking…",
+            comment: "Settings › Kits: check badge while a kit is checked."
+        ), .info, nil) }
         switch trust {
         case .elfhubsOwn:
-            return ("elfhub's own", .neutral, nil)
+            return (String(localized: "elfhub's own", comment: "Settings › Kits: check badge of a built-in kit."), .neutral, nil)
         case let .fromOfficialRegistry(officialRecord):
-            return ("Official", .success, "From elfhub's registry, reviewed by its maintainer: version \(officialRecord.version), added \(officialRecord.addedDate.formatted(date: .abbreviated, time: .omitted)).")
+            return (
+                String(localized: "Official", comment: "Settings › Kits: check badge of an official kit."),
+                .success,
+                String(
+                    localized: "From elfhub's registry, reviewed by its maintainer: version \(officialRecord.version), added \(officialRecord.addedDate.formatted(date: .abbreviated, time: .omitted)).",
+                    comment: "Settings › Kits: line under an official kit's badge; its version and date added."
+                )
+            )
         case let .passedCheck(auditRecord):
-            return ("Passed its check", .success, "\(auditRecord.reason) Checked by \(auditRecord.auditor), \(auditRecord.date.formatted(date: .abbreviated, time: .omitted)).")
+            return (
+                String(localized: "Passed its check", comment: "Settings › Kits: check badge of a kit that passed."),
+                .success,
+                String(
+                    localized: "\(auditRecord.reason) Checked by \(auditRecord.auditor), \(auditRecord.date.formatted(date: .abbreviated, time: .omitted)).",
+                    comment: "Settings › Kits: line under a passed kit's badge; the check's reason, checker and date."
+                )
+            )
         case let .failedCheck(auditRecord):
-            return ("Didn't pass", .danger, "\(auditRecord.reason) Its commands don't run until it's changed and checked again.")
+            return (
+                String(localized: "Didn't pass", comment: "Settings › Kits: check badge of a kit that failed."),
+                .danger,
+                String(
+                    localized: "\(auditRecord.reason) Its commands don't run until it's changed and checked again.",
+                    comment: "Settings › Kits: line under a failed kit's badge; the check's reason."
+                )
+            )
         case .needsCheck:
-            return ("Not checked yet", .warning, "It's checked before an Elf first uses it, or now with Check now.")
+            return (
+                String(localized: "Not checked yet", comment: "Settings › Kits: check badge of an unchecked kit."),
+                .warning,
+                String(
+                    localized: "It's checked before an Elf first uses it, or now with Check now.",
+                    comment: "Settings › Kits: line under an unchecked kit's badge."
+                )
+            )
         }
     }
 
@@ -49,16 +83,30 @@ enum KitSettingsText {
         guard let latestChange = elfChanges.last else { return nil }
         let earlierChangeCount = elfChanges.count - 1
         let latestText = "\(latestChange.summary) (\(latestChange.date.formatted(date: .abbreviated, time: .omitted)))"
-        guard earlierChangeCount > 0 else { return "Improved by your Elfs: \(latestText)." }
-        return "Improved by your Elfs: \(latestText), and \(earlierChangeCount) earlier change\(earlierChangeCount == 1 ? "" : "s")."
+        guard earlierChangeCount > 0 else {
+            return String(localized: "Improved by your Elfs: \(latestText).", comment: "Settings › Kits: an Elf's latest change to a kit.")
+        }
+        return String(
+            localized: "Improved by your Elfs: \(latestText), and \(earlierChangeCount) earlier changes.",
+            comment: "Settings › Kits: an Elf's latest change to a kit and how many came before."
+        )
     }
 
     static func runCountText(_ runStats: KitCommandRunStats?) -> String {
-        guard let runStats, runStats.successfulRuns + runStats.failedRuns > 0 else { return "never run" }
+        guard let runStats, runStats.successfulRuns + runStats.failedRuns > 0 else {
+            return String(localized: "never run", comment: "Settings › Kits: a command that has never run.")
+        }
         let runCount = runStats.successfulRuns + runStats.failedRuns
-        var runText = "\(runCount) run\(runCount == 1 ? "" : "s")"
-        if runStats.failedRuns > 0 { runText += ", \(runStats.failedRuns) didn't work" }
-        return runText + (runStats.isProven ? " · proven" : "")
+        var runText = String(localized: "\(runCount) runs", comment: "Settings › Kits: how many times a command ran.")
+        if runStats.failedRuns > 0 {
+            runText += ", " + String(
+                localized: "\(runStats.failedRuns) didn't work",
+                comment: "Settings › Kits: how many of a command's runs failed."
+            )
+        }
+        return runText + (runStats.isProven
+            ? " · " + String(localized: "proven", comment: "Settings › Kits: a command that has worked reliably.")
+            : "")
     }
 }
 
@@ -109,24 +157,42 @@ struct KitsSettingsContent: View {
 
     var body: some View {
         SettingsSection(
-            title: "Learning",
-            caption: "How your Elfs get faster at jobs you ask for again."
+            title: String(localized: "Learning", comment: "Settings › Kits: section title."),
+            caption: String(
+                localized: "How your Elfs get faster at jobs you ask for again.",
+                comment: "Settings › Kits: caption of Learning."
+            )
         ) {
             SettingsToggleRow(
                 iconName: "sparkles",
-                title: "Learn kit commands as Elfs work",
+                title: String(localized: "Learn kit commands as Elfs work", comment: "Settings › Kits: toggle title."),
                 detail: learnsCommandsAutomatically
-                    ? "Elfs save repeat jobs as kit commands and fix them without asking."
-                    : "Elfs save and fix commands only when you ask.",
-                info: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
+                    ? String(
+                        localized: "Elfs save repeat jobs as kit commands and fix them without asking.",
+                        comment: "Settings › Kits: detail of the Learn toggle when on."
+                    )
+                    : String(
+                        localized: "Elfs save and fix commands only when you ask.",
+                        comment: "Settings › Kits: detail of the Learn toggle when off."
+                    ),
+                info: String(
+                    localized: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
+                    comment: "Settings › Kits: info of the Learn toggle."
+                ),
                 isOn: $learnsCommandsAutomatically
             )
         }
 
         SettingsSection(
-            title: "Your kits",
-            caption: "Commands run without asking; screen ones need action mode. None type passwords.",
-            info: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
+            title: String(localized: "Your kits", comment: "Settings › Kits: section title."),
+            caption: String(
+                localized: "Commands run without asking; screen ones need action mode. None type passwords.",
+                comment: "Settings › Kits: caption of Your kits."
+            ),
+            info: String(
+                localized: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
+                comment: "Settings › Kits: info of Your kits."
+            ),
             trailingAccessory: AnyView(
                 Button("Import a kit…") { chooseKitToImport() }
                     .pointerCursor()
@@ -172,7 +238,9 @@ struct KitsSettingsContent: View {
                 KitCommandCodeSheet(codeViewing: codeViewing)
             }
             .confirmationDialog(
-                "Delete \(kitPendingDeletion?.name ?? "this kit")?",
+                kitPendingDeletion.map {
+                    String(localized: "Delete \($0.name)?", comment: "Settings › Kits: delete confirmation title; the kit's name.")
+                } ?? String(localized: "Delete this kit?", comment: "Settings › Kits: delete confirmation title."),
                 isPresented: Binding(get: { kitPendingDeletion != nil }, set: { if !$0 { kitPendingDeletion = nil } }),
                 titleVisibility: .visible
             ) {
@@ -182,11 +250,22 @@ struct KitsSettingsContent: View {
                 }
             } message: {
                 Text(kitPendingDeletion?.source == .official
-                     ? "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away, and the daily update won't add it back (Add under Official kits does)."
-                     : "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.")
+                     ? String(
+                         localized: "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away, and the daily update won't add it back (Add under Official kits does).",
+                         comment: "Settings › Kits: delete confirmation message for an official kit."
+                     )
+                     : String(
+                         localized: "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.",
+                         comment: "Settings › Kits: delete confirmation message."
+                     ))
             }
             .confirmationDialog(
-                "Publish \(kitPendingPublishing?.name ?? "this kit") to elfhub's registry?",
+                kitPendingPublishing.map {
+                    String(
+                        localized: "Publish \($0.name) to elfhub's registry?",
+                        comment: "Settings › Kits: publish confirmation title; the kit's name."
+                    )
+                } ?? String(localized: "Publish this kit to elfhub's registry?", comment: "Settings › Kits: publish confirmation title."),
                 isPresented: Binding(get: { kitPendingPublishing != nil }, set: { if !$0 { kitPendingPublishing = nil } }),
                 titleVisibility: .visible
             ) {
@@ -229,7 +308,15 @@ struct KitsSettingsContent: View {
             try kitLibrary.setKit(kit.slug, turnedOn: turnedOn)
             statusMessage = nil
         } catch {
-            statusMessage = "Couldn't turn \(kit.name) \(turnedOn ? "on" : "off"): \(error.localizedDescription)"
+            statusMessage = turnedOn
+                ? String(
+                    localized: "Couldn't turn \(kit.name) on: \(error.localizedDescription)",
+                    comment: "Settings › Kits: turning a kit on failed; the kit's name and the error."
+                )
+                : String(
+                    localized: "Couldn't turn \(kit.name) off: \(error.localizedDescription)",
+                    comment: "Settings › Kits: turning a kit off failed; the kit's name and the error."
+                )
         }
         companionManager.noteKitLibraryChanged()
     }
@@ -242,7 +329,10 @@ struct KitsSettingsContent: View {
             let checkOutcome = await companionManager.kitAuditor.check(kitSlug: kit.slug)
             checkingKitSlugs.remove(kit.slug)
             if case let .couldNotCheck(reason) = checkOutcome {
-                statusMessage = "\(kit.name) couldn't be checked: \(reason)"
+                statusMessage = String(
+                    localized: "\(kit.name) couldn't be checked: \(reason)",
+                    comment: "Settings › Kits: Check now failed; the kit's name and the reason."
+                )
             }
             companionManager.noteKitLibraryChanged()
         }
@@ -253,13 +343,16 @@ struct KitsSettingsContent: View {
     private func publish(_ kit: Kit) {
         guard let exportedURL = export(kit) else { return }
         NSWorkspace.shared.open(KitRegistryLocation.submissionPageURL)
-        statusMessage = "Saved \(exportedURL.lastPathComponent). On the GitHub page that just opened, drag it in and press Propose changes."
+        statusMessage = String(
+            localized: "Saved \(exportedURL.lastPathComponent). On the GitHub page that just opened, drag it in and press Propose changes.",
+            comment: "Settings › Kits: after Publish saved the .kit; its file name."
+        )
     }
 
     @discardableResult
     private func export(_ kit: Kit) -> URL? {
         let savePanel = NSSavePanel()
-        savePanel.title = "Export kit"
+        savePanel.title = String(localized: "Export kit", comment: "Settings › Kits: title of the export save panel.")
         savePanel.nameFieldStringValue = KitPackage.fileName(forKitSlug: kit.slug)
         savePanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         savePanel.canCreateDirectories = true
@@ -271,11 +364,17 @@ struct KitsSettingsContent: View {
                 createdBy: "elfhub " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
             )
             try packageData.write(to: destinationURL, options: .atomic)
-            statusMessage = "Exported \(kit.name) to \(destinationURL.lastPathComponent)."
+            statusMessage = String(
+                localized: "Exported \(kit.name) to \(destinationURL.lastPathComponent).",
+                comment: "Settings › Kits: a kit was exported; its name and the file name."
+            )
             NSWorkspace.shared.activateFileViewerSelecting([destinationURL])
             return destinationURL
         } catch {
-            statusMessage = "Couldn't export \(kit.name): \(error.localizedDescription)"
+            statusMessage = String(
+                localized: "Couldn't export \(kit.name): \(error.localizedDescription)",
+                comment: "Settings › Kits: export failed; the kit's name and the error."
+            )
             return nil
         }
     }
@@ -288,16 +387,19 @@ struct KitsSettingsContent: View {
     private func delete(_ kit: Kit) {
         do {
             try kitLibrary.moveKitToTrash(slug: kit.slug)
-            statusMessage = "Moved \(kit.name) to the Trash."
+            statusMessage = String(localized: "Moved \(kit.name) to the Trash.", comment: "Settings › Kits: a kit was deleted; its name.")
         } catch {
-            statusMessage = "Couldn't delete \(kit.name): \(error.localizedDescription)"
+            statusMessage = String(
+                localized: "Couldn't delete \(kit.name): \(error.localizedDescription)",
+                comment: "Settings › Kits: deleting a kit failed; its name and the error."
+            )
         }
         companionManager.noteKitLibraryChanged()
     }
 
     private func chooseKitToImport() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Import a kit"
+        openPanel.title = String(localized: "Import a kit", comment: "Settings › Kits: title of the import open panel.")
         openPanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         openPanel.allowsMultipleSelection = false
         guard openPanel.runModal() == .OK, let packageURL = openPanel.url else { return }
@@ -358,7 +460,15 @@ private struct KitSettingsRow: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .controlSize(.small)
-                    .help(kitEntry.isTurnedOn ? "Turn off: Elfs stop seeing \(kit.name)" : "Turn on: Elfs can use \(kit.name)")
+                    .help(kitEntry.isTurnedOn
+                          ? String(
+                              localized: "Turn off: Elfs stop seeing \(kit.name)",
+                              comment: "Settings › Kits: tooltip of a kit's switch when on."
+                          )
+                          : String(
+                              localized: "Turn on: Elfs can use \(kit.name)",
+                              comment: "Settings › Kits: tooltip of a kit's switch when off."
+                          ))
                     .pointerCursor()
             }
             Text(kitDetailLine(kit))
@@ -391,7 +501,11 @@ private struct KitSettingsRow: View {
                         Text("\(command.kind.displayName) · \(KitSettingsText.runCountText(kitEntry.runStatsByCommandSlug[command.slug]))")
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.textTertiary)
-                        Button(command.kind.codeFileName == nil ? "View" : "View code") { onViewCode(command) }
+                        Button(command.kind.codeFileName == nil
+                               ? String(localized: "View", comment: "Settings › Kits: button that shows a command without code.")
+                               : String(localized: "View code", comment: "Settings › Kits: button that shows a command's code.")) {
+                            onViewCode(command)
+                        }
                             .buttonStyle(.link)
                             .font(DS.Typography.interface(size: 11))
                             .help("See \(command.name) as it is now")
@@ -413,9 +527,15 @@ private struct KitSettingsRow: View {
 
     private func kitDetailLine(_ kit: Kit) -> String {
         var detailParts = [KitSettingsText.sourceLabel(kit.source)]
-        if !kit.version.isEmpty { detailParts.append("version \(kit.version)") }
-        if !kit.author.isEmpty { detailParts.append("by \(kit.author)") }
-        if !kitEntry.isTurnedOn { detailParts.append("turned off") }
+        if !kit.version.isEmpty {
+            detailParts.append(String(localized: "version \(kit.version)", comment: "Settings › Kits: a kit's version in its detail line."))
+        }
+        if !kit.author.isEmpty {
+            detailParts.append(String(localized: "by \(kit.author)", comment: "Settings › Kits: a kit's author in its detail line."))
+        }
+        if !kitEntry.isTurnedOn {
+            detailParts.append(String(localized: "turned off", comment: "Settings › Kits: a turned-off kit in its detail line."))
+        }
         return detailParts.joined(separator: " · ")
     }
 }
@@ -444,11 +564,17 @@ struct KitImportPreviewSheet: View {
                     previewLine("\(command.signatureForIndex): \(command.kind.displayName.lowercased())\(command.description.isEmpty ? "" : ", " + command.description)")
                 }
                 if importPreview.kit.commands.isEmpty {
-                    previewLine("No commands")
+                    previewLine(String(localized: "No commands", comment: "Kit import sheet: the kit has no commands."))
                 }
-                previewLine("\(importPreview.fileCount) file\(importPreview.fileCount == 1 ? "" : "s") in all")
+                previewLine(String(
+                    localized: "\(importPreview.fileCount) files in all",
+                    comment: "Kit import sheet: how many files the kit has."
+                ))
                 if importPreview.wasRenamed {
-                    previewLine("Added as \(importPreview.installSlug), since a kit with its name is already here")
+                    previewLine(String(
+                        localized: "Added as \(importPreview.installSlug), since a kit with its name is already here",
+                        comment: "Kit import sheet: the kit is added under another name; that name."
+                    ))
                 }
             }
             Text("elfhub checks it right after adding it: automatic checks, then a review by your language model. None of its commands runs unless it passes. The check is a first filter, not a guarantee, so only add kits from people you trust: once it passes, your Elfs run its commands without asking.")

@@ -50,7 +50,12 @@ struct ModelLayerCard<Content: View>: View {
 
                 Spacer()
 
-                DSStatusBadge(text: isReady ? "Ready" : "Needs setup", tone: isReady ? .success : .warning)
+                DSStatusBadge(
+                    text: isReady
+                        ? String(localized: "Ready", comment: "Settings › Models: badge on a model layer that is set up.")
+                        : String(localized: "Needs setup", comment: "Settings › Models: badge on a model layer that isn't set up."),
+                    tone: isReady ? .success : .warning
+                )
             }
 
             content()
@@ -140,10 +145,18 @@ struct TranscriptionVocabularyRow: View {
     private var summaryText: String {
         let userWords = transcriptionVocabularyStore.userWords
         guard !userWords.isEmpty else {
-            return "Names and terms to get right."
+            return String(
+                localized: "Names and terms to get right.",
+                comment: "Settings › Words to recognize: detail when no words are saved."
+            )
         }
         let shownWords = userWords.prefix(4).joined(separator: ", ")
-        return userWords.count > 4 ? "\(shownWords) and \(userWords.count - 4) more" : shownWords
+        guard userWords.count > 4 else { return shownWords }
+        let moreWordCount = userWords.count - 4
+        return String(
+            localized: "\(shownWords) and \(moreWordCount) more",
+            comment: "Settings › Words to recognize: the first saved words and how many more."
+        )
     }
 
     var body: some View {
@@ -154,7 +167,10 @@ struct TranscriptionVocabularyRow: View {
                         .font(DS.Typography.interface(size: 13, weight: .medium))
                         .foregroundColor(DS.Colors.textPrimary)
                     SettingsInfoLine(info: transcriptionVocabularyStore.userWords.isEmpty
-                        ? "Names and terms speech recognition should get right, like your colleagues' names or product words."
+                        ? String(
+                            localized: "Names and terms speech recognition should get right, like your colleagues' names or product words.",
+                            comment: "Settings › Words to recognize: info when no words are saved."
+                        )
                         : nil) {
                         SettingsRowDetail(text: summaryText)
                     }
@@ -163,7 +179,11 @@ struct TranscriptionVocabularyRow: View {
                 Spacer(minLength: 8)
 
                 if !isEditing {
-                    Button(transcriptionVocabularyStore.userWords.isEmpty ? "Add words" : "Edit") {
+                    Button(
+                        transcriptionVocabularyStore.userWords.isEmpty
+                            ? String(localized: "Add words", comment: "Settings › Words to recognize: button when no words are saved.")
+                            : String(localized: "Edit", comment: "Settings › Words to recognize: button to edit saved words.")
+                    ) {
                         editorText = transcriptionVocabularyStore.editorText
                         isEditing = true
                     }
@@ -226,7 +246,7 @@ struct ElevenLabsScribeModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("Model")
+            DSFieldLabel(String(localized: "Model", comment: "ElevenLabs Scribe editor: label of the model picker."))
             Picker("", selection: Binding(
                 get: { chosenModel },
                 set: { newModel in
@@ -235,9 +255,13 @@ struct ElevenLabsScribeModelPicker: View {
                 }
             )) {
                 ForEach(ElevenLabsScribeProtocol.Model.allCases) { scribeModel in
+                    let scribeModelName = scribeModel.displayText
                     Text(scribeModel == ElevenLabsScribeProtocol.defaultModel
-                         ? "\(scribeModel.displayText) (default)"
-                         : scribeModel.displayText)
+                         ? String(
+                             localized: "\(scribeModelName) (default)",
+                             comment: "ElevenLabs Scribe editor: the default model in the picker."
+                         )
+                         : scribeModelName)
                         .tag(scribeModel)
                 }
             }
@@ -331,8 +355,15 @@ struct SpeechToTextLayerSection: View {
                 } else {
                     // "Custom URL…" sits beside the add button so a custom address and its key are one click away.
                     HStack(spacing: 16) {
-                        ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
-                        ModelProviderAddButton(title: "Custom URL…") {
+                        ModelProviderAddButton(
+                            title: String(
+                                localized: "Add speech recognition",
+                                comment: "Settings › Models: button to add a speech-to-text service."
+                            )
+                        ) { isShowingAddPicker = true }
+                        ModelProviderAddButton(
+                            title: String(localized: "Custom URL…", comment: "Settings › Models: button to add a custom endpoint address.")
+                        ) {
                             openSpeechEndpointSheet(with: AddSpeechEndpointDraft.addingCustomAddress(for: .speechToText))
                         }
                     }
@@ -350,7 +381,7 @@ struct SpeechToTextLayerSection: View {
             }
         }
         .confirmationDialog(
-            "Remove \(choicePendingRemoval.map(title(for:)) ?? "this")?",
+            "Remove \(choicePendingRemoval.map(title(for:)) ?? String(localized: "this", comment: "Remove dialog: an unnamed service."))?",
             isPresented: Binding(
                 get: { choicePendingRemoval != nil },
                 set: { isPresented in if !isPresented { choicePendingRemoval = nil } }
@@ -365,8 +396,14 @@ struct SpeechToTextLayerSection: View {
             }
         } message: {
             Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
-                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers and keys."
-                 : "Its key stays in Settings › Providers and keys.")
+                 ? String(
+                    localized: "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers and keys.",
+                    comment: "Remove speech service dialog: message when removing the one in use."
+                 )
+                 : String(
+                    localized: "Its key stays in Settings › Providers and keys.",
+                    comment: "Remove dialog: message when removing a service not in use."
+                 ))
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -408,30 +445,45 @@ struct SpeechToTextLayerSection: View {
             onRemove: SpeechToTextProviderList.canRemove(transcriptionProviderChoice)
                 ? { choicePendingRemoval = transcriptionProviderChoice }
                 : nil,
-            selectAccessibilityName: "Use for speech recognition"
+            selectAccessibilityName: String(
+                localized: "Use for speech recognition",
+                comment: "Settings › Models: accessibility name of the button that picks a speech service."
+            )
         )
     }
 
     private func detail(for transcriptionProviderChoice: TranscriptionProviderChoice) -> String {
         switch transcriptionProviderChoice {
         case .appleOnDevice:
-            return "On this Mac · private and free"
+            return String(
+                localized: "On this Mac · private and free",
+                comment: "Settings › Models: detail of Apple's speech recognition row."
+            )
         case .assemblyAI:
-            return "Cloud · fast streaming recognition"
+            return String(localized: "Cloud · fast streaming recognition", comment: "Settings › Models: detail of the AssemblyAI row.")
         case .elevenLabsScribe:
-            return "Cloud · streaming, with your ElevenLabs key"
+            return String(
+                localized: "Cloud · streaming, with your ElevenLabs key",
+                comment: "Settings › Models: detail of the ElevenLabs Scribe row."
+            )
         case .openAILive:
-            return "Cloud · live, with your OpenAI key"
+            return String(localized: "Cloud · live, with your OpenAI key", comment: "Settings › Models: detail of the OpenAI live row.")
         case .openAICompatibleWhisper:
             let whereItRuns = ModelEndpointAddress.whereAnEndpointRuns(WhisperTranscriptionSettings.baseURL)
             return "\(WhisperTranscriptionSettings.modelName) · \(whereItRuns)"
         case .onDeviceModel:
             guard let activeModelIdentifier = onDeviceVoiceModelStore.activeSpeechToTextModelIdentifier else {
-                return "No model chosen yet"
+                return String(
+                    localized: "No model chosen yet",
+                    comment: "Settings › Models: detail of the on-device speech model row with none chosen."
+                )
             }
             let modelName = onDeviceVoiceModelStore.installedModels(ofKind: .speechToText)
                 .first { $0.id == activeModelIdentifier }?.displayName ?? activeModelIdentifier
-            return "\(modelName) · on this Mac"
+            return String(
+                localized: "\(modelName) · on this Mac",
+                comment: "Settings › Models: detail of an on-device model row, with its name."
+            )
         }
     }
 
@@ -440,15 +492,29 @@ struct SpeechToTextLayerSection: View {
         case .appleOnDevice:
             return nil
         case .assemblyAI:
-            return serviceAccountStore.key(for: .assemblyAITranscription) != nil ? nil : "needs key"
+            return serviceAccountStore.key(for: .assemblyAITranscription) != nil ? nil : String(
+                localized: "needs key",
+                comment: "Settings › Models: badge on a row whose service needs a key."
+            )
         case .elevenLabsScribe:
-            return serviceAccountStore.key(for: .elevenLabsTranscription) != nil ? nil : "needs key"
+            return serviceAccountStore.key(for: .elevenLabsTranscription) != nil ? nil : String(
+                localized: "needs key",
+                comment: "Settings › Models: badge on a row whose service needs a key."
+            )
         case .openAILive:
-            return serviceAccountStore.key(for: .openAILiveTranscription) != nil ? nil : "needs key"
+            return serviceAccountStore.key(for: .openAILiveTranscription) != nil ? nil : String(
+                localized: "needs key",
+                comment: "Settings › Models: badge on a row whose service needs a key."
+            )
         case .openAICompatibleWhisper:
-            return ModelEndpointAddress.isKeyOptionalForSpeech(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
+            return ModelEndpointAddress.isKeyOptionalForSpeech(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey
+                ? nil
+                : String(localized: "needs key", comment: "Settings › Models: badge on a row whose service needs a key.")
         case .onDeviceModel:
-            return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) ? nil : "pick a model"
+            return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) ? nil : String(
+                localized: "pick a model",
+                comment: "Settings › Models: badge on an on-device row with no model chosen."
+            )
         }
     }
 
@@ -510,7 +576,9 @@ struct SpeechToTextLayerSection: View {
         // Fields that save as they change (a key, a download) have nothing
         // to cancel once set up; a new provider does.
         let cancelAction: (() -> Void)? = isAddingNewChoice ? { cancelEditing() } : nil
-        let primaryTitle: String = isAddingNewChoice ? "Use for speech recognition" : "Done"
+        let primaryTitle: String = isAddingNewChoice
+            ? String(localized: "Use for speech recognition", comment: "Speech service editor: button that adds and uses it.")
+            : String(localized: "Done", comment: "Model layer editor: button that closes it.")
         return ModelProviderEditorPanel(
             title: title(for: transcriptionProviderChoice),
             explanation: transcriptionProviderChoice.explanation,
@@ -643,12 +711,24 @@ struct AppleSpeechModelStatusRow: View {
 
     private var statusText: String {
         switch onDeviceModelAssistant.appleSpeechModelStatus {
-        case .checking: return "Checking Apple's speech model…"
-        case .builtIn: return "Uses macOS's built-in speech recognition."
-        case .unsupportedLanguage: return "Your language isn't supported on-device; elfhub will use English."
-        case .notDownloaded: return "Apple's speech model for your language isn't downloaded yet (it also downloads on first use)."
-        case .downloading: return "Downloading Apple's speech model…"
-        case .installed: return "Apple's speech model is installed on this Mac."
+        case .checking:
+            return String(localized: "Checking Apple's speech model…", comment: "Apple speech model status: checking.")
+        case .builtIn:
+            return String(localized: "Uses macOS's built-in speech recognition.", comment: "Apple speech model status: built in.")
+        case .unsupportedLanguage:
+            return String(
+                localized: "Your language isn't supported on-device; elfhub will use English.",
+                comment: "Apple speech model status: the language isn't supported."
+            )
+        case .notDownloaded:
+            return String(
+                localized: "Apple's speech model for your language isn't downloaded yet (it also downloads on first use).",
+                comment: "Apple speech model status: not downloaded."
+            )
+        case .downloading:
+            return String(localized: "Downloading Apple's speech model…", comment: "Apple speech model status: downloading.")
+        case .installed:
+            return String(localized: "Apple's speech model is installed on this Mac.", comment: "Apple speech model status: installed.")
         }
     }
 }
@@ -673,8 +753,14 @@ struct LanguageModelLayerSection: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "eye.slash")
                         .foregroundColor(DS.Colors.textTertiary)
-                    SettingsInfoLine(info: "This model is text-only: elfhub will talk and chat, but won't see your screen, point, or act. Pick a multimodal model for that.") {
-                        SettingsRowDetail(text: "Text-only model: it can't see your screen or act.")
+                    SettingsInfoLine(info: String(
+                        localized: "This model is text-only: elfhub will talk and chat, but won't see your screen, point, or act. Pick a multimodal model for that.",
+                        comment: "Settings › Models: info when the language model can't see images."
+                    )) {
+                        SettingsRowDetail(text: String(
+                            localized: "Text-only model: it can't see your screen or act.",
+                            comment: "Settings › Models: detail when the language model can't see images."
+                        ))
                     }
                 }
             }
@@ -720,7 +806,7 @@ struct OnDeviceLanguageModelAssistantView: View {
             await onDeviceModelAssistant.refreshOllamaStatus()
         }
         .confirmationDialog(
-            "Delete \(modelNamePendingDeletion ?? "this model") from this Mac?",
+            "Delete \(modelNamePendingDeletion ?? String(localized: "this model", comment: "Delete dialog: a model.")) from this Mac?",
             isPresented: Binding(
                 get: { modelNamePendingDeletion != nil },
                 set: { isPresented in if !isPresented { modelNamePendingDeletion = nil } }
@@ -786,19 +872,37 @@ struct OnDeviceLanguageModelAssistantView: View {
 
     private var ollamaStatusTitle: String {
         switch onDeviceModelAssistant.ollamaServerStatus {
-        case .checking: return "Looking for Ollama…"
-        case .notInstalled: return "Ollama isn't installed"
-        case .installedButNotRunning: return "Ollama is installed but not running"
-        case let .running(version): return "Ollama \(version) is running"
+        case .checking: return String(localized: "Looking for Ollama…", comment: "Ollama status title: checking.")
+        case .notInstalled: return String(localized: "Ollama isn't installed", comment: "Ollama status title: not installed.")
+        case .installedButNotRunning:
+            return String(
+                localized: "Ollama is installed but not running",
+                comment: "Ollama status title: not running."
+            )
+        case let .running(version):
+            return String(
+                localized: "Ollama \(version) is running",
+                comment: "Ollama status title: running, with its version."
+            )
         }
     }
 
     private var ollamaStatusDetail: String {
         switch onDeviceModelAssistant.ollamaServerStatus {
-        case .checking: return "Ollama is a free app that runs open models on your Mac."
-        case .notInstalled: return "Ollama is a free app that downloads and runs open models on your Mac. Install it, open it, then check again."
-        case .installedButNotRunning: return "Start it to download and run models."
-        case .running: return "This Mac has \(OnDeviceModelCatalog.installedMemoryInGigabytes) GB of memory. Models run fully offline once downloaded."
+        case .checking:
+            return String(localized: "Ollama is a free app that runs open models on your Mac.", comment: "Ollama status detail: checking.")
+        case .notInstalled:
+            return String(
+                localized: "Ollama is a free app that downloads and runs open models on your Mac. Install it, open it, then check again.",
+                comment: "Ollama status detail: not installed."
+            )
+        case .installedButNotRunning:
+            return String(localized: "Start it to download and run models.", comment: "Ollama status detail: not running.")
+        case .running:
+            return String(
+                localized: "This Mac has \(OnDeviceModelCatalog.installedMemoryInGigabytes) GB of memory. Models run fully offline once downloaded.",
+                comment: "Ollama status detail: running, with this Mac's memory."
+            )
         }
     }
 
@@ -806,15 +910,22 @@ struct OnDeviceLanguageModelAssistantView: View {
 
     private var recommendedModelList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LayerFieldLabel(text: "Recommended")
+            LayerFieldLabel(text: String(localized: "Recommended", comment: "Ollama assistant: heading of the recommended models."))
             ForEach(OnDeviceModelCatalog.recommendedLanguageModels) { recommendedModel in
+                let downloadSizeText = String(format: "%.1f", recommendedModel.approximateDownloadSizeInGigabytes)
                 onDeviceModelRow(
                     modelName: recommendedModel.id,
                     title: recommendedModel.displayName,
-                    detail: "\(recommendedModel.summary) ≈\(String(format: "%.1f", recommendedModel.approximateDownloadSizeInGigabytes)) GB",
+                    detail: String(
+                        localized: "\(recommendedModel.summary) ≈\(downloadSizeText) GB",
+                        comment: "Ollama assistant: a recommended model's summary and download size."
+                    ),
                     seesScreen: recommendedModel.seesScreen,
                     memoryWarning: recommendedModel.recommendedMemoryInGigabytes > OnDeviceModelCatalog.installedMemoryInGigabytes
-                        ? "Works best with \(recommendedModel.recommendedMemoryInGigabytes) GB of memory"
+                        ? String(
+                            localized: "Works best with \(recommendedModel.recommendedMemoryInGigabytes) GB of memory",
+                            comment: "Ollama assistant: warning on a model that needs more memory."
+                        )
                         : nil
                 )
             }
@@ -822,7 +933,7 @@ struct OnDeviceLanguageModelAssistantView: View {
     }
 
     private var customModelRow: some View {
-        DSLabelledField(label: "Any other Ollama model") {
+        DSLabelledField(label: String(localized: "Any other Ollama model", comment: "Ollama assistant: label of the custom model field.")) {
             HStack(spacing: 6) {
                 TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.fieldPrompt("llava:7b"))
                     .dsFieldChrome()
@@ -847,7 +958,10 @@ struct OnDeviceLanguageModelAssistantView: View {
         }
         if !otherInstalledModels.isEmpty || !downloadingModelNames.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: "Also on this Mac")
+                LayerFieldLabel(text: String(
+                    localized: "Also on this Mac",
+                    comment: "Ollama assistant: heading of other installed models."
+                ))
                 ForEach(otherInstalledModels) { installedModel in
                     onDeviceModelRow(
                         modelName: installedModel.name,
@@ -888,7 +1002,9 @@ struct OnDeviceLanguageModelAssistantView: View {
                             .font(DS.Typography.interface(size: 12, weight: .medium))
                             .foregroundColor(DS.Colors.textPrimary)
                         if let seesScreen {
-                            Text(seesScreen ? "sees screen" : "text only")
+                            Text(seesScreen
+                                 ? String(localized: "sees screen", comment: "Ollama assistant: tag on a model that accepts images.")
+                                 : String(localized: "text only", comment: "Ollama assistant: tag on a text-only model."))
                                 .font(DS.Typography.interface(size: 10, weight: .medium))
                                 .foregroundColor(seesScreen ? DS.Colors.success : DS.Colors.textTertiary)
                         }
@@ -964,7 +1080,11 @@ struct OnDeviceLanguageModelAssistantView: View {
         guard downloadProgress.totalBytes > 0 else { return downloadProgress.statusText }
         let completedText = ByteCountFormatter.string(fromByteCount: downloadProgress.completedBytes, countStyle: .file)
         let totalText = ByteCountFormatter.string(fromByteCount: downloadProgress.totalBytes, countStyle: .file)
-        return "\(downloadProgress.statusText) \(completedText) of \(totalText)"
+        let downloadStatusText = downloadProgress.statusText
+        return String(
+            localized: "\(downloadStatusText) \(completedText) of \(totalText)",
+            comment: "Ollama assistant: download status, with bytes done and total."
+        )
     }
 }
 
@@ -1009,8 +1129,12 @@ struct TextToSpeechLayerSection: View {
                 } else {
                     // "Custom URL…" sits beside the add button so a custom address and its key are one click away.
                     HStack(spacing: 16) {
-                        ModelProviderAddButton(title: "Add a voice") { isShowingAddPicker = true }
-                        ModelProviderAddButton(title: "Custom URL…") {
+                        ModelProviderAddButton(
+                            title: String(localized: "Add a voice", comment: "Settings › Models: button to add a voice service.")
+                        ) { isShowingAddPicker = true }
+                        ModelProviderAddButton(
+                            title: String(localized: "Custom URL…", comment: "Settings › Models: button to add a custom endpoint address.")
+                        ) {
                             openSpeechEndpointSheet(with: AddSpeechEndpointDraft.addingCustomAddress(for: .voice))
                         }
                     }
@@ -1036,7 +1160,7 @@ struct TextToSpeechLayerSection: View {
             }
         }
         .confirmationDialog(
-            "Remove \(modePendingRemoval.map(title(for:)) ?? "this voice")?",
+            "Remove \(modePendingRemoval.map(title(for:)) ?? String(localized: "this voice", comment: "Remove dialog: a voice."))?",
             isPresented: Binding(
                 get: { modePendingRemoval != nil },
                 set: { isPresented in if !isPresented { modePendingRemoval = nil } }
@@ -1051,8 +1175,14 @@ struct TextToSpeechLayerSection: View {
             }
         } message: {
             Text(modePendingRemoval == companionManager.speechOutputMode
-                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers and keys."
-                 : "Its key stays in Settings › Providers and keys.")
+                 ? String(
+                    localized: "Your Elf switches to Apple's voices. Its key stays in Settings › Providers and keys.",
+                    comment: "Remove voice dialog: message when removing the one in use."
+                 )
+                 : String(
+                    localized: "Its key stays in Settings › Providers and keys.",
+                    comment: "Remove dialog: message when removing a service not in use."
+                 ))
         }
         .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
             AddSpeechEndpointSheet(
@@ -1093,32 +1223,56 @@ struct TextToSpeechLayerSection: View {
             onRemove: TextToSpeechProviderList.canRemove(speechOutputMode)
                 ? { modePendingRemoval = speechOutputMode }
                 : nil,
-            selectAccessibilityName: "Use this voice"
+            selectAccessibilityName: String(
+                localized: "Use this voice",
+                comment: "Settings › Models: accessibility name of the button that picks a voice."
+            )
         )
     }
 
     private func detail(for speechOutputMode: SpeechOutputMode) -> String {
         switch speechOutputMode {
         case .system:
-            return "\(selectedSystemVoiceTitle) · on this Mac"
+            let systemVoiceTitle = selectedSystemVoiceTitle
+            return String(
+                localized: "\(systemVoiceTitle) · on this Mac",
+                comment: "Settings › Models: detail of an on-device model row, with its name."
+            )
         case .elevenLabs:
-            let voiceName = ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: companionManager.elevenLabsVoiceIdentifier) ?? "Chosen voice"
-            return companionManager.chosenElevenLabsVoiceIdentifier == nil ? "Automatic (\(voiceName)) · cloud" : "\(voiceName) · cloud"
+            let voiceName = ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: companionManager.elevenLabsVoiceIdentifier)
+                ?? String(localized: "Chosen voice", comment: "Settings › Models: stands in for an ElevenLabs voice's unknown name.")
+            if companionManager.chosenElevenLabsVoiceIdentifier == nil {
+                return String(
+                    localized: "Automatic (\(voiceName)) · cloud",
+                    comment: "Settings › Models: ElevenLabs row detail on Automatic."
+                )
+            }
+            return String(localized: "\(voiceName) · cloud", comment: "Settings › Models: ElevenLabs row detail with the chosen voice.")
         case .openAICompatibleSpeech:
             let whereItRuns = ModelEndpointAddress.whereAnEndpointRuns(OpenAICompatibleSpeechSettings.baseURL)
             return "\(OpenAICompatibleSpeechSettings.modelName) · \(OpenAICompatibleSpeechSettings.voiceName) · \(whereItRuns)"
         case .onDeviceModel:
             guard let activeModelIdentifier = onDeviceVoiceModelStore.activeTextToSpeechModelIdentifier else {
-                return "No voice model chosen yet"
+                return String(
+                    localized: "No voice model chosen yet",
+                    comment: "Settings › Models: detail of the on-device voice row with none chosen."
+                )
             }
             let modelName = onDeviceVoiceModelStore.installedModels(ofKind: .textToSpeech)
                 .first { $0.id == activeModelIdentifier }?.displayName ?? activeModelIdentifier
             if let voiceIdentifier = onDeviceVoiceModelStore.voiceIdentifier(forModelIdentifier: activeModelIdentifier) {
-                return "\(modelName) · \(OnDeviceVoiceModelCatalog.displayName(forVoiceIdentifier: voiceIdentifier)) · on this Mac"
+                let onDeviceVoiceName = OnDeviceVoiceModelCatalog.displayName(forVoiceIdentifier: voiceIdentifier)
+                return String(
+                    localized: "\(modelName) · \(onDeviceVoiceName) · on this Mac",
+                    comment: "Settings › Models: detail of the on-device voice row, with model and voice."
+                )
             }
-            return "\(modelName) · on this Mac"
+            return String(
+                localized: "\(modelName) · on this Mac",
+                comment: "Settings › Models: detail of an on-device model row, with its name."
+            )
         case .off:
-            return "Replies show as captions only"
+            return String(localized: "Replies show as captions only", comment: "Settings › Models: detail of the voice-off row.")
         }
     }
 
@@ -1127,11 +1281,20 @@ struct TextToSpeechLayerSection: View {
         case .system, .off:
             return nil
         case .elevenLabs:
-            return serviceAccountStore.key(for: .elevenLabsVoice) != nil ? nil : "needs key"
+            return serviceAccountStore.key(for: .elevenLabsVoice) != nil ? nil : String(
+                localized: "needs key",
+                comment: "Settings › Models: badge on a row whose service needs a key."
+            )
         case .openAICompatibleSpeech:
-            return OpenAICompatibleSpeechSettings.isReady ? nil : "needs key"
+            return OpenAICompatibleSpeechSettings.isReady ? nil : String(
+                localized: "needs key",
+                comment: "Settings › Models: badge on a row whose service needs a key."
+            )
         case .onDeviceModel:
-            return OnDeviceVoiceModelLayers.shared.isReady(kind: .textToSpeech) ? nil : "pick a model"
+            return OnDeviceVoiceModelLayers.shared.isReady(kind: .textToSpeech) ? nil : String(
+                localized: "pick a model",
+                comment: "Settings › Models: badge on an on-device row with no model chosen."
+            )
         }
     }
 
@@ -1193,7 +1356,9 @@ struct TextToSpeechLayerSection: View {
         // Fields that save as they change (a key, a voice, a download) have
         // nothing to cancel once set up; a new voice does.
         let cancelAction: (() -> Void)? = isAddingNewMode ? { cancelEditing() } : nil
-        let primaryTitle: String = isAddingNewMode ? "Use this voice" : "Done"
+        let primaryTitle: String = isAddingNewMode
+            ? String(localized: "Use this voice", comment: "Voice editor: button that adds and uses it.")
+            : String(localized: "Done", comment: "Model layer editor: button that closes it.")
         return ModelProviderEditorPanel(
             title: title(for: speechOutputMode),
             explanation: speechOutputMode.explanation,
@@ -1268,7 +1433,7 @@ struct TextToSpeechLayerSection: View {
     /// voice chooser — a flat menu can't hold the dozens of installed voices.
     private var systemVoiceFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("Voice")
+            DSFieldLabel(String(localized: "Voice", comment: "Voice editor: label of the voice field."))
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(selectedSystemVoiceTitle)
@@ -1308,20 +1473,30 @@ struct TextToSpeechLayerSection: View {
             return selectedSystemVoiceOption.displayName
         }
         if let mostNaturalInstalledVoice = SystemVoiceCatalog.mostNaturalInstalledVoice() {
-            return "Automatic (\(mostNaturalInstalledVoice.displayName))"
+            let naturalVoiceName = mostNaturalInstalledVoice.displayName
+            return String(localized: "Automatic (\(naturalVoiceName))", comment: "Apple voice editor: the automatic voice, with its name.")
         }
         if let systemDefaultVoiceName = SystemVoiceCatalog.systemDefaultVoiceName() {
-            return "System default (\(systemDefaultVoiceName))"
+            return String(
+                localized: "System default (\(systemDefaultVoiceName))",
+                comment: "Apple voice editor: the system default voice, with its name."
+            )
         }
-        return "System default"
+        return String(localized: "System default", comment: "Apple voice editor: the system default voice.")
     }
 
     private var selectedSystemVoiceDetail: String {
         guard let selectedSystemVoiceOption else {
             if SystemVoiceCatalog.mostNaturalInstalledVoice() != nil {
-                return "The most natural voice installed for your language"
+                return String(
+                    localized: "The most natural voice installed for your language",
+                    comment: "Apple voice editor: detail of the automatic voice."
+                )
             }
-            return "The voice set for your language in System Settings. Get better voices for a more natural one."
+            return String(
+                localized: "The voice set for your language in System Settings. Get better voices for a more natural one.",
+                comment: "Apple voice editor: detail of the system default voice."
+            )
         }
         if let qualityBadgeLabel = selectedSystemVoiceOption.qualityTier.badgeLabel {
             return "\(selectedSystemVoiceOption.regionDisplayName) · \(qualityBadgeLabel)"
@@ -1342,12 +1517,16 @@ struct TextToSpeechLayerSection: View {
                     ElevenLabsVoiceDirectory.shared.loadAccountVoicesIfNeeded()
                 }
             )
-            DSLabelledField(label: "Voice") {
+            DSLabelledField(label: String(localized: "Voice", comment: "Voice editor: label of the voice field.")) {
+                let mainElfName = companionManager.elfManager.mainElf.configuration.identity.name
                 ElevenLabsVoicePicker(
                     voiceDirectory: ElevenLabsVoiceDirectory.shared,
                     selectedVoiceIdentifier: companionManager.chosenElevenLabsVoiceIdentifier,
                     automaticVoiceIdentifier: ElevenLabsVoicePresetCatalog.bundled.mainElfVoice,
-                    automaticExplanation: "a natural, helpful voice for \(companionManager.elfManager.mainElf.configuration.identity.name). Your other Elfs each get a different one",
+                    automaticExplanation: String(
+                        localized: "a natural, helpful voice for \(mainElfName). Your other Elfs each get a different one",
+                        comment: "Voice picker: why the ElevenLabs voice is automatic."
+                    ),
                     onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
                 )
             }
@@ -1395,11 +1574,12 @@ struct PushToTalkShortcutPicker: View {
                     // that they contain) can't also be push-to-talk.
                     let isUsedByDictation = companionManager.focusedFieldDictationController.dictationShortcutOption
                         .map { shortcutOption.conflicts(with: $0) } ?? false
+                    let shortcutText = shortcutOption.displayText
                     Text(isUsedByDictation
-                         ? "\(shortcutOption.displayText) (dictate)"
+                         ? String(localized: "\(shortcutText) (dictate)", comment: "Push-to-talk picker: a shortcut the Dictate key uses.")
                          : shortcutOption == BuddyPushToTalkShortcut.defaultShortcutOption
-                         ? "\(shortcutOption.displayText) (default)"
-                         : shortcutOption.displayText)
+                         ? String(localized: "\(shortcutText) (default)", comment: "Push-to-talk picker: the default shortcut.")
+                         : shortcutText)
                         .tag(shortcutOption)
                         .disabled(isUsedByDictation)
                 }
@@ -1450,7 +1630,7 @@ struct EscapeShortcutInfoRow: View {
 /// active language model, the ChatGPT plan when it's the active one, and the
 /// on-device model a layer uses. Blue, because the selected thing is blue.
 struct InUseBadge: View {
-    var text: String = "In use"
+    var text: String = String(localized: "In use", comment: "Settings › Models: badge on the model or voice in use.")
 
     var body: some View {
         DSStatusBadge(text: text, tone: .info)

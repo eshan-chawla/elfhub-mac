@@ -47,9 +47,12 @@ struct ModelProviderRow: View {
     let onSelect: () -> Void
     var onEdit: (() -> Void)? = nil
     var onRemove: (() -> Void)? = nil
-    var editHelp: String = "Edit"
-    var removeHelp: String = "Remove"
-    var selectAccessibilityName: String = "Use this"
+    var editHelp: String = String(localized: "Edit", comment: "Model provider row: help and label of the pencil button.")
+    var removeHelp: String = String(localized: "Remove", comment: "Model provider row: help and label of the trash button.")
+    var selectAccessibilityName: String = String(
+        localized: "Use this",
+        comment: "Model provider row: accessibility name of the select button."
+    )
 
     var body: some View {
         HStack(spacing: 10) {
@@ -241,7 +244,7 @@ struct ModelProviderEditorPanel<Content: View>: View {
     let title: String
     var explanation: String? = nil
     var apiKeyPageURL: URL? = nil
-    var primaryTitle: String = "Done"
+    var primaryTitle: String = String(localized: "Done", comment: "Model provider editor panel: default primary button.")
     let onPrimary: () -> Void
     /// Nil hides Cancel (fields that save as they change have nothing to undo).
     var onCancel: (() -> Void)? = nil

@@ -302,7 +302,10 @@ enum ComputerUseRunReplayWording {
     /// The step's receipt line; a type step reads "typed 12 characters".
     static func stepLine(for step: ComputerUseRunTraceStep) -> String {
         guard step.kind == .type, let typedCharacterCount = step.typedCharacterCount else { return step.recordLine }
-        let typedWords = typedCharacterCount == 1 ? "typed 1 character" : "typed \(typedCharacterCount) characters"
+        let typedWords = String(
+            localized: "typed \(typedCharacterCount) characters",
+            comment: "Run replay: a typing step's line. The argument is how many characters were typed."
+        )
         // Keep what the receipt adds after it ("(text field) in Notes").
         let recordedTypeWords = "type \(typedCharacterCount) characters"
         if step.recordLine.hasPrefix(recordedTypeWords) {
@@ -320,16 +323,18 @@ enum ComputerUseRunReplayWording {
     }
 
     static func outcomeWords(for step: ComputerUseRunTraceStep) -> String {
-        if screenUnavailability(endingStep: step) != nil { return "Run ended" }
+        if screenUnavailability(endingStep: step) != nil {
+            return String(localized: "Run ended", comment: "Run replay: badge on a step where sleep or a lock ended the run.")
+        }
         switch step.outcome {
-        case .performed: return "Done"
-        case .declined: return "You said no"
-        case .refused: return "Held back"
-        case .usersStep: return "Your step"
-        case .failed: return "Didn't work"
-        case .stoppedByUser: return "Stopped"
-        case .stoppedWhileFiring: return "Stopped mid-step"
-        case .heldForCheck: return "Held to check"
+        case .performed: return String(localized: "Done", comment: "Run replay: badge on a step that was carried out.")
+        case .declined: return String(localized: "You said no", comment: "Run replay: badge on a step the user declined.")
+        case .refused: return String(localized: "Held back", comment: "Run replay: badge on a step elfhub refused.")
+        case .usersStep: return String(localized: "Your step", comment: "Run replay: badge on a step left to the user.")
+        case .failed: return String(localized: "Didn't work", comment: "Run replay: badge on a step that failed.")
+        case .stoppedByUser: return String(localized: "Stopped", comment: "Run replay: badge on a step the user stopped.")
+        case .stoppedWhileFiring: return String(localized: "Stopped mid-step", comment: "Run replay: badge on a step stopped while it ran.")
+        case .heldForCheck: return String(localized: "Held to check", comment: "Run replay: badge on a step held for a check.")
         }
     }
 
@@ -355,7 +360,10 @@ enum ComputerUseRunReplayWording {
     static func endingText(for trace: ComputerUseRunTrace) -> String {
         let endingWords = ScreenAgentRunWording.endingWords(for: trace.ending, isLive: false)
         guard let endingReason = trace.endingReason, !endingReason.isEmpty else { return endingWords }
-        return "\(endingWords): \(endingReason)"
+        return String(
+            localized: "\(endingWords): \(endingReason)",
+            comment: "Run replay: how a run ended, then why."
+        )
     }
 
     /// "Claude · claude-opus-5-5 · 23 Nov 2026 at 14:02 · Reported back".
@@ -366,7 +374,7 @@ enum ComputerUseRunReplayWording {
     }
 
     static func stepCountWords(_ stepCount: Int) -> String {
-        stepCount == 1 ? "1 step" : "\(stepCount) steps"
+        String(localized: "\(stepCount) steps", comment: "Settings › Run traces list: how many steps a run took.")
     }
 
     /// One line in Settings' list: "9 steps · 23 Nov 2026 at 14:02 · 2.1 MB".
@@ -380,8 +388,8 @@ enum ComputerUseRunReplayWording {
 
     static func missingFrameText(for side: ComputerUseRunReplayPlayback.FrameSide) -> String {
         switch side {
-        case .before: return "No screenshot from before this step"
-        case .after: return "No screenshot from after this step"
+        case .before: return String(localized: "No screenshot from before this step", comment: "Run replay: frame placeholder.")
+        case .after: return String(localized: "No screenshot from after this step", comment: "Run replay: frame placeholder.")
         }
     }
 }
@@ -686,7 +694,10 @@ struct ComputerUseRunReplayView: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .frame(minWidth: 22, alignment: .trailing)
             Text(verbatim: trace.steps.isEmpty
-                 ? "No steps were recorded. " + ComputerUseRunReplayWording.endingText(for: trace)
+                 ? String(
+                    localized: "No steps were recorded. \(ComputerUseRunReplayWording.endingText(for: trace))",
+                    comment: "Run replay: end row of a run without steps. The argument is how it ended."
+                 )
                  : ComputerUseRunReplayWording.endingText(for: trace))
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
@@ -710,13 +721,19 @@ struct ComputerUseRunReplayView: View {
         VStack(alignment: .leading, spacing: DS.Spacing.md) {
             if let currentStep {
                 HStack(spacing: DS.Spacing.sm) {
-                    Text(verbatim: "Step \(playback.stepIndex + 1) of \(trace.steps.count)")
+                    Text(String(
+                        localized: "Step \(playback.stepIndex + 1) of \(trace.steps.count)",
+                        comment: "Run replay: which step is shown, of how many."
+                    ))
                         .font(DS.Typography.smallMedium)
                         .foregroundColor(DS.Colors.textPrimary)
                     Spacer()
                     BeforeAfterPicker(
                         showsMarks: showsAfterBinding,
-                        helpText: "Before: the screen the agent saw. After: the screen after the step."
+                        helpText: String(
+                            localized: "Before: the screen the agent saw. After: the screen after the step.",
+                            comment: "Run replay: help on the Before/After picker."
+                        )
                     )
                 }
                 ComputerUseRunReplayFrameView(
@@ -730,7 +747,7 @@ struct ComputerUseRunReplayView: View {
                 stepCaption(for: currentStep)
             } else {
                 Spacer()
-                Text(verbatim: "No steps were recorded for this run.")
+                Text(String(localized: "No steps were recorded for this run.", comment: "Run replay: empty frame area."))
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .frame(maxWidth: .infinity)
@@ -773,13 +790,17 @@ struct ComputerUseRunReplayView: View {
             Button(action: { playback.goToPreviousStep() }) {
                 Image(systemName: "chevron.left")
             }
-            .dsIconButtonStyle(tooltip: "Previous step (←)")
+            .dsIconButtonStyle(tooltip: String(localized: "Previous step (←)", comment: "Run replay: tooltip on the previous-step button."))
             .keyboardShortcut(.leftArrow, modifiers: [])
             .disabled(!playback.canGoToPreviousStep)
             .pointerCursor(isEnabled: playback.canGoToPreviousStep)
 
             Button(action: { playback.togglePlaying() }) {
-                Label(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill")
+                Label(
+                    playback.isPlaying
+                        ? String(localized: "Pause", comment: "Run replay: button that pauses playback.")
+                        : String(localized: "Play", comment: "Run replay: button that plays the steps."),
+                    systemImage: playback.isPlaying ? "pause.fill" : "play.fill")
                     .frame(minWidth: 64)
             }
             .dsPrimaryButtonStyle(size: .small)
@@ -790,14 +811,14 @@ struct ComputerUseRunReplayView: View {
             Button(action: { playback.goToNextStep() }) {
                 Image(systemName: "chevron.right")
             }
-            .dsIconButtonStyle(tooltip: "Next step (→)")
+            .dsIconButtonStyle(tooltip: String(localized: "Next step (→)", comment: "Run replay: tooltip on the next-step button."))
             .keyboardShortcut(.rightArrow, modifiers: [])
             .disabled(!playback.canGoToNextStep)
             .pointerCursor(isEnabled: playback.canGoToNextStep)
             Spacer()
         }
         .overlay(alignment: .trailing) {
-            Text(verbatim: "← → step · space plays")
+            Text(String(localized: "← → step · space plays", comment: "Run replay: keyboard hint beside the controls."))
                 .font(DS.Typography.micro)
                 .foregroundColor(DS.Colors.textTertiary)
                 .padding(.trailing, DS.Spacing.lg)
@@ -921,7 +942,9 @@ struct ComputerUseRunTraceListSheet: View {
     private func traceRow(_ traceSummary: ComputerUseRunTraceSummary) -> some View {
         HStack(alignment: .center, spacing: DS.Spacing.md) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: traceSummary.trace.elfName.isEmpty ? "Elf" : traceSummary.trace.elfName)
+                Text(verbatim: traceSummary.trace.elfName.isEmpty
+                     ? String(localized: "Elf", comment: "Settings › Run traces list: name shown when a run has no Elf name.")
+                     : traceSummary.trace.elfName)
                     .font(DS.Typography.interface(size: 12, weight: .semibold))
                     .foregroundColor(DS.Colors.textSecondary)
                 Text(verbatim: "“\(traceSummary.trace.subtaskTask)”")

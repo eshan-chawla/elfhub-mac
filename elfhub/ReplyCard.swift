@@ -50,14 +50,14 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codab
     func spokenMention(shownIn cardPlace: ReplyCardPlace) -> String {
         let placePhrase = cardPlace.spokenPhrase
         switch self {
-        case .plan: return "(the plan is \(placePhrase))"
-        case .checklist: return "(the checklist is \(placePhrase))"
-        case .table: return "(the table is \(placePhrase))"
-        case .chart: return "(the chart is \(placePhrase))"
-        case .files: return "(the files are listed \(placePhrase))"
-        case .question: return "(the question is \(placePhrase))"
-        case .source: return "(the sources are \(placePhrase))"
-        case .image: return "(the picture is \(placePhrase))"
+        case .plan: return String(localized: "(the plan is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .checklist: return String(localized: "(the checklist is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .table: return String(localized: "(the table is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .chart: return String(localized: "(the chart is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .files: return String(localized: "(the files are listed \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .question: return String(localized: "(the question is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .source: return String(localized: "(the sources are \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
+        case .image: return String(localized: "(the picture is \(placePhrase))", comment: "Spoken instead of a card; argument: where it is.")
         }
     }
 
@@ -74,14 +74,14 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codab
     /// What a card of this kind is called when it has no title of its own.
     var displayName: String {
         switch self {
-        case .plan: return "Plan"
-        case .checklist: return "Checklist"
-        case .table: return "Table"
-        case .chart: return "Chart"
-        case .files: return "Files"
-        case .question: return "Question"
-        case .source: return "Sources"
-        case .image: return "Picture"
+        case .plan: return String(localized: "Plan", comment: "Title of a reply card that has no title of its own.")
+        case .checklist: return String(localized: "Checklist", comment: "Title of a reply card that has no title of its own.")
+        case .table: return String(localized: "Table", comment: "Title of a reply card that has no title of its own.")
+        case .chart: return String(localized: "Chart", comment: "Title of a reply card that has no title of its own.")
+        case .files: return String(localized: "Files", comment: "Title of a reply card that has no title of its own.")
+        case .question: return String(localized: "Question", comment: "Title of a reply card that has no title of its own.")
+        case .source: return String(localized: "Sources", comment: "Title of a reply card that has no title of its own.")
+        case .image: return String(localized: "Picture", comment: "Title of a reply card that has no title of its own.")
         }
     }
 
@@ -109,9 +109,9 @@ nonisolated enum ReplyCardPlace: Equatable, Sendable {
 
     var spokenPhrase: String {
         switch self {
-        case .chat: return "in the chat"
-        case .resultPage: return "on the page"
-        case .screen: return "on screen"
+        case .chat: return String(localized: "in the chat", comment: "Where a reply card is shown, said in its place.")
+        case .resultPage: return String(localized: "on the page", comment: "Where a reply card is shown, said in its place.")
+        case .screen: return String(localized: "on screen", comment: "Where a reply card is shown, said in its place.")
         }
     }
 
@@ -148,7 +148,10 @@ nonisolated enum ReplyCardScalar: Hashable, Sendable, Codable,
         switch self {
         case let .text(text): return text
         case let .number(number): return ReplyCardParser.text(forNumber: number)
-        case let .yesOrNo(isYes): return isYes ? "Yes" : "No"
+        case let .yesOrNo(isYes):
+            return isYes
+                ? String(localized: "Yes", comment: "Reply card cell holding true.")
+                : String(localized: "No", comment: "Reply card cell holding false.")
         case .empty: return ""
         }
     }
@@ -403,7 +406,8 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
             for step in plan.steps {
                 switch step.status {
                 case .done: plainLines.append("[x] " + step.text)
-                case .doing: plainLines.append("[ ] " + step.text + " (in progress)")
+                case .doing:
+                    plainLines.append(String(localized: "[ ] \(step.text) (in progress)", comment: "Copied plan card: a step in progress."))
                 case .todo: plainLines.append("[ ] " + step.text)
                 }
             }
@@ -462,7 +466,7 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
 
 extension ReplyCardChart {
     /// A series the Elf didn't name, in the legend and when copied.
-    nonisolated static let unnamedSeriesName = "Value"
+    nonisolated static let unnamedSeriesName = String(localized: "Value", comment: "Reply card chart: legend name of an unnamed series.")
 
     /// The labels as the chart shows them.
     nonisolated var labelTexts: [String] { labels.map(\.displayText) }
@@ -1236,8 +1240,8 @@ nonisolated struct ReplyCardReachableImage: Equatable, Sendable {
     /// Said under the picture, beside `displayPath`.
     var originDescription: String {
         switch origin {
-        case .elfFolder: return "From this Elf's folder"
-        case .chatAttachments: return "From this chat's attachments"
+        case .elfFolder: return String(localized: "From this Elf's folder", comment: "Reply card picture: where the file is.")
+        case .chatAttachments: return String(localized: "From this chat's attachments", comment: "Reply card picture: where the file is.")
         }
     }
 }

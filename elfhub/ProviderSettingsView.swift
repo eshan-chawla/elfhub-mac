@@ -72,7 +72,7 @@ struct ProviderSettingsView: View {
             )
         }
         .confirmationDialog(
-            "Remove \(configurationPendingRemoval?.displayName ?? "this model")?",
+            "Remove \(configurationPendingRemoval?.displayName ?? String(localized: "this model", comment: "Remove-model dialog: unnamed model."))?",
             isPresented: Binding(
                 get: { configurationPendingRemoval != nil },
                 set: { isPresented in if !isPresented { configurationPendingRemoval = nil } }
@@ -87,8 +87,11 @@ struct ProviderSettingsView: View {
             }
         } message: {
             Text(configurationPendingRemoval?.id == store.activeConfigurationID
-                 ? "Your Elf switches to another model. Its key stays in Settings › Providers and keys."
-                 : "Its key stays in Settings › Providers and keys.")
+                 ? String(
+                     localized: "Your Elf switches to another model. Its key stays in Settings › Providers and keys.",
+                     comment: "Remove-model dialog message when removing the model in use."
+                 )
+                 : String(localized: "Its key stays in Settings › Providers and keys.", comment: "Remove-model dialog message."))
         }
     }
 
@@ -120,30 +123,40 @@ struct ProviderSettingsView: View {
                 }
             },
             onRemove: { configurationPendingRemoval = configuration },
-            selectAccessibilityName: "Use this model"
+            selectAccessibilityName: String(
+                localized: "Use this model",
+                comment: "Settings › Models: accessibility name of a model row's select button."
+            )
         )
     }
 
     private func configuredModelDetail(for configuration: ProviderConfiguration) -> String {
-        let modelText = configuration.model.isEmpty ? "no model picked" : configuration.model
+        let modelText = configuration.model.isEmpty
+            ? String(localized: "no model picked", comment: "Settings › Models: model row detail, no model chosen.")
+            : configuration.model
         if configuration.kind == .chatGPTPlan {
             if case let .signedIn(email, _) = ChatGPTPlanAccount.shared.signInStatus, let email {
                 return "\(modelText) · \(email)"
             }
-            return "\(modelText) · ChatGPT plan"
+            return String(
+                localized: "\(modelText) · ChatGPT plan",
+                comment: "Settings › Models: ChatGPT plan row detail; the argument is the model."
+            )
         }
         return "\(modelText) · \(Self.whereItRuns(configuration))"
     }
 
     private static func whereItRuns(_ configuration: ProviderConfiguration) -> String {
-        if configuration.runsLocally { return "on this Mac" }
-        if configuration.isOnPrivateNetwork { return "on your network" }
-        return "cloud"
+        if configuration.runsLocally { return String(localized: "on this Mac", comment: "Settings › Models: where a model runs.") }
+        if configuration.isOnPrivateNetwork { return String(localized: "on your network", comment: "Settings › Models: where a model runs.") }
+        return String(localized: "cloud", comment: "Settings › Models: where a model runs.")
     }
 
     private func configuredModelBadges(for configuration: ProviderConfiguration) -> [ModelProviderRowBadge] {
         var badges = [ModelProviderRowBadge(
-            text: configuration.supportsVision ? "sees screen" : "text only",
+            text: configuration.supportsVision
+                ? String(localized: "sees screen", comment: "Settings › Models: badge on a model that can see the screen.")
+                : String(localized: "text only", comment: "Settings › Models: badge on a model that cannot see the screen."),
             tone: configuration.supportsVision ? .positive : .neutral
         )]
         if !store.isReady(configuration) {
@@ -166,8 +179,10 @@ struct ProviderSettingsView: View {
 
     /// What a model still needs. The fallback list's rows say the same (`LanguageModelFallbackListRows`).
     static func notReadyBadgeText(for configuration: ProviderConfiguration) -> String {
-        if configuration.model.isEmpty { return "pick a model" }
-        return configuration.kind == .chatGPTPlan ? "needs sign-in" : "needs key"
+        if configuration.model.isEmpty { return String(localized: "pick a model", comment: "Settings › Models: badge, no model chosen.") }
+        return configuration.kind == .chatGPTPlan
+            ? String(localized: "needs sign-in", comment: "Settings › Models: badge on a ChatGPT plan row not signed in.")
+            : String(localized: "needs key", comment: "Settings › Models: badge on a model row without a key.")
     }
 
     // MARK: - Adding
@@ -176,10 +191,16 @@ struct ProviderSettingsView: View {
     /// key are one click away, not behind a search.
     private var addModelButtons: some View {
         HStack(spacing: 16) {
-            ModelProviderAddButton(title: "Add a model") {
+            ModelProviderAddButton(title: String(
+                localized: "Add a model",
+                comment: "Settings › Models: link that adds a language model."
+            )) {
                 openAddModelSheet(with: AddLanguageModelDraft.choosing())
             }
-            ModelProviderAddButton(title: "Custom URL…") {
+            ModelProviderAddButton(title: String(
+                localized: "Custom URL…",
+                comment: "Settings › Models: link that adds a model at a custom address."
+            )) {
                 openAddModelSheet(with: AddLanguageModelDraft.addingCustomAddress())
             }
         }
@@ -193,8 +214,11 @@ struct ProviderSettingsView: View {
 
     private var chatGPTPlanEditorPanel: some View {
         ModelProviderEditorPanel(
-            title: "ChatGPT plan",
-            explanation: "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately.",
+            title: String(localized: "ChatGPT plan", comment: "Settings › Models: title of the ChatGPT plan editor panel."),
+            explanation: String(
+                localized: "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately.",
+                comment: "Settings › Models: explanation in the ChatGPT plan editor panel."
+            ),
             onPrimary: { isShowingChatGPTPlanEditor = false }
         ) {
             ChatGPTPlanEditor(
@@ -207,7 +231,10 @@ struct ProviderSettingsView: View {
     private var onDeviceModelDownloadsPanel: some View {
         ModelProviderEditorPanel(
             title: "Ollama",
-            explanation: "Download an open model that runs entirely on this Mac. Nothing you say or show it leaves your computer. Use makes it the model in use.",
+            explanation: String(
+                localized: "Download an open model that runs entirely on this Mac. Nothing you say or show it leaves your computer. Use makes it the model in use.",
+                comment: "Settings › Models: explanation in the Ollama downloads panel."
+            ),
             onPrimary: { isShowingOnDeviceModelDownloads = false }
         ) {
             OnDeviceLanguageModelAssistantView(

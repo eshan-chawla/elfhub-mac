@@ -47,9 +47,15 @@ struct ConnectorSettingsSection: View {
     /// The service doesn't send its issuer back: the form offers "I trust this sign-in page" (unticked).
     @State private var offersSignInPageTrust = false
     @State private var trustsSignInPage = false
-    static let pastedClientInfo = "elfhub registers itself with services that allow it. Some don't: then create an app (an OAuth client) in the service's developer settings with the redirect URI http://127.0.0.1:47819/callback, and paste its client ID here (and its client secret, if it gave one; kept only in your Keychain). A pasted client ID stays tied to the sign-in service it first worked with: if that moves, paste it again. A service that doesn't say which sign-in sent your browser back is refused unless you tick “I trust this sign-in page”. Sign-in tokens are kept only in your Keychain and sent only to this connector's address."
+    static let pastedClientInfo = String(
+        localized: "elfhub registers itself with services that allow it. Some don't: then create an app (an OAuth client) in the service's developer settings with the redirect URI http://127.0.0.1:47819/callback, and paste its client ID here (and its client secret, if it gave one; kept only in your Keychain). A pasted client ID stays tied to the sign-in service it first worked with: if that moves, paste it again. A service that doesn't say which sign-in sent your browser back is refused unless you tick “I trust this sign-in page”. Sign-in tokens are kept only in your Keychain and sent only to this connector's address.",
+        comment: "Settings › Connectors: info about pasting an OAuth client ID."
+    )
 
-    static let connectorsInfo = "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it."
+    static let connectorsInfo = String(
+        localized: "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it.",
+        comment: "Settings › Connectors: info about what connectors are and how they run."
+    )
 
     init(connectorServices: ConnectorServices) {
         self.connectorServices = connectorServices
@@ -110,16 +116,19 @@ struct ConnectorSettingsSection: View {
             .fixedSize()
             .disabled(pendingPreview != nil)
             .pointerCursor()
-            DSLabelledField(label: "Name") {
-                TextField("Name", text: $newServerName, prompt: DS.fieldPrompt("Weather"))
+            DSLabelledField(label: String(localized: "Name", comment: "Settings › Connectors: add form name field label.")) {
+                TextField("Name", text: $newServerName, prompt: DS.fieldPrompt(String(
+                    localized: "Weather",
+                    comment: "Example connector name in the name field."
+                )))
                     .dsFieldChrome()
             }
             if newServerKind == .address {
-                DSLabelledField(label: "Address") {
+                DSLabelledField(label: String(localized: "Address", comment: "Settings › Connectors: add form address field label.")) {
                     TextField("Address", text: $newServerAddress, prompt: DS.fieldPrompt("https://example.com/mcp"))
                         .dsFieldChrome()
                 }
-                DSLabelledField(label: "Token (optional)") {
+                DSLabelledField(label: String(localized: "Token (optional)", comment: "Settings › Connectors: add form token field label.")) {
                     SecureField("Token", text: $newServerToken, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }
@@ -177,7 +186,12 @@ struct ConnectorSettingsSection: View {
                     .toggleStyle(.checkbox)
                     .pointerCursor()
             }
-            Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signInFromAddForm)
+            Button(
+                isSigningIn
+                    ? String(localized: "Waiting for your browser…", comment: "Connector sign-in button while the browser sign-in runs.")
+                    : String(localized: "Sign in with your browser", comment: "Connector sign-in button."),
+                action: signInFromAddForm
+            )
                 .dsSecondaryButtonStyle(size: .small)
                 .disabled(isSigningIn || newServerName.trimmingCharacters(in: .whitespaces).isEmpty)
                 .pointerCursor()
@@ -197,22 +211,28 @@ struct ConnectorSettingsSection: View {
                 offersBrowserSignIn = false
             } catch let signInError as ConnectorSignInError {
                 if case .issuerNotSentBack = signInError { offersSignInPageTrust = true }
-                addProblemText = "Not signed in: " + signInError.localizedDescription
+                addProblemText = String(
+                    localized: "Not signed in: \(signInError.localizedDescription)",
+                    comment: "Connector sign-in failure; the argument is why."
+                )
             } catch let failure as ElfToolFailure {
-                addProblemText = "Not signed in: " + failure.reason
+                addProblemText = String(localized: "Not signed in: \(failure.reason)", comment: "Connector sign-in failure; the argument is why.")
             } catch {
-                addProblemText = "Not signed in: " + error.localizedDescription
+                addProblemText = String(
+                    localized: "Not signed in: \(error.localizedDescription)",
+                    comment: "Connector sign-in failure; the argument is why."
+                )
             }
         }
     }
 
     /// A package runner may download its package first (up to two minutes), so its wait says so.
     private var listButtonTitle: String {
-        guard isAdding else { return "List its tools" }
+        guard isAdding else { return String(localized: "List its tools", comment: "Settings › Connectors: add form button.") }
         if newServerKind == .command, let commandDraft = try? newCommandDraftResult?.get(), commandDraft.command.fetchesCodeAtRunTime {
-            return "Downloading…"
+            return String(localized: "Downloading…", comment: "Connector add button while a package runner downloads.")
         }
-        return "Listing tools…"
+        return String(localized: "Listing tools…", comment: "Connector add button while listing the server's tools.")
     }
 
     private var hasWhatTheKindNeeds: Bool {
@@ -238,7 +258,7 @@ struct ConnectorSettingsSection: View {
 
     private var localCommandFields: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-            DSLabelledField(label: "Command") {
+            DSLabelledField(label: String(localized: "Command", comment: "Settings › Connectors: add form command field label.")) {
                 TextField("Command", text: $newCommandText, prompt: DS.fieldPrompt("npx -y @modelcontextprotocol/server-everything"))
                     .dsFieldChrome()
             }
@@ -283,7 +303,10 @@ struct ConnectorSettingsSection: View {
                         ConnectorLocalCommandSummaryView(command: commandDraft.command, workingFolderPath: commandDraft.workingFolderURL.path)
                     }
                 case let .failure(problem):
-                    Text(verbatim: "Can't run: " + problem.reason)
+                    Text(verbatim: String(
+                        localized: "Can't run: \(problem.reason)",
+                        comment: "Connector command that can't run; the argument is why."
+                    ))
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.destructiveText)
                 }
@@ -320,11 +343,14 @@ struct ConnectorSettingsSection: View {
                 pendingPreview = try await connectorServices.previewServer(name: newServerName, address: newServerAddress, token: newServerToken)
             } catch ConnectorError.needsSignIn {
                 offersBrowserSignIn = true
-                addProblemText = "Not added yet: it asks you to sign in."
+                addProblemText = String(
+                    localized: "Not added yet: it asks you to sign in.",
+                    comment: "Connector add form: the server needs a sign-in."
+                )
             } catch let failure as ElfToolFailure {
-                addProblemText = "Not added: " + failure.reason
+                addProblemText = String(localized: "Not added: \(failure.reason)", comment: "Connector add failure; the argument is why.")
             } catch {
-                addProblemText = "Not added: " + error.localizedDescription
+                addProblemText = String(localized: "Not added: \(error.localizedDescription)", comment: "Connector add failure; the argument is why.")
             }
         }
     }
@@ -345,9 +371,9 @@ struct ConnectorSettingsSection: View {
             offersSignInPageTrust = false
             trustsSignInPage = false
         } catch let failure as ElfToolFailure {
-            addProblemText = "Not added: " + failure.reason
+            addProblemText = String(localized: "Not added: \(failure.reason)", comment: "Connector add failure; the argument is why.")
         } catch {
-            addProblemText = "Not added: " + error.localizedDescription
+            addProblemText = String(localized: "Not added: \(error.localizedDescription)", comment: "Connector add failure; the argument is why.")
         }
     }
 }
@@ -361,7 +387,7 @@ private struct ConnectorPreviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
             if let localCommandDraft = preview.localCommandDraft {
-                Text(verbatim: "\(preview.name) · this Mac")
+                Text(verbatim: String(localized: "\(preview.name) · this Mac", comment: "Connector preview card title for a command on this Mac."))
                     .font(DS.Typography.interface(size: 13))
                 Text("It runs on your Mac with your access.")
                     .font(DS.Typography.interface(size: 11))
@@ -408,7 +434,7 @@ private struct ConnectorLocalCommandSummaryView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let interpreterText = command.interpreterText {
-                Text(verbatim: "Interpreter: " + interpreterText)
+                Text(verbatim: String(localized: "Interpreter: \(interpreterText)", comment: "Connector command summary: the script's interpreter."))
                     .font(DS.Typography.mono(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
                     .textSelection(.enabled)
@@ -424,7 +450,7 @@ private struct ConnectorLocalCommandSummaryView: View {
                 .foregroundColor(DS.Colors.textTertiary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: "Runs in " + workingFolderPath)
+            Text(verbatim: String(localized: "Runs in \(workingFolderPath)", comment: "Connector command summary: the folder it runs in."))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .textSelection(.enabled)
@@ -462,7 +488,10 @@ private struct ConnectorToolListView: View {
                     .foregroundColor(DS.Colors.textTertiary)
             }
             ForEach(Array(listing.excludedTools.enumerated()), id: \.offset) { _, excludedTool in
-                Text(verbatim: "Left out: \(excludedTool.name) — \(excludedTool.reason)")
+                Text(verbatim: String(
+                    localized: "Left out: \(excludedTool.name) — \(excludedTool.reason)",
+                    comment: "Connector tool list: a tool left out; arguments are its name and why."
+                ))
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
             }
@@ -509,12 +538,22 @@ private struct ConnectorServerRow: View {
                 Spacer()
                 if server.needsLaunchReview {
                     // First the command is shown (the row opens), then it's saved again.
-                    Button(isExpanded ? "Save again" : "Review and save again", action: isExpanded ? saveReviewedLaunch : onToggleExpanded)
+                    Button(
+                        isExpanded
+                            ? String(localized: "Save again", comment: "Connector row button that saves a reviewed command again.")
+                            : String(localized: "Review and save again", comment: "Connector row button that opens a changed command for review."),
+                        action: isExpanded ? saveReviewedLaunch : onToggleExpanded
+                    )
                         .dsSecondaryButtonStyle(size: .small)
                         .pointerCursor()
                 }
                 if server.localCommand == nil && server.needsSignIn {
-                    Button(isSigningIn ? "Waiting for your browser…" : "Sign in with your browser", action: signIn)
+                    Button(
+                        isSigningIn
+                            ? String(localized: "Waiting for your browser…", comment: "Connector sign-in button while the browser sign-in runs.")
+                            : String(localized: "Sign in with your browser", comment: "Connector sign-in button."),
+                        action: signIn
+                    )
                         .dsSecondaryButtonStyle(size: .small)
                         .disabled(isSigningIn)
                         .pointerCursor()
@@ -526,7 +565,12 @@ private struct ConnectorServerRow: View {
                     .dsSecondaryButtonStyle(size: .small)
                     .pointerCursor()
                 }
-                Button(isRefreshing ? "Refreshing…" : "Refresh", action: refresh)
+                Button(
+                    isRefreshing
+                        ? String(localized: "Refreshing…", comment: "Connector row Refresh button while refreshing.")
+                        : String(localized: "Refresh", comment: "Connector row button that lists its tools again."),
+                    action: refresh
+                )
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(isRefreshing)
                     .pointerCursor()
@@ -553,9 +597,13 @@ private struct ConnectorServerRow: View {
     }
 
     private var summaryText: String {
-        if let addressProblem = server.addressProblem { return "Turned off: \(addressProblem)" }
-        let toolCountText = server.listing.tools.count == 1 ? "1 tool" : "\(server.listing.tools.count) tools"
-        if server.needsSignIn { return "\(server.hostText) · needs sign-in" }
+        if let addressProblem = server.addressProblem {
+            return String(localized: "Turned off: \(addressProblem)", comment: "Connector row summary when its address is refused.")
+        }
+        let toolCountText = String(localized: "\(server.listing.tools.count) tools", comment: "Connector row summary: how many tools it lists.")
+        if server.needsSignIn {
+            return String(localized: "\(server.hostText) · needs sign-in", comment: "Connector row summary; the argument is its host.")
+        }
         return "\(server.hostText) · \(toolCountText)"
     }
 
@@ -577,7 +625,7 @@ private struct ConnectorServerRow: View {
         do {
             try connectorServices.saveReviewedLaunch(serverIdentifier: server.id)
         } catch {
-            refreshProblemText = "Not saved: " + error.localizedDescription
+            refreshProblemText = String(localized: "Not saved: \(error.localizedDescription)", comment: "Connector row: saving again failed.")
         }
     }
 
@@ -625,9 +673,15 @@ private struct ConnectorServerRow: View {
                 case .issuerNotSentBack: offersSignInPageTrust = true
                 default: break
                 }
-                refreshProblemText = "Not signed in: " + signInError.localizedDescription
+                refreshProblemText = String(
+                    localized: "Not signed in: \(signInError.localizedDescription)",
+                    comment: "Connector sign-in failure; the argument is why."
+                )
             } catch {
-                refreshProblemText = "Not signed in: " + error.localizedDescription
+                refreshProblemText = String(
+                    localized: "Not signed in: \(error.localizedDescription)",
+                    comment: "Connector sign-in failure; the argument is why."
+                )
             }
         }
     }
@@ -640,7 +694,7 @@ private struct ConnectorServerRow: View {
             do {
                 try await connectorServices.refreshListing(ofServerIdentifier: server.id)
             } catch {
-                refreshProblemText = "Couldn't refresh: " + error.localizedDescription
+                refreshProblemText = String(localized: "Couldn't refresh: \(error.localizedDescription)", comment: "Connector row: refresh failed.")
             }
         }
     }

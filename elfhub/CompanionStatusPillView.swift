@@ -85,17 +85,19 @@ struct CompanionStatusPillView: View {
     static func labelText(for statusPillPhase: CompanionStatusPillPhase) -> String? {
         switch statusPillPhase {
         case .handsFree:
-            return "Hands-free on"
+            return String(localized: "Hands-free on", comment: "Status pill while hands-free mode is on.")
         case .listening:
-            return "Listening…"
+            return String(localized: "Listening…", comment: "Status pill while the Elf is listening.")
         case let .dictating(handsFreeStopHint):
-            return handsFreeStopHint.map { "Dictating… \($0)" } ?? "Dictating…"
+            return handsFreeStopHint.map {
+                String(localized: "Dictating… \($0)", comment: "Status pill while dictating; the argument says how to stop hands-free.")
+            } ?? String(localized: "Dictating…", comment: "Status pill while dictating.")
         case let .dictationWorking(label):
             return label
         case .thinking:
-            return "Thinking…"
+            return String(localized: "Thinking…", comment: "Status pill while the Elf is thinking.")
         case .transcribing:
-            return "Transcribing…"
+            return String(localized: "Transcribing…", comment: "Status pill while speech is being transcribed.")
         case let .hint(hintText):
             return hintText
         case let .waitingForApproval(summary):

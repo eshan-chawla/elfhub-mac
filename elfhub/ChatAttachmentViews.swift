@@ -55,7 +55,9 @@ struct ChatAttachmentChip: View {
             .buttonStyle(.plain)
             .disabled(onOpen == nil)
             .pointerCursor(isEnabled: onOpen != nil)
-            .help(onOpen == nil ? "This file is no longer kept" : "Preview")
+            .help(onOpen == nil
+                  ? String(localized: "This file is no longer kept", comment: "Chat attachment chip tooltip when its file is gone.")
+                  : String(localized: "Preview", comment: "Chat attachment chip tooltip: opens a preview."))
 
             if let onRemove {
                 Button(action: onRemove) {
@@ -290,7 +292,9 @@ private struct ChatAttachmentPlainTextPreviewView: View {
                     .padding(16)
                 }
             } else {
-                Text(previewRows == nil ? "Reading…" : "This file has no text to show.")
+                Text(previewRows == nil
+                     ? String(localized: "Reading…", comment: "Attachment preview sheet while the file is read.")
+                     : String(localized: "This file has no text to show.", comment: "Attachment preview sheet for a file without text."))
                     .font(DS.Typography.interface(size: 13))
                     .foregroundColor(DS.Colors.textTertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -378,7 +382,7 @@ private struct ChatMessageAttachmentChip: View {
             attachment: attachment,
             thumbnail: loadedThumbnail ?? attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier),
             detailText: previewTarget == nil && attachment.deliveryNote == nil
-                ? "No longer kept on this Mac"
+                ? String(localized: "No longer kept on this Mac", comment: "Chat attachment chip detail when its file was removed.")
                 : ChatAttachmentChip.detailText(for: attachment),
             onOpen: previewTarget.map { previewTarget in
                 { onOpenPreview(ChatAttachmentPreviewRequest(title: attachment.displayName, kind: attachment.kind, target: previewTarget)) }
@@ -470,7 +474,7 @@ struct ChatComposerAttachButton: View {
         openPanel.canChooseDirectories = false
         openPanel.canChooseFiles = true
         openPanel.allowedContentTypes = ChatAttachmentKind.pickableContentTypes
-        openPanel.prompt = "Attach"
+        openPanel.prompt = String(localized: "Attach", comment: "Open panel button for attaching files to a chat message.")
         openPanel.begin { response in
             guard response == .OK else { return }
             onPickFiles(openPanel.urls)

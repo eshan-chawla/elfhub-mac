@@ -77,14 +77,16 @@ struct MainAppNavigation: Equatable {
     func settingsBackTitle(elfName: (String) -> String?) -> String {
         switch lastMainSection {
         case .chat:
-            return "Back to chat"
+            return String(localized: "Back to chat", comment: "Settings: the Back row at the top, returning to the chat.")
         case .tutorial:
-            return "Back to the tour"
+            return String(localized: "Back to the tour", comment: "Settings: the Back row at the top, returning to the tour.")
         case let .elf(elfIdentifier):
-            guard let elfName = elfName(elfIdentifier) else { return "Back" }
-            return "Back to \(elfName)"
+            guard let elfName = elfName(elfIdentifier) else {
+                return String(localized: "Back", comment: "Settings: the Back row at the top.")
+            }
+            return String(localized: "Back to \(elfName)", comment: "Settings: the Back row at the top, returning to an Elf's page.")
         case .settings:
-            return "Back"
+            return String(localized: "Back", comment: "Settings: the Back row at the top.")
         }
     }
 
@@ -460,7 +462,7 @@ struct MainAppView: View {
         if guidedTutorialController.isActive {
             sidebarRow(
                 iconName: "graduationcap",
-                title: "Tour",
+                title: String(localized: "Tour", comment: "Sidebar row: the guided tour."),
                 isSelected: mainAppNavigation.selectedSection == .tutorial,
                 badgeColor: DS.Colors.warning,
                 action: { mainAppNavigation.open(.tutorial) }
@@ -655,14 +657,14 @@ private struct SidebarFooterButtons: View {
         VStack(alignment: .leading, spacing: 2) {
             SidebarMenuRow(
                 iconName: "questionmark.circle",
-                title: "Support",
+                title: String(localized: "Support", comment: "Sidebar row: the Support page."),
                 isCurrent: false,
                 action: onOpenSupport
             )
             if showsSettingsButton {
                 SidebarMenuRow(
                     iconName: "gearshape",
-                    title: "Settings",
+                    title: String(localized: "Settings", comment: "Sidebar row: Settings."),
                     isCurrent: isShowingSettings,
                     action: onOpenSettings
                 )

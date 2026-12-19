@@ -93,7 +93,11 @@ struct AddSpeechEndpointSheet: View {
     /// "Edit Groq Whisper" names the endpoint as its row did when the sheet opened.
     private var title: String {
         if draft.isEditingExisting {
-            return "Edit \(draft.layer.endpointTitle(baseURL: initialDraft.addressInput))"
+            let editedEndpointTitle = draft.layer.endpointTitle(baseURL: initialDraft.addressInput)
+            return String(
+                localized: "Edit \(editedEndpointTitle)",
+                comment: "Title of the speech endpoint sheet when editing; names the endpoint."
+            )
         }
         return draft.layer.addingTitle
     }
@@ -154,7 +158,10 @@ struct AddSpeechEndpointSheet: View {
     /// "Groq Whisper · key …a1b2", "Whisper endpoint (speech.example.com) ·
     /// no key". Only a key's last four characters, as everywhere else.
     private var connectionSummaryText: String {
-        let keyText = draft.keyForRequests(in: serviceAccountStore).map { "key \(ServiceAccountResolver.keyEnding($0))" } ?? "no key"
+        let keyText = draft.keyForRequests(in: serviceAccountStore).map { keyForRequests in
+            let keyEnding = ServiceAccountResolver.keyEnding(keyForRequests)
+            return String(localized: "key \(keyEnding)", comment: "Speech endpoint sheet summary: the key used, by its last characters.")
+        } ?? String(localized: "no key", comment: "Speech endpoint sheet summary: no key is used.")
         return "\(draft.layer.endpointTitle(baseURL: draft.cleanedAddress)) · \(keyText)"
     }
 
@@ -171,7 +178,10 @@ struct AddSpeechEndpointSheet: View {
         // A newer request replaces the one before it (an earlier Continue, or
         // editing's list on opening).
         runningNetworkTask?.cancel()
-        progressText = "Looking for models…"
+        progressText = String(
+            localized: "Looking for models…",
+            comment: "Speech endpoint sheet: progress while listing the server's models."
+        )
         runningNetworkTask = Task { @MainActor in
             let lookupOutcome = await SpeechEndpointModelLookup.lookUp(
                 candidateBaseURLs: candidateBaseURLs,
@@ -247,7 +257,12 @@ struct AddSpeechEndpointSheet: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(!draft.canContinueFromConnect || isBusy)
                 } else {
-                    Button(draft.isEditingExisting ? "Save" : "Add", action: saveEndpointAndClose)
+                    Button(
+                        draft.isEditingExisting
+                            ? String(localized: "Save", comment: "Speech endpoint sheet: button that saves an edited endpoint.")
+                            : String(localized: "Add", comment: "Speech endpoint sheet: button that adds the endpoint."),
+                        action: saveEndpointAndClose
+                    )
                         .dsPrimaryButtonStyle()
                         .keyboardShortcut(.defaultAction)
                         .disabled(!draft.canSave || isBusy)
@@ -398,7 +413,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            DSLabelledField(label: "Address") {
+            DSLabelledField(label: String(localized: "Address", comment: "Speech endpoint sheet: label of the server address field.")) {
                 TextField("Address", text: addressInputBinding, prompt: DS.fieldPrompt(addressExample))
                     .dsFieldChrome()
                     .autocorrectionDisabled()
@@ -417,9 +432,15 @@ private struct AddSpeechEndpointConnectStepFields: View {
     private var localServerHint: String {
         switch draft.layer {
         case .speechToText:
-            return "A local server such as faster-whisper-server / Speaches at http://localhost:8000/v1 keeps your voice on this Mac and needs no key."
+            return String(
+                localized: "A local server such as faster-whisper-server / Speaches at http://localhost:8000/v1 keeps your voice on this Mac and needs no key.",
+                comment: "Add speech recognition sheet: hint about a local speech-to-text server."
+            )
         case .voice:
-            return "Kokoro-FastAPI runs a natural voice on this Mac at http://localhost:8880/v1 with no key."
+            return String(
+                localized: "Kokoro-FastAPI runs a natural voice on this Mac at http://localhost:8880/v1 with no key.",
+                comment: "Add a voice sheet: hint about a local voice server."
+            )
         }
     }
 
@@ -455,7 +476,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 onChooseAccount: { chosenAccountIdentifier in draft.chosenAccountIdentifier = chosenAccountIdentifier }
             )
         } else {
-            DSLabelledField(label: "API key") {
+            DSLabelledField(label: String(localized: "API key", comment: "Speech endpoint sheet: label of the key field.")) {
                 SecureField("API key", text: $draft.keyInput, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
@@ -480,7 +501,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             connectionSummaryRow
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
-                DSLabelledField(label: "Filter") {
+                DSLabelledField(label: String(localized: "Filter", comment: "Speech endpoint sheet: label of the model list filter.")) {
                     TextField("Filter", text: $modelFilterText, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                         .autocorrectionDisabled()
@@ -494,7 +515,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
             modelIdentifierEntry
 
             if draft.layer == .voice {
-                DSLabelledField(label: "Voice") {
+                DSLabelledField(label: String(localized: "Voice", comment: "Add a voice sheet: label of the voice name field.")) {
                     TextField("Voice", text: $draft.voiceName, prompt: DS.fieldPrompt("alloy"))
                         .dsFieldChrome()
                         .autocorrectionDisabled()
@@ -564,7 +585,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
     @ViewBuilder
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || draft.isTypingModelIdentifier {
-            DSLabelledField(label: "Model ID") {
+            DSLabelledField(label: String(localized: "Model ID", comment: "Speech endpoint sheet: label of the model ID field.")) {
                 TextField("Model ID", text: $draft.modelIdentifier, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .autocorrectionDisabled()

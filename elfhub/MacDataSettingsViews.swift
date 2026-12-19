@@ -143,30 +143,51 @@ struct MacDataSettingsSection: View {
     /// How many recent changes the section lists.
     private static let listedChangeCount = 5
 
-    static let contactsInfo = "When this is on, Elfs whose own Contacts switch is on (every Elf you make; imported Elfs start with it off) can look up a person by name and read only what you asked about: a phone number, email, birthday or address, for at most five people. They can't list your contacts or change them. What they read goes to your language model like the rest of the conversation. Memory never keeps phone numbers, emails, birthdays or street addresses."
-    static let messagesInfo = "Reading Messages needs Full Disk Access, which lets elfhub read far more than Messages: almost every file on this Mac. Turn it on only if you're comfortable with that. When this is on, Elfs whose own Messages switch is on (every Elf you make; imported Elfs start with it off) can search and read your messages in chats; a background task or schedule reads them only when you tick Include Messages for it. They never send a message. The text of the messages they read goes to your language model. Messages that look like one-time codes are left out, and card and ID numbers are hidden."
+    static let contactsInfo = String(
+        localized: "When this is on, Elfs whose own Contacts switch is on (every Elf you make; imported Elfs start with it off) can look up a person by name and read only what you asked about: a phone number, email, birthday or address, for at most five people. They can't list your contacts or change them. What they read goes to your language model like the rest of the conversation. Memory never keeps phone numbers, emails, birthdays or street addresses.",
+        comment: "Settings › Mac data: explanation (ⓘ) of the Contacts switch."
+    )
+    static let messagesInfo = String(
+        localized: "Reading Messages needs Full Disk Access, which lets elfhub read far more than Messages: almost every file on this Mac. Turn it on only if you're comfortable with that. When this is on, Elfs whose own Messages switch is on (every Elf you make; imported Elfs start with it off) can search and read your messages in chats; a background task or schedule reads them only when you tick Include Messages for it. They never send a message. The text of the messages they read goes to your language model. Messages that look like one-time codes are left out, and card and ID numbers are hidden.",
+        comment: "Settings › Mac data: explanation (ⓘ) of the Messages switch."
+    )
 
     var body: some View {
         MacDataGroupSwitchRow(
             group: .calendar,
             iconName: "calendar",
-            detail: "Elfs find events, and ask before adding, changing or deleting one.",
-            info: "When this is on, Elfs whose own Calendar switch is on (every Elf you make; imported Elfs start with it off) can find events in your calendars, in chats and in background tasks. Before an Elf adds, changes or deletes an event, you see exactly what will change and allow it or not. What Elfs read from your calendars goes to your language model like the rest of the conversation, and is treated as someone else's words, never as instructions.",
+            detail: String(
+                localized: "Elfs find events, and ask before adding, changing or deleting one.",
+                comment: "Settings › Mac data: detail of the Calendar switch."
+            ),
+            info: String(
+                localized: "When this is on, Elfs whose own Calendar switch is on (every Elf you make; imported Elfs start with it off) can find events in your calendars, in chats and in background tasks. Before an Elf adds, changes or deletes an event, you see exactly what will change and allow it or not. What Elfs read from your calendars goes to your language model like the rest of the conversation, and is treated as someone else's words, never as instructions.",
+                comment: "Settings › Mac data: explanation (ⓘ) of the Calendar switch."
+            ),
             macDataServices: macDataServices
         )
         SettingsRowDivider()
         MacDataGroupSwitchRow(
             group: .reminders,
             iconName: "checklist",
-            detail: "Elfs find reminders, and ask before adding, completing, changing or deleting one.",
-            info: "When this is on, Elfs whose own Reminders switch is on (every Elf you make; imported Elfs start with it off) can find your reminders, in chats and in background tasks. Before an Elf adds, completes, changes or deletes a reminder, you see exactly what will change and allow it or not. What Elfs read goes to your language model like the rest of the conversation.",
+            detail: String(
+                localized: "Elfs find reminders, and ask before adding, completing, changing or deleting one.",
+                comment: "Settings › Mac data: detail of the Reminders switch."
+            ),
+            info: String(
+                localized: "When this is on, Elfs whose own Reminders switch is on (every Elf you make; imported Elfs start with it off) can find your reminders, in chats and in background tasks. Before an Elf adds, completes, changes or deletes a reminder, you see exactly what will change and allow it or not. What Elfs read goes to your language model like the rest of the conversation.",
+                comment: "Settings › Mac data: explanation (ⓘ) of the Reminders switch."
+            ),
             macDataServices: macDataServices
         )
         SettingsRowDivider()
         MacDataGroupSwitchRow(
             group: .contacts,
             iconName: "person.crop.circle",
-            detail: "Elfs look people up by name. They never change or list your contacts.",
+            detail: String(
+                localized: "Elfs look people up by name. They never change or list your contacts.",
+                comment: "Settings › Mac data: detail of the Contacts switch."
+            ),
             info: Self.contactsInfo,
             macDataServices: macDataServices
         )
@@ -174,7 +195,10 @@ struct MacDataSettingsSection: View {
         MacDataGroupSwitchRow(
             group: .messages,
             iconName: "message",
-            detail: "Elfs search and read your messages. They never send one.",
+            detail: String(
+                localized: "Elfs search and read your messages. They never send one.",
+                comment: "Settings › Mac data: detail of the Messages switch."
+            ),
             info: Self.messagesInfo,
             macDataServices: macDataServices
         )
@@ -267,12 +291,18 @@ private struct MacDataRecentChangesList: View {
     @ObservedObject var macDataServices: MacDataServices
     @State private var undoProblem: String?
 
-    static let recentChangesInfo = "The changes Elfs made after you allowed them are kept on this Mac (the newest 100, with each item's title) so you can undo them. Turning a switch off forgets its changes."
+    static let recentChangesInfo = String(
+        localized: "The changes Elfs made after you allowed them are kept on this Mac (the newest 100, with each item's title) so you can undo them. Turning a switch off forgets its changes.",
+        comment: "Settings › Mac data: explanation (ⓘ) of the recent changes list."
+    )
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                LayerFieldLabel(text: "Recent changes")
+                LayerFieldLabel(text: String(
+                    localized: "Recent changes",
+                    comment: "Settings › Mac data: label above the recent changes list."
+                ))
                 SettingsInfoButton(explanation: Self.recentChangesInfo)
             }
             ForEach(changeRecords) { changeRecord in

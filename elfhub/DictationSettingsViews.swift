@@ -30,12 +30,24 @@ struct DictationSettingsRows: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "wand.and.stars",
-                title: "Clean up before typing",
+                title: String(localized: "Clean up before typing", comment: "Settings › Dictation: Clean up toggle title."),
                 detail: focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
-                    ? "Removes ums and fixes punctuation. Your words stay on this Mac."
-                    : "Removes ums and fixes punctuation. Sends your words to your language model.",
-                info: "With a model on this Mac: Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac.\n\n"
-                    + "With your language model: Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
+                    ? String(
+                        localized: "Removes ums and fixes punctuation. Your words stay on this Mac.",
+                        comment: "Settings › Dictation: Clean up detail with a model on this Mac."
+                    )
+                    : String(
+                        localized: "Removes ums and fixes punctuation. Sends your words to your language model.",
+                        comment: "Settings › Dictation: Clean up detail with the language model."
+                    ),
+                info: String(
+                    localized: """
+                        With a model on this Mac: Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac.
+
+                        With your language model: Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.
+                        """,
+                    comment: "Settings › Dictation: ⓘ of the Clean up toggle."
+                ),
                 isOn: Binding(
                     get: { focusedFieldDictationController.isCleanupEnabled },
                     set: { focusedFieldDictationController.setCleanupEnabled($0) }
@@ -52,9 +64,15 @@ struct DictationSettingsRows: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "doc.on.clipboard",
-                title: "Paste when it can't type directly",
-                detail: "For apps that don't take typed text. Uses the clipboard, then puts it back.",
-                info: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
+                title: String(localized: "Paste when it can't type directly", comment: "Settings › Dictation: Paste toggle title."),
+                detail: String(
+                    localized: "For apps that don't take typed text. Uses the clipboard, then puts it back.",
+                    comment: "Settings › Dictation: detail of the Paste toggle."
+                ),
+                info: String(
+                    localized: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
+                    comment: "Settings › Dictation: ⓘ of the Paste toggle."
+                ),
                 isOn: Binding(
                     get: { focusedFieldDictationController.isPasteFallbackEnabled },
                     set: { focusedFieldDictationController.setPasteFallbackEnabled($0) }
@@ -63,9 +81,18 @@ struct DictationSettingsRows: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "character.book.closed",
-                title: "Learn from my corrections",
-                detail: "Reads the field after typing, never passwords; its text stays on this Mac.",
-                info: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
+                title: String(
+                    localized: "Learn from my corrections",
+                    comment: "Settings › Dictation: Learn from corrections toggle title."
+                ),
+                detail: String(
+                    localized: "Reads the field after typing, never passwords; its text stays on this Mac.",
+                    comment: "Settings › Dictation: detail of the Learn from corrections toggle."
+                ),
+                info: String(
+                    localized: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
+                    comment: "Settings › Dictation: ⓘ of the Learn from corrections toggle."
+                ),
                 isOn: Binding(
                     get: { focusedFieldDictationController.learnsFromCorrections },
                     set: { focusedFieldDictationController.setLearnsFromCorrections($0) }
@@ -88,14 +115,28 @@ struct DictationSnippetsRow: View {
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
     /// The line shown while no snippet is saved yet; its full wording sits behind the ⓘ.
-    static let emptySummaryShortText = "Say a phrase while dictating to type the text you saved for it."
-    static let emptySummaryFullText = "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only."
+    static let emptySummaryShortText = String(
+        localized: "Say a phrase while dictating to type the text you saved for it.",
+        comment: "Settings › Dictation: Spoken snippets row while none is saved."
+    )
+    static let emptySummaryFullText = String(
+        localized: "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only.",
+        comment: "Settings › Dictation: ⓘ of the Spoken snippets row."
+    )
 
     private var summaryText: String {
         let triggers = dictationSnippetStore.triggers
         guard !triggers.isEmpty else { return Self.emptySummaryShortText }
-        let shownTriggers = triggers.prefix(4).map { "“\($0)”" }.joined(separator: ", ")
-        return triggers.count > 4 ? "\(shownTriggers) and \(triggers.count - 4) more" : shownTriggers
+        let shownTriggers = triggers.prefix(4).map { trigger in
+            String(localized: "“\(trigger)”", comment: "Settings › Dictation: one saved snippet phrase, quoted.")
+        }.joined(separator: ", ")
+        let moreTriggerCount = triggers.count - 4
+        return triggers.count > 4
+            ? String(
+                localized: "\(shownTriggers) and \(moreTriggerCount) more",
+                comment: "Settings › Dictation: the first snippet phrases, then how many more."
+            )
+            : shownTriggers
     }
 
     var body: some View {
@@ -117,7 +158,9 @@ struct DictationSnippetsRow: View {
                 Spacer(minLength: 16)
 
                 if !isEditing {
-                    Button(dictationSnippetStore.snippets.isEmpty ? "Add" : "Edit") {
+                    Button(dictationSnippetStore.snippets.isEmpty
+                           ? String(localized: "Add", comment: "Settings › Dictation: button to add the first spoken snippet.")
+                           : String(localized: "Edit", comment: "Settings › Dictation: button to edit spoken snippets.")) {
                         editedSnippets = dictationSnippetStore.snippets.isEmpty
                             ? [DictationSnippet(trigger: "", expansion: "")]
                             : dictationSnippetStore.snippets
@@ -132,9 +175,23 @@ struct DictationSnippetsRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach($editedSnippets) { $editedSnippet in
                         HStack(alignment: .top, spacing: 8) {
-                            DSTextField(unlabelled: "When I say", example: "my email", text: $editedSnippet.trigger)
+                            DSTextField(
+                                unlabelled: String(
+                                    localized: "When I say",
+                                    comment: "Settings › Dictation: snippet phrase field's VoiceOver name."
+                                ),
+                                example: String(localized: "my email", comment: "Settings › Dictation: example snippet phrase."),
+                                text: $editedSnippet.trigger
+                            )
                                 .frame(width: 160)
-                            DSTextField(unlabelled: "Type this", example: "name@example.com", text: $editedSnippet.expansion)
+                            DSTextField(
+                                unlabelled: String(
+                                    localized: "Type this",
+                                    comment: "Settings › Dictation: snippet text field's VoiceOver name."
+                                ),
+                                example: "name@example.com",
+                                text: $editedSnippet.expansion
+                            )
                             Button {
                                 editedSnippets.removeAll { $0.id == editedSnippet.id }
                             } label: {
@@ -221,8 +278,11 @@ struct DictationShortcutPicker: View {
                             }
                         }
                         Text(focusedFieldDictationController.dictationShortcutOption == nil
-                             ? "off"
-                             : "types what you say where you're typing, in any app")
+                             ? String(localized: "off", comment: "Settings › Dictation: Dictate key row when no key is set.")
+                             : String(
+                                localized: "types what you say where you're typing, in any app",
+                                comment: "Settings › Dictation: Dictate key row detail."
+                             ))
                             .font(usesSettingsListStyle
                                   ? SettingsRowMetrics.detailFont(usesSettingsListStyle: true)
                                   : DS.Typography.interface(size: 10))
@@ -255,8 +315,13 @@ struct DictationShortcutPicker: View {
     }
 
     private static func menuLabel(for shortcutOption: BuddyPushToTalkShortcut.ShortcutOption, isUsedByPushToTalk: Bool) -> String {
-        if isUsedByPushToTalk { return "\(shortcutOption.displayText) (push to talk)" }
-        if shortcutOption == DictationSettings.defaultShortcutOption { return "\(shortcutOption.displayText) (default)" }
+        let shortcutText = shortcutOption.displayText
+        if isUsedByPushToTalk {
+            return String(localized: "\(shortcutText) (push to talk)", comment: "Dictate key menu: a key push-to-talk already uses.")
+        }
+        if shortcutOption == DictationSettings.defaultShortcutOption {
+            return String(localized: "\(shortcutText) (default)", comment: "Dictate key menu: the default key.")
+        }
         return shortcutOption.displayText
     }
 }
@@ -271,11 +336,20 @@ struct DictationKeyBehaviorPicker: View {
     static func detailText(for keyBehavior: DictationKeyBehavior) -> (shortText: String, fullText: String?) {
         switch keyBehavior {
         case .holdToTalk:
-            return ("Hold the key while you talk; let go to type it.", nil)
+            return (String(
+                localized: "Hold the key while you talk; let go to type it.",
+                comment: "Settings › Dictation: Key row, hold mode."
+            ), nil)
         case .tapToStartAndStop:
             return (
-                "Tap to start, talk, tap again to type. Holding it still works.",
-                "Tap the key, talk as long as you like, tap again to type it. Holding it still works too."
+                String(
+                    localized: "Tap to start, talk, tap again to type. Holding it still works.",
+                    comment: "Settings › Dictation: Key row, tap mode."
+                ),
+                String(
+                    localized: "Tap the key, talk as long as you like, tap again to type it. Holding it still works too.",
+                    comment: "Settings › Dictation: ⓘ of the Key row, tap mode."
+                )
             )
         }
     }
@@ -333,7 +407,8 @@ struct DictationCleanupModelPicker: View {
     }
 
     private var languageModelDisplayName: String {
-        companionManager.providerConfigurationStore.activeConfiguration?.displayName ?? "Your language model"
+        companionManager.providerConfigurationStore.activeConfiguration?.displayName
+            ?? String(localized: "Your language model", comment: "Settings › Dictation: cleanup menu item when no model is set.")
     }
 
     /// Installed models, plus the saved one while Ollama isn't answering.
@@ -364,8 +439,14 @@ struct DictationCleanupModelPicker: View {
             localModelNamesReadThisSession: localModelNamesReadThisSession
         ) != nil
         return isPickListedOnThisMac
-            ? "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go."
-            : "Your words are typed as heard until the list shows this model on this Mac."
+            ? String(
+                localized: "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go.",
+                comment: "Settings › Dictation: Clean up with row, Ollama model ready."
+            )
+            : String(
+                localized: "Your words are typed as heard until the list shows this model on this Mac.",
+                comment: "Settings › Dictation: Clean up with row, Ollama model not listed yet."
+            )
     }
 
     /// The same as `detailTextForModelOnThisMac`, shortened for the row; the full text goes behind an ⓘ while the
@@ -376,15 +457,27 @@ struct DictationCleanupModelPicker: View {
             localModelNamesReadThisSession: localModelNamesReadThisSession
         ) != nil
         return isPickListedOnThisMac
-            ? "Through Ollama, loaded when you press the Dictate key."
+            ? String(
+                localized: "Through Ollama, loaded when you press the Dictate key.",
+                comment: "Settings › Dictation: Clean up with row, short."
+            )
             : detailTextForModelOnThisMac(ollamaModelName: ollamaModelName, localModelNamesReadThisSession: localModelNamesReadThisSession)
     }
 
     /// Shown while the language model cleans up: what to do to keep the words on this Mac. The line says it all, so no ⓘ.
     static func detailTextForYourLanguageModel(hasModelsOnThisMac: Bool) -> (shortText: String, fullText: String?) {
         hasModelsOnThisMac
-            ? ("Or pick a model on this Mac: your words never leave it.", nil)
-            : ("To keep words on this Mac, add an Ollama model in Settings › Models.", nil)
+            ? (String(
+                localized: "Or pick a model on this Mac: your words never leave it.",
+                comment: "Settings › Dictation: Clean up with row."
+            ), nil)
+            : (
+                String(
+                    localized: "To keep words on this Mac, add an Ollama model in Settings › Models.",
+                    comment: "Settings › Dictation: Clean up with row, no Ollama model."
+                ),
+                nil
+            )
     }
 
     private var detailTextAndInfo: (shortText: String, fullText: String?) {
@@ -463,17 +556,35 @@ struct DictationTypingTimingPicker: View {
     ) -> (shortText: String, fullText: String?) {
         switch typingTiming {
         case .whenYouLetGo:
-            return ("All at once when the take ends. Works with every speech-to-text.", nil)
+            return (
+                String(
+                    localized: "All at once when the take ends. Works with every speech-to-text.",
+                    comment: "Settings › Dictation: When to type, on let go."
+                ),
+                nil
+            )
         case .asYouSpeak:
             guard canTypeAsYouSpeakWithCurrentSpeechService else {
                 return (
-                    "Your speech-to-text finishes words only when you let go, so it types then.",
-                    "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak."
+                    String(
+                        localized: "Your speech-to-text finishes words only when you let go, so it types then.",
+                        comment: "Settings › Dictation: When to type, as you speak, unsupported service."
+                    ),
+                    String(
+                        localized: "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak.",
+                        comment: "Settings › Dictation: ⓘ of When to type, unsupported service."
+                    )
                 )
             }
             return (
-                "Finished words go in at each pause, and stop if you click elsewhere.",
-                "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key."
+                String(
+                    localized: "Finished words go in at each pause, and stop if you click elsewhere.",
+                    comment: "Settings › Dictation: When to type, as you speak."
+                ),
+                String(
+                    localized: "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key.",
+                    comment: "Settings › Dictation: ⓘ of When to type, as you speak."
+                )
             )
         }
     }
@@ -573,7 +684,12 @@ struct LastDictationRow: View {
         if let lastDictationText = focusedFieldDictationController.lastDictationText {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(focusedFieldDictationController.lastDictationWasNotTyped ? "Last dictation (not typed)" : "Last dictation")
+                    Text(focusedFieldDictationController.lastDictationWasNotTyped
+                         ? String(
+                             localized: "Last dictation (not typed)",
+                             comment: "Menu bar panel: last dictation that couldn't be typed."
+                         )
+                         : String(localized: "Last dictation", comment: "Menu bar panel: heading of the last dictation."))
                         .font(DS.Typography.interface(size: 11, weight: .semibold))
                         .foregroundColor(DS.Colors.textSecondary)
                     Text(lastDictationText)
@@ -583,7 +699,9 @@ struct LastDictationRow: View {
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
-                Button(wasJustCopied ? "Copied" : "Copy") {
+                Button(wasJustCopied
+                       ? String(localized: "Copied", comment: "Menu bar panel: Copy button just after copying.")
+                       : String(localized: "Copy", comment: "Menu bar panel: copies the last dictation.")) {
                     focusedFieldDictationController.copyLastDictationToClipboard()
                     wasJustCopied = true
                     Task { @MainActor in

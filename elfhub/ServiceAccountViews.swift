@@ -40,7 +40,12 @@ struct AccountKeyPicker: View {
         let matchingAccounts = serviceAccountStore.accounts(of: kind)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                DSFieldLabel(isKeyOptional ? "\(kind.displayName) key (optional)" : "\(kind.displayName) key")
+                DSFieldLabel(isKeyOptional
+                             ? String(
+                                 localized: "\(kind.displayName) key (optional)",
+                                 comment: "Key field label for a service whose key is optional."
+                             )
+                             : String(localized: "\(kind.displayName) key", comment: "Key field label; the service's name."))
                 Spacer()
                 if let keyPageURL = kind.provider.keyPageURL {
                     Button(action: { NSWorkspace.shared.open(keyPageURL) }) {
@@ -84,15 +89,19 @@ struct AccountKeyPicker: View {
                 .pointerCursor()
             }
         }
+        let newAccountNameExample = String(
+            localized: "\(kind.displayName) · Work",
+            comment: "Add another key: example name for a key; the service's name."
+        )
         return VStack(alignment: .leading, spacing: 6) {
             // With a name field above it, the key field needs its own label: the
             // "… key" heading is no longer directly above it.
             if hasOtherAccounts {
-                DSLabelledField(label: "Name") {
-                    TextField("Name", text: $newAccountNameInput, prompt: DS.fieldPrompt("\(kind.displayName) · Work"))
+                DSLabelledField(label: String(localized: "Name", comment: "Add another key: field label.")) {
+                    TextField("Name", text: $newAccountNameInput, prompt: DS.fieldPrompt(newAccountNameExample))
                         .dsFieldChrome()
                 }
-                DSLabelledField(label: "Key") {
+                DSLabelledField(label: String(localized: "Key", comment: "Add another key: field label.")) {
                     keyFieldRow
                 }
             } else {
@@ -105,8 +114,11 @@ struct AccountKeyPicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(kind.provider.capabilities.count > 1
-                 ? "Saved once in your Keychain (Settings › Providers and keys) and used for \(kind.provider.capabilitiesSummary)."
-                 : "Saved once in your Keychain (Settings › Providers and keys).")
+                 ? String(
+                     localized: "Saved once in your Keychain (Settings › Providers and keys) and used for \(kind.provider.capabilitiesSummary).",
+                     comment: "Key field note; what else the key is used for."
+                 )
+                 : String(localized: "Saved once in your Keychain (Settings › Providers and keys).", comment: "Key field note."))
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -179,9 +191,9 @@ enum AccountAddGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .models: return "Models"
-        case .speechAndVoice: return "Speech and voice"
-        case .webSearch: return "Web search"
+        case .models: return String(localized: "Models", comment: "Settings › Providers and keys: group title.")
+        case .speechAndVoice: return String(localized: "Speech and voice", comment: "Settings › Providers and keys: group title.")
+        case .webSearch: return String(localized: "Web search", comment: "Settings › Providers and keys: group title.")
         }
     }
 

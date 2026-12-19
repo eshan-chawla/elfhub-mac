@@ -104,7 +104,7 @@ struct SidebarTaskCountBadge: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(Capsule().fill(DS.Colors.contrastTint.opacity(isOnSelectedRow ? 0.14 : 0.1)))
-            .help("\(taskCount) task\(taskCount == 1 ? "" : "s") in the background")
+            .help(String(localized: "\(taskCount) tasks in the background", comment: "Sidebar: tooltip of an Elf's background task count."))
     }
 }
 
@@ -186,7 +186,11 @@ struct ElfsSidebarSection: View {
                 .buttonStyle(.plain)
                 .onHover { isSectionHeaderHovered = $0 }
                 .pointerCursor()
-                .help(isExpanded ? "Hide your other Elfs" : "Show your other Elfs")
+                .help(
+                    isExpanded
+                        ? String(localized: "Hide your other Elfs", comment: "Sidebar: tooltip of the open Elfs section header.")
+                        : String(localized: "Show your other Elfs", comment: "Sidebar: tooltip of the closed Elfs section header.")
+                )
 
                 Menu {
                     Button("New Elf…") { isShowingNewElfSheet = true }
@@ -307,6 +311,10 @@ private struct SideElfSidebarRow: View {
 /// The name is checked as it's typed; problems that block it disable Create,
 /// a warning (it's the start of another elf's name) only shows.
 struct NewElfSheet: View {
+    private static let descriptionFieldExample = String(
+        localized: "Helps me with my day at work",
+        comment: "New Elf sheet: example in the description field."
+    )
     @ObservedObject var elfManager: ElfManager
     let onCreated: (Elf) -> Void
 
@@ -343,7 +351,7 @@ struct NewElfSheet: View {
             // The avatar lines up with the field itself, not with the label above it.
             HStack(alignment: .bottom, spacing: 10) {
                 ElfAvatar(name: name, fillIndex: ElfAvatarAppearance.fillIndex(forElfIdentifier: name.lowercased(), avatarColorIndex: nil), size: 32)
-                DSLabelledField(label: "Name") {
+                DSLabelledField(label: String(localized: "Name", comment: "New Elf sheet: label of the name field.")) {
                     TextField("Name", text: $name, prompt: DS.fieldPrompt("Juniper"))
                         .dsFieldChrome(hasError: nameProblemMessage != nil)
                         .onSubmit { if canCreate { create() } }
@@ -354,8 +362,8 @@ struct NewElfSheet: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.destructiveText)
             }
-            DSLabelledField(label: "What this Elf is for (optional)") {
-                TextField("What this Elf is for (optional)", text: $description, prompt: DS.fieldPrompt("Helps me with my day at work"))
+            DSLabelledField(label: String(localized: "What this Elf is for (optional)", comment: "New Elf sheet: label of the description field.")) {
+                TextField("What this Elf is for (optional)", text: $description, prompt: DS.fieldPrompt(Self.descriptionFieldExample))
                     .dsFieldChrome()
             }
             if let createErrorMessage {
@@ -428,7 +436,11 @@ struct ElfHubPage: View {
     private var pageSubtitle: String {
         let trimmedDescription = elfEditor.elf.configuration.identity.description
         if !trimmedDescription.isEmpty { return trimmedDescription }
-        return "Talk to it here, or anywhere by starting with its name: \u{201C}\(elfEditor.elf.configuration.identity.name), …\u{201D}"
+        let elfName = elfEditor.elf.configuration.identity.name
+        return String(
+            localized: "Talk to it here, or anywhere by starting with its name: \u{201C}\(elfName), …\u{201D}",
+            comment: "Side Elf page subtitle when it has no description."
+        )
     }
 
     var body: some View {
@@ -510,8 +522,8 @@ enum ElfPageTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .chat: return "Chat"
-        case .work: return "Work"
+        case .chat: return String(localized: "Chat", comment: "Side Elf page tab: its chat.")
+        case .work: return String(localized: "Work", comment: "Side Elf page tab: its tasks, files and changes.")
         }
     }
 }
@@ -543,29 +555,41 @@ struct ElfSettingsContent: View {
         )
         .mainAppCard()
         ElfMarkdownFileSection(
-            title: "Soul",
+            title: String(localized: "Soul", comment: "Elf settings: title of the soul.md editor."),
             fileName: "soul.md",
-            explanation: "Instructions this Elf follows in every reply. Only you change this file — the Elf can suggest changes for you to approve.",
+            explanation: String(
+                localized: "Instructions this Elf follows in every reply. Only you change this file — the Elf can suggest changes for you to approve.",
+                comment: "Elf settings: explanation of the soul.md editor."
+            ),
             savedText: elfEditor.soulText,
             characterLimit: ElfHome.soulCharacterLimit,
             editorHeight: 240,
             onSave: { try elfEditor.saveSoul($0) },
-            resetButtonTitle: "Reset to the starter soul…",
-            resetConfirmationMessage: "This replaces soul.md with the soul a new Elf starts with.",
+            resetButtonTitle: String(localized: "Reset to the starter soul…", comment: "Elf settings: button resetting soul.md. Keep the “…”: the dialog swaps it for “?”."),
+            resetConfirmationMessage: String(
+                localized: "This replaces soul.md with the soul a new Elf starts with.",
+                comment: "Elf settings: confirmation message before resetting soul.md."
+            ),
             onReset: { try elfEditor.resetSoulToStarter() }
         )
         .mainAppCard()
         if elfEditor.isMainElf {
             ElfMarkdownFileSection(
-                title: "What your Elfs know about you",
+                title: String(localized: "What your Elfs know about you", comment: "Main Elf settings: title of the user.md editor."),
                 fileName: "user.md",
-                explanation: "Your personal preferences and what you've talked about, as your main Elf noted them. Every Elf reads these notes; only your main Elf writes them. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
+                explanation: String(
+                    localized: "Your personal preferences and what you've talked about, as your main Elf noted them. Every Elf reads these notes; only your main Elf writes them. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
+                    comment: "Main Elf settings: explanation of the user.md editor."
+                ),
                 savedText: elfEditor.profileText,
                 characterLimit: ElfHome.userNotesCharacterLimit,
                 editorHeight: 140,
                 onSave: { try elfEditor.saveProfile($0) },
-                resetButtonTitle: "Clear…",
-                resetConfirmationMessage: "This deletes every note in user.md.",
+                resetButtonTitle: String(localized: "Clear…", comment: "Main Elf settings: button clearing user.md. Keep the “…”: the dialog swaps it for “?”."),
+                resetConfirmationMessage: String(
+                    localized: "This deletes every note in user.md.",
+                    comment: "Main Elf settings: confirmation message before clearing user.md."
+                ),
                 onReset: { try elfEditor.clearProfile() }
             )
             .mainAppCard()
@@ -622,7 +646,7 @@ private struct ElfFolderGrantsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                LayerFieldLabel(text: "Your folders it can use")
+                LayerFieldLabel(text: String(localized: "Your folders it can use", comment: "Elf page: section heading."))
                 Spacer()
                 Button("Add folder…") { chooseFolder() }
                     .pointerCursor()
@@ -691,7 +715,8 @@ private struct ElfFolderGrantsSection: View {
 
     private func chooseFolder() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Choose a folder \(elfEditor.elf.configuration.identity.name) can use"
+        let elfName = elfEditor.elf.configuration.identity.name
+        openPanel.title = String(localized: "Choose a folder \(elfName) can use", comment: "Open panel title when sharing a folder with an Elf.")
         openPanel.canChooseDirectories = true
         openPanel.canChooseFiles = false
         openPanel.allowsMultipleSelection = false
@@ -736,10 +761,16 @@ struct ElfTasksSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: "Tasks")
+            LayerFieldLabel(text: String(localized: "Tasks", comment: "Elf page: section heading."))
             Text(elfEditor.isMainElf
-                 ? "Work you handed to a background copy of this Elf. Ask it to look into something and it can carry on while you do other things."
-                 : "Work this Elf does in the background, newest first. Ask it by name — “\(elfEditor.elf.configuration.identity.name), research …” — or through your main Elf.")
+                 ? String(
+                     localized: "Work you handed to a background copy of this Elf. Ask it to look into something and it can carry on while you do other things.",
+                     comment: "Main Elf page: caption of the Tasks section."
+                 )
+                 : String(
+                     localized: "Work this Elf does in the background, newest first. Ask it by name — “\(elfEditor.elf.configuration.identity.name), research …” — or through your main Elf.",
+                     comment: "Side Elf page: caption of the Tasks section."
+                 ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -955,7 +986,7 @@ struct ElfTaskRow: View {
     private var finishedSessionActions: some View {
         if isWritingFollowUp {
             HStack(spacing: 8) {
-                TextField("What to do next", text: $followUpDraft, prompt: DS.fieldPrompt("Add two more sources"))
+                TextField("What to do next", text: $followUpDraft, prompt: DS.fieldPrompt(String(localized: "Add two more sources", comment: "Task row: example in the follow-up field.")))
                     .dsFieldChrome()
                     .focused($isFollowUpFieldFocused)
                     .onSubmit { sendFollowUp() }
@@ -1106,7 +1137,7 @@ struct ElfChangesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: "Changes")
+            LayerFieldLabel(text: String(localized: "Changes", comment: "Elf page: section heading."))
             Text("What this Elf changed in its folder, newest first. Undo puts a file back the way it was.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
@@ -1234,7 +1265,11 @@ private struct ElfChangeRow: View {
                 // Its note says why: a credentials file, of which no copy was kept.
                 EmptyView()
             } else {
-                Button(changeLogEntry.operation == .revert ? "Redo" : "Undo") { onUndo() }
+                Button(
+                    changeLogEntry.operation == .revert
+                        ? String(localized: "Redo", comment: "Elf page › Changes: button on an undone change's revert row.")
+                        : String(localized: "Undo", comment: "Elf page › Changes: button on a change row.")
+                ) { onUndo() }
                     .buttonStyle(.plain)
                     .font(DS.Typography.interface(size: 11, weight: .medium))
                     .foregroundColor(isUndoHovered ? DS.Colors.textPrimary : DS.Colors.accentText)
@@ -1273,7 +1308,7 @@ private struct ElfModelAndVoiceSummarySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Model and voice")
+            LayerFieldLabel(text: String(localized: "Model and voice", comment: "Elf page: section heading."))
             if elfEditor.isMainElf {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Uses your language model and voice from Settings › Models.")
@@ -1387,7 +1422,7 @@ private struct ElfModelAndVoiceSummarySection: View {
             switch selectedSpeechOutputMode {
             case .system:
                 HStack {
-                    Text(elfEditor.localSettings.voice?.voiceIdentifier.flatMap { AVSpeechSynthesisVoiceName.name(forIdentifier: $0) } ?? "The voice in Settings › Models")
+                    Text(elfEditor.localSettings.voice?.voiceIdentifier.flatMap { AVSpeechSynthesisVoiceName.name(forIdentifier: $0) } ?? String(localized: "The voice in Settings › Models", comment: "Elf page: an Elf's system voice when none of its own is chosen."))
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                     Spacer()
@@ -1404,7 +1439,7 @@ private struct ElfModelAndVoiceSummarySection: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .openAICompatibleSpeech:
                 ElfCommittingTextField(
-                    fieldName: "Voice name (empty: the one in Settings)",
+                    fieldName: String(localized: "Voice name (empty: the one in Settings)", comment: "Elf page: field for an OpenAI-compatible voice name."),
                     example: "alloy",
                     savedText: elfEditor.localSettings.voice?.voiceIdentifier ?? "",
                     onCommit: { voiceIdentifierText in
@@ -1429,7 +1464,7 @@ private struct ElfModelAndVoiceSummarySection: View {
     }
 
     private var automaticElevenLabsVoiceName: String {
-        ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: automaticElevenLabsVoiceIdentifier) ?? "its own voice"
+        ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: automaticElevenLabsVoiceIdentifier) ?? String(localized: "its own voice", comment: "Elf page: stands in for an unnamed ElevenLabs voice in “Speaks as …”.")
     }
 
     private var elevenLabsVoicePicker: some View {
@@ -1437,7 +1472,7 @@ private struct ElfModelAndVoiceSummarySection: View {
             voiceDirectory: ElevenLabsVoiceDirectory.shared,
             selectedVoiceIdentifier: elfEditor.localSettings.voice?.voiceIdentifier,
             automaticVoiceIdentifier: automaticElevenLabsVoiceIdentifier,
-            automaticExplanation: "a voice none of your other Elfs use",
+            automaticExplanation: String(localized: "a voice none of your other Elfs use", comment: "Elf page: ElevenLabs voice picker's automatic choice."),
             onSelect: { chosenVoiceIdentifier in
                 perform {
                     try elfEditor.updateLocalSettings { localSettings in
@@ -1492,7 +1527,7 @@ private struct ElfDeleteSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: "Delete")
+            LayerFieldLabel(text: String(localized: "Delete", comment: "Elf page: section heading."))
             HStack {
                 Button("Delete \(elfName)…", role: .destructive) { isConfirmingDelete = true }
                     .pointerCursor()
@@ -1533,14 +1568,14 @@ private struct ElfIdentitySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Identity")
+            LayerFieldLabel(text: String(localized: "Identity", comment: "Elf page: section heading."))
             HStack(alignment: .center, spacing: 10) {
                 ElfAvatar(elf: elfEditor.elf, size: 32)
                 // Saved through the name rules on Return or blur, and it
                 // follows a rename made elsewhere (elf.json edited in another
                 // app), so leaving the field never undoes that rename.
                 ElfCommittingTextField(
-                    fieldName: "Name",
+                    fieldName: String(localized: "Name", comment: "Elf page › Identity: the name field."),
                     isNameShownAbove: false,
                     example: "Juniper",
                     savedText: elfEditor.elf.configuration.identity.name,
@@ -1572,8 +1607,8 @@ private struct ElfIdentitySection: View {
             }
             ElfAvatarPictureButtons(elfIdentifier: elfEditor.elf.id, elfManager: elfManager)
             ElfCommittingTextField(
-                fieldName: "What this Elf is for (optional)",
-                example: "Helps me with my day at work",
+                fieldName: String(localized: "What this Elf is for (optional)", comment: "Elf page › Identity: the description field."),
+                example: String(localized: "Helps me with my day at work", comment: "Elf page › Identity: example in the description field."),
                 savedText: elfEditor.elf.configuration.identity.description,
                 onCommit: { newDescription in
                     try elfEditor.updateDescription(newDescription)
@@ -1581,7 +1616,10 @@ private struct ElfIdentitySection: View {
                 }
             )
             ElfCommittingTextField(
-                fieldName: "Other names it answers to, separated by commas (optional)",
+                fieldName: String(
+                    localized: "Other names it answers to, separated by commas (optional)",
+                    comment: "Elf page › Identity: the other names field."
+                ),
                 example: "June, Juni",
                 savedText: elfEditor.elf.configuration.identity.aliases.joined(separator: ", "),
                 onCommit: { aliasesText in
@@ -1657,7 +1695,7 @@ private struct ElfBehaviourSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "How it answers")
+            LayerFieldLabel(text: String(localized: "How it answers", comment: "Elf page: section heading."))
             HStack {
                 Text("Reply length")
                     .font(DS.Typography.interface(size: 12, weight: .medium))
@@ -1677,8 +1715,8 @@ private struct ElfBehaviourSection: View {
                 .pointerCursor()
             }
             ElfCommittingTextField(
-                fieldName: "Tone (optional)",
-                example: "Calm and encouraging",
+                fieldName: String(localized: "Tone (optional)", comment: "Elf page › How it answers: the tone field."),
+                example: String(localized: "Calm and encouraging", comment: "Elf page › How it answers: example in the tone field."),
                 savedText: elfEditor.elf.configuration.behaviour.tone,
                 onCommit: { newTone in
                     try elfEditor.updateBehaviour { $0.tone = newTone }
@@ -1686,8 +1724,8 @@ private struct ElfBehaviourSection: View {
                 }
             )
             ElfCommittingTextField(
-                fieldName: "Reply language (optional)",
-                example: "British English",
+                fieldName: String(localized: "Reply language (optional)", comment: "Elf page › How it answers: the reply language field."),
+                example: String(localized: "British English", comment: "Elf page › How it answers: example in the reply language field."),
                 savedText: elfEditor.elf.configuration.behaviour.language,
                 onCommit: { newLanguage in
                     try elfEditor.updateBehaviour { $0.language = newLanguage }
@@ -1697,17 +1735,31 @@ private struct ElfBehaviourSection: View {
 
             SettingsToggleRow(
                 iconName: "person.text.rectangle",
-                title: elfEditor.isMainElf ? "Take notes about me" : "Take notes",
+                title: elfEditor.isMainElf
+                    ? String(localized: "Take notes about me", comment: "Main Elf page: title of the notes switch.")
+                    : String(localized: "Take notes", comment: "Side Elf page: title of the notes switch."),
                 detail: elfEditor.isMainElf
-                    ? "Lets your Elf note your personal preferences in user.md as you talk. Every Elf reads these notes."
-                    : "Lets this Elf keep notes in its own files, like steps that worked on your screen. What it knows about you comes from your main Elf's notes.",
+                    ? String(
+                        localized: "Lets your Elf note your personal preferences in user.md as you talk. Every Elf reads these notes.",
+                        comment: "Main Elf page: detail of the Take notes about me switch."
+                    )
+                    : String(
+                        localized: "Lets this Elf keep notes in its own files, like steps that worked on your screen. What it knows about you comes from your main Elf's notes.",
+                        comment: "Side Elf page: detail of the Take notes switch."
+                    ),
                 isOn: behaviourToggleBinding(\.takesNotes)
             )
             SettingsToggleRow(
                 iconName: "globe",
-                title: "Can use the web in background tasks",
-                detail: "Searches and opens web pages for its tasks, never while it answers you.",
-                info: "Only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation. A question that needs the web becomes a background task, which reports back when it's done.",
+                title: String(localized: "Can use the web in background tasks", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Searches and opens web pages for its tasks, never while it answers you.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
+                info: String(
+                    localized: "Only pages it's led to: search results and their links, or addresses you give it. What it reads goes to your language model like the rest of the conversation. A question that needs the web becomes a background task, which reports back when it's done.",
+                    comment: "Elf page: ⓘ text of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isWebEnabled },
                     set: { isWebEnabled in
@@ -1718,8 +1770,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "calendar",
-                title: "Can use your calendar",
-                detail: "Finds events and asks you before any change. Needs Calendar on in Settings.",
+                title: String(localized: "Can use your calendar", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Finds events and asks you before any change. Needs Calendar on in Settings.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isCalendarEnabled },
                     set: { isCalendarEnabled in try? elfEditor.updateCapabilities { $0.calendarEnabled = isCalendarEnabled } }
@@ -1727,8 +1782,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "checklist",
-                title: "Can use your reminders",
-                detail: "Finds reminders and asks you before any change. Needs Reminders on in Settings.",
+                title: String(localized: "Can use your reminders", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Finds reminders and asks you before any change. Needs Reminders on in Settings.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isRemindersEnabled },
                     set: { isRemindersEnabled in try? elfEditor.updateCapabilities { $0.remindersEnabled = isRemindersEnabled } }
@@ -1736,8 +1794,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "person.crop.circle",
-                title: "Can look up your contacts",
-                detail: "By name, only what you ask about. Needs Contacts on in Settings.",
+                title: String(localized: "Can look up your contacts", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "By name, only what you ask about. Needs Contacts on in Settings.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isContactsEnabled },
                     set: { isContactsEnabled in try? elfEditor.updateCapabilities { $0.contactsEnabled = isContactsEnabled } }
@@ -1745,8 +1806,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "message",
-                title: "Can read your messages",
-                detail: "Searches and reads, never sends. Needs Messages on in Settings.",
+                title: String(localized: "Can read your messages", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Searches and reads, never sends. Needs Messages on in Settings.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isMessagesEnabled },
                     set: { isMessagesEnabled in try? elfEditor.updateCapabilities { $0.messagesEnabled = isMessagesEnabled } }
@@ -1754,8 +1818,11 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "point.3.connected.trianglepath.dotted",
-                title: "Can use your connectors",
-                detail: "Asks before every call. Add connectors in Settings.",
+                title: String(localized: "Can use your connectors", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Asks before every call. Add connectors in Settings.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier) },
                     set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
@@ -1763,9 +1830,15 @@ private struct ElfBehaviourSection: View {
             )
             SettingsToggleRow(
                 iconName: "terminal",
-                title: "Can run commands",
-                detail: "Asks before each one unless you allowed it. Off forgets what you allowed.",
-                info: "Runs in its files folder or a folder you shared for changes, with none of elfhub's keys. Commands you allow (plain words only, like “git status”, or “ls *” for any further words that aren't options) run without asking, but never after the Elf read something from outside, nor where it changed files after reading it: then it asks again. Switching this off forgets the commands you allowed. A line with a pipe, ;, &&, $ or a redirection always asks.",
+                title: String(localized: "Can run commands", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Asks before each one unless you allowed it. Off forgets what you allowed.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
+                info: String(
+                    localized: "Runs in its files folder or a folder you shared for changes, with none of elfhub's keys. Commands you allow (plain words only, like “git status”, or “ls *” for any further words that aren't options) run without asking, but never after the Elf read something from outside, nor where it changed files after reading it: then it asks again. Switching this off forgets the commands you allowed. A line with a pipe, ;, &&, $ or a redirection always asks.",
+                    comment: "Elf page: ⓘ text of a capability switch."
+                ),
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isCommandsEnabled },
                     set: { isCommandsEnabled in try? ElfCommandSwitch.setCommandsEnabled(isCommandsEnabled, elfEditor: elfEditor) }
@@ -1776,8 +1849,11 @@ private struct ElfBehaviourSection: View {
             }
             SettingsToggleRow(
                 iconName: "books.vertical",
-                title: "Learn skills from our work",
-                detail: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
+                title: String(localized: "Learn skills from our work", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
                 isOn: behaviourToggleBinding(\.learnsSkills)
             )
         }
@@ -1837,13 +1913,16 @@ private struct ElfAllowedCommandField: View {
         do {
             let addedPattern = try CommandPatternAllowList(home: home).add(patternText: patternDraft)
             problemText = nil
-            addedNote = "Allowed: \(addedPattern.label)."
+            let addedPatternLabel = addedPattern.label
+            addedNote = String(localized: "Allowed: \(addedPatternLabel).", comment: "Elf page: note after a command was added to the allowed list.")
             patternDraft = ""
         } catch let failure as ElfToolFailure {
-            problemText = "Not added: \(failure.reason)"
+            let failureReason = failure.reason
+            problemText = String(localized: "Not added: \(failureReason)", comment: "Elf page: why an allowed command wasn't added.")
             addedNote = nil
         } catch {
-            problemText = "Not added: \(error.localizedDescription)"
+            let errorDescription = error.localizedDescription
+            problemText = String(localized: "Not added: \(errorDescription)", comment: "Elf page: why an allowed command wasn't added.")
             addedNote = nil
         }
     }
@@ -1957,7 +2036,7 @@ private struct ElfSkillsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                LayerFieldLabel(text: "Skills")
+                LayerFieldLabel(text: String(localized: "Skills", comment: "Elf page: section heading."))
                 Text("skills/")
                     .font(DS.Typography.mono(size: 10))
                     .foregroundColor(DS.Colors.textTertiary)
@@ -2011,6 +2090,11 @@ private struct ElfSkillEditorRequest: Identifiable {
 }
 
 private struct ElfSkillEditorSheet: View {
+    private static let nameFieldExample = String(localized: "Deploying the web app", comment: "Skill editor: example in the name field.")
+    private static let descriptionFieldExample = String(
+        localized: "Steps to deploy the web app",
+        comment: "Skill editor: example in the description field."
+    )
     @ObservedObject var elfEditor: ElfEditor
     let skillEditorRequest: ElfSkillEditorRequest
 
@@ -2035,15 +2119,17 @@ private struct ElfSkillEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(skillEditorRequest.isNew ? "New skill" : "Edit skill")
+            Text(skillEditorRequest.isNew
+                 ? String(localized: "New skill", comment: "Skill editor sheet title for a new skill.")
+                 : String(localized: "Edit skill", comment: "Skill editor sheet title for an existing skill."))
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            DSLabelledField(label: "Name") {
-                TextField("Name", text: $name, prompt: DS.fieldPrompt("Deploying the web app"))
+            DSLabelledField(label: String(localized: "Name", comment: "Skill editor: label of the name field.")) {
+                TextField("Name", text: $name, prompt: DS.fieldPrompt(Self.nameFieldExample))
                     .dsFieldChrome()
             }
-            DSLabelledField(label: "What it covers") {
-                TextField("What it covers", text: $description, prompt: DS.fieldPrompt("Steps to deploy the web app"))
+            DSLabelledField(label: String(localized: "What it covers", comment: "Skill editor: label of the description field.")) {
+                TextField("What it covers", text: $description, prompt: DS.fieldPrompt(Self.descriptionFieldExample))
                     .dsFieldChrome()
             }
             TextEditor(text: $bodyText)
@@ -2116,7 +2202,7 @@ private struct SharedUserNotesNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                LayerFieldLabel(text: "What it knows about you")
+                LayerFieldLabel(text: String(localized: "What it knows about you", comment: "Elf page: section heading."))
                 Text("user.md")
                     .font(DS.Typography.mono(size: 10))
                     .foregroundColor(DS.Colors.textTertiary)
@@ -2143,7 +2229,7 @@ private struct ElfHomeAndExportSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Home folder")
+            LayerFieldLabel(text: String(localized: "Home folder", comment: "Elf page: section heading."))
             HStack(spacing: 8) {
                 Text(elfEditor.home.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                     .font(DS.Typography.mono(size: 11))
@@ -2155,7 +2241,10 @@ private struct ElfHomeAndExportSection: View {
                     .pointerCursor()
             }
             HStack(spacing: 8) {
-                Text("Its own files (files/): \(elfEditor.elfFileCount) \(elfEditor.elfFileCount == 1 ? "file" : "files")")
+                Text(String(
+                    localized: "Its own files (files/): \(elfEditor.elfFileCount) files",
+                    comment: "Elf page › Home folder: how many files the Elf keeps in files/."
+                ))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                 Spacer()
@@ -2165,10 +2254,16 @@ private struct ElfHomeAndExportSection: View {
 
             Divider().background(DS.Colors.borderSubtle)
 
-            LayerFieldLabel(text: "Export")
+            LayerFieldLabel(text: String(localized: "Export", comment: "Elf page: section heading."))
             Text(elfEditor.isMainElf
-                 ? "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported."
-                 : "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported.")
+                 ? String(
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported.",
+                     comment: "Main Elf page › Export: caption."
+                 )
+                 : String(
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported.",
+                     comment: "Side Elf page › Export: caption."
+                 ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2187,7 +2282,7 @@ private struct ElfHomeAndExportSection: View {
     private func presentExportPanel() {
         let exportOptionsModel = ElfExportOptionsModel()
         let savePanel = NSSavePanel()
-        savePanel.title = "Export Elf"
+        savePanel.title = String(localized: "Export Elf", comment: "Save panel title when exporting an Elf.")
         savePanel.nameFieldStringValue = ElfExporter.packageBaseName(forElfName: elfEditor.elf.configuration.identity.name) + ".elf"
         savePanel.allowedContentTypes = [UTType(filenameExtension: "elf") ?? .zip]
         savePanel.canCreateDirectories = true
@@ -2207,10 +2302,12 @@ private struct ElfHomeAndExportSection: View {
                 preferredModels: companionManager.preferredModelsForElfExport(),
                 chats: companionManager.chatConversationStore.conversations
             )
-            exportMessage = "Exported to \(destinationURL.lastPathComponent)."
+            let exportedFileName = destinationURL.lastPathComponent
+            exportMessage = String(localized: "Exported to \(exportedFileName).", comment: "Elf page › Export: note after the .elf file was saved.")
             NSWorkspace.shared.activateFileViewerSelecting([destinationURL])
         } catch {
-            exportMessage = "Couldn't export: \(error.localizedDescription)"
+            let errorDescription = error.localizedDescription
+            exportMessage = String(localized: "Couldn't export: \(errorDescription)", comment: "Elf page › Export: why the export failed.")
         }
     }
 }
@@ -2255,7 +2352,7 @@ enum ElfImportPicker {
     @MainActor
     static func chooseAndPreview(companionManager: CompanionManager) {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Import an Elf"
+        openPanel.title = String(localized: "Import an Elf", comment: "Open panel title when importing a .elf file.")
         openPanel.allowedContentTypes = [UTType(filenameExtension: "elf") ?? .zip]
         openPanel.allowsMultipleSelection = false
         guard openPanel.runModal() == .OK, let packageURL = openPanel.url else { return }
@@ -2280,17 +2377,30 @@ struct ElfImportPreviewSheet: View {
                     .foregroundColor(DS.Colors.textSecondary)
             }
             VStack(alignment: .leading, spacing: 4) {
-                previewLine("Its soul, skills and \(importPreview.fileCount) file\(importPreview.fileCount == 1 ? "" : "s")")
+                previewLine(String(
+                    localized: "Its soul, skills and \(importPreview.fileCount) files",
+                    comment: "Elf import preview: what the .elf brings, with its file count."
+                ))
                 if importPreview.includesProfile {
-                    previewLine("Not its notes about the person who made it: your Elfs share your main Elf's notes about you")
+                    previewLine(String(
+                        localized: "Not its notes about the person who made it: your Elfs share your main Elf's notes about you",
+                        comment: "Elf import preview: the .elf's user.md is left out."
+                    ))
                 }
                 if importPreview.chatCount > 0 {
-                    previewLine("\(importPreview.chatCount) chat\(importPreview.chatCount == 1 ? "" : "s"), added to your chats")
+                    previewLine(String(
+                        localized: "\(importPreview.chatCount) chats, added to your chats",
+                        comment: "Elf import preview: how many chats the .elf brings."
+                    ))
                 }
                 if !importPreview.configuration.identity.aliases.isEmpty {
-                    previewLine("Also answers to: " + importPreview.configuration.identity.aliases.prefix(ElfNameRules.maximumAliasCount).joined(separator: ", "))
+                    let aliasList = importPreview.configuration.identity.aliases.prefix(ElfNameRules.maximumAliasCount).joined(separator: ", ")
+                    previewLine(String(localized: "Also answers to: \(aliasList)", comment: "Elf import preview: the Elf's other names."))
                 }
-                previewLine("The web and folder access start off; you choose them on its page")
+                previewLine(String(
+                    localized: "The web and folder access start off; you choose them on its page",
+                    comment: "Elf import preview: capabilities start switched off."
+                ))
             }
             if let modelHint = importPreview.modelHint {
                 Text(modelHint)
@@ -2367,12 +2477,12 @@ extension ElfTaskStatus {
     /// The state in words, as a task's row and its page show it.
     var statusText: String {
         switch self {
-        case .queued: return "Waiting to start"
-        case .running: return "Working…"
-        case .needsInput: return "Has a question"
-        case .done: return "Done"
-        case .failed: return "Couldn't finish"
-        case .cancelled: return "Stopped"
+        case .queued: return String(localized: "Waiting to start", comment: "Background task status.")
+        case .running: return String(localized: "Working…", comment: "Background task status.")
+        case .needsInput: return String(localized: "Has a question", comment: "Background task status.")
+        case .done: return String(localized: "Done", comment: "Background task status.")
+        case .failed: return String(localized: "Couldn't finish", comment: "Background task status.")
+        case .cancelled: return String(localized: "Stopped", comment: "Background task status.")
         }
     }
 

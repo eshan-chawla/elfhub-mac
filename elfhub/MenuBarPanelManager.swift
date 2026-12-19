@@ -268,7 +268,14 @@ struct MenuBarStatusItemAppearance: Equatable {
 
     static func forHandsFreeMode(isOn: Bool) -> MenuBarStatusItemAppearance {
         isOn
-            ? MenuBarStatusItemAppearance(toolTip: "elfhub: hands-free is on", accessibilityLabel: "elfhub, hands-free on", showsHandsFreeDot: true)
+            ? MenuBarStatusItemAppearance(
+                toolTip: String(localized: "elfhub: hands-free is on", comment: "Menu bar icon tooltip while hands-free listens."),
+                accessibilityLabel: String(
+                    localized: "elfhub, hands-free on",
+                    comment: "Menu bar icon VoiceOver name while hands-free listens."
+                ),
+                showsHandsFreeDot: true
+            )
             : MenuBarStatusItemAppearance(toolTip: "elfhub", accessibilityLabel: "elfhub", showsHandsFreeDot: false)
     }
 }

@@ -252,13 +252,13 @@ struct ErrorReportView: View {
                 Spacer(minLength: 0)
             }
 
-            DSLabelledField(label: "Title") {
+            DSLabelledField(label: String(localized: "Title", comment: "Error report panel: label of the issue title field.")) {
                 TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }
 
-            DSLabelledField(label: "Issue") {
+            DSLabelledField(label: String(localized: "Issue", comment: "Error report panel: label of the issue text field.")) {
                 // Literal characters: the issue is posted as written, so "<!--" and
                 // "-->" must not be drawn as arrows.
                 TextEditor(text: $bodyText)
@@ -346,11 +346,16 @@ struct ErrorReportView: View {
     }
 
     private var privacyNote: String {
-        var privacyNote = "Keys, tokens, emails, names, addresses and personal numbers we found were replaced with [REDACTED …]. The issue will be public, so check nothing personal is left. Return opens it on GitHub (⌘Return while editing the text)."
         if isTooLongForALink {
-            privacyNote += " It's too long for a link, so the full text will be copied for you to paste."
+            return String(
+                localized: "Keys, tokens, emails, names, addresses and personal numbers we found were replaced with [REDACTED …]. The issue will be public, so check nothing personal is left. Return opens it on GitHub (⌘Return while editing the text). It's too long for a link, so the full text will be copied for you to paste.",
+                comment: "Error report panel: privacy note when the report is too long for a link."
+            )
         }
-        return privacyNote
+        return String(
+            localized: "Keys, tokens, emails, names, addresses and personal numbers we found were replaced with [REDACTED …]. The issue will be public, so check nothing personal is left. Return opens it on GitHub (⌘Return while editing the text).",
+            comment: "Error report panel: privacy note under the issue text."
+        )
     }
 
     private func openOnGitHubIfReady() {

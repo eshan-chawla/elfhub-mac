@@ -19,32 +19,54 @@ enum OfficialKitsText {
     /// The row's button: Add, Update, or none once it's added.
     static func actionTitle(for entryStatus: KitRegistryEntryStatus) -> String? {
         switch entryStatus {
-        case .notAdded: return "Add"
-        case .updateAvailable: return "Update"
+        case .notAdded: return String(localized: "Add", comment: "Settings › Kits › Official kits: Add button.")
+        case .updateAvailable: return String(localized: "Update", comment: "Settings › Kits › Official kits: Update button.")
         case .added: return nil
         }
     }
 
     /// "version 1.2 · you have 1.1 · 3 commands"
     static func detailLine(registryEntry: KitRegistryEntry, entryStatus: KitRegistryEntryStatus) -> String {
-        var detailParts = ["version \(registryEntry.version)"]
+        var detailParts = [
+            String(
+                localized: "version \(registryEntry.version)",
+                comment: "Settings › Kits › Official kits: a kit's version in its detail line."
+            )
+        ]
         switch entryStatus {
         case .notAdded:
             break
         case let .added(localSlug):
-            detailParts.append(localSlug == registryEntry.slug ? "added" : "added as \(localSlug)")
+            detailParts.append(
+                localSlug == registryEntry.slug
+                    ? String(localized: "added", comment: "Settings › Kits › Official kits: detail when the kit is added.")
+                    : String(
+                        localized: "added as \(localSlug)",
+                        comment: "Settings › Kits › Official kits: detail when added under another name."
+                    )
+            )
         case let .updateAvailable(_, addedVersion):
-            detailParts.append("you have \(addedVersion)")
+            detailParts.append(
+                String(localized: "you have \(addedVersion)", comment: "Settings › Kits › Official kits: the version the user has.")
+            )
         }
         let commandCount = registryEntry.commands.count
-        detailParts.append("\(commandCount) command\(commandCount == 1 ? "" : "s")")
+        detailParts.append(
+            String(localized: "\(commandCount) commands", comment: "Settings › Kits › Official kits: how many commands a kit has.")
+        )
         return detailParts.joined(separator: " · ")
     }
 
     static func addedMessage(registryEntry: KitRegistryEntry, wasUpdate: Bool) -> String {
         wasUpdate
-            ? "Updated \(registryEntry.name) to version \(registryEntry.version)."
-            : "Added \(registryEntry.name). Your Elfs can use it now."
+            ? String(
+                localized: "Updated \(registryEntry.name) to version \(registryEntry.version).",
+                comment: "Settings › Kits › Official kits: after updating a kit. Kit name, version."
+            )
+            : String(
+                localized: "Added \(registryEntry.name). Your Elfs can use it now.",
+                comment: "Settings › Kits › Official kits: after adding a kit. The argument is its name."
+            )
     }
 
     /// What the last daily check did: "Added LinkedIn. Updated GitHub.",
@@ -52,17 +74,38 @@ enum OfficialKitsText {
     static func reportSentences(_ updateReport: KitRegistryUpdateReport) -> String {
         var sentences: [String] = []
         if !updateReport.addedKitNames.isEmpty {
-            sentences.append("Added \(updateReport.addedKitNames.joined(separator: ", ")).")
+            let addedKitNamesText = updateReport.addedKitNames.joined(separator: ", ")
+            sentences.append(
+                String(
+                    localized: "Added \(addedKitNamesText).",
+                    comment: "Settings › Kits: daily check report. The argument lists kit names."
+                )
+            )
         }
         if !updateReport.updatedKitNames.isEmpty {
-            sentences.append("Updated \(updateReport.updatedKitNames.joined(separator: ", ")).")
+            let updatedKitNamesText = updateReport.updatedKitNames.joined(separator: ", ")
+            sentences.append(
+                String(
+                    localized: "Updated \(updatedKitNamesText).",
+                    comment: "Settings › Kits: daily check report. The argument lists kit names."
+                )
+            )
         }
         sentences += updateReport.notes
         if let firstProblem = updateReport.problems.first {
             let otherProblemCount = updateReport.problems.count - 1
-            sentences.append(firstProblem + (otherProblemCount > 0 ? " (and \(otherProblemCount) more)" : ""))
+            sentences.append(
+                otherProblemCount > 0
+                    ? String(
+                        localized: "\(firstProblem) (and \(otherProblemCount) more)",
+                        comment: "Settings › Kits: daily check report. The first problem, then how many others."
+                    )
+                    : firstProblem
+            )
         }
-        return sentences.isEmpty ? "Nothing new." : sentences.joined(separator: " ")
+        return sentences.isEmpty
+            ? String(localized: "Nothing new.", comment: "Settings › Kits: daily check report when nothing changed.")
+            : sentences.joined(separator: " ")
     }
 }
 
@@ -81,9 +124,15 @@ struct OfficialKitsSection: View {
 
     var body: some View {
         SettingsSection(
-            title: "Official kits",
-            caption: "Reviewed by elfhub's maintainer; they run without the check other kits get.",
-            info: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
+            title: String(localized: "Official kits", comment: "Settings › Kits: section title."),
+            caption: String(
+                localized: "Reviewed by elfhub's maintainer; they run without the check other kits get.",
+                comment: "Settings › Kits › Official kits: section caption."
+            ),
+            info: String(
+                localized: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
+                comment: "Settings › Kits › Official kits: explanation behind the info button."
+            ),
             trailingAccessory: AnyView(browseButton)
         ) {
             if let kitRegistryUpdater = companionManager.kitRegistryUpdater {
@@ -92,10 +141,13 @@ struct OfficialKitsSection: View {
             }
 
             if registryClient == nil {
-                sectionNote("This copy of elfhub doesn't read the registry.")
+                sectionNote(String(
+                    localized: "This copy of elfhub doesn't read the registry.",
+                    comment: "Settings › Kits › Official kits: note when this build has no registry client."
+                ))
             } else if let registryEntries {
                 if registryEntries.isEmpty {
-                    sectionNote("No official kits yet.")
+                    sectionNote(String(localized: "No official kits yet.", comment: "Settings › Kits › Official kits: empty registry."))
                 }
                 ForEach(Array(registryEntries.enumerated()), id: \.element.slug) { entryIndex, registryEntry in
                     if entryIndex > 0 { SettingsRowDivider() }
@@ -107,7 +159,10 @@ struct OfficialKitsSection: View {
                     )
                 }
             } else {
-                sectionNote("Press Browse to see them all, or to check the ones you have for updates now.")
+                sectionNote(String(
+                    localized: "Press Browse to see them all, or to check the ones you have for updates now.",
+                    comment: "Settings › Kits › Official kits: note before Browse is pressed."
+                ))
             }
 
             if let statusMessage {
@@ -119,8 +174,14 @@ struct OfficialKitsSection: View {
             }
 
             sectionNote(
-                "To share one of your kits, choose Publish… in its menu above.",
-                info: "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry."
+                String(
+                    localized: "To share one of your kits, choose Publish… in its menu above.",
+                    comment: "Settings › Kits › Official kits: how to publish a kit."
+                ),
+                info: String(
+                    localized: "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.",
+                    comment: "Settings › Kits › Official kits: how to publish a kit, behind the info button."
+                )
             )
             .padding(.top, 8)
         }
@@ -128,7 +189,13 @@ struct OfficialKitsSection: View {
     }
 
     private var browseButton: some View {
-        Button(isBrowsing ? "Browsing…" : (registryEntries == nil ? "Browse" : "Check again")) { browse() }
+        Button(
+            isBrowsing
+                ? String(localized: "Browsing…", comment: "Settings › Kits › Official kits: Browse button while reading.")
+                : (registryEntries == nil
+                    ? String(localized: "Browse", comment: "Settings › Kits › Official kits: button that lists the official kits.")
+                    : String(localized: "Check again", comment: "Settings › Kits › Official kits: Browse button after a first browse."))
+        ) { browse() }
             .disabled(isBrowsing || registryClient == nil)
             .help("Read the list of official kits from GitHub")
             .pointerCursor(isEnabled: !isBrowsing && registryClient != nil)
@@ -180,7 +247,10 @@ struct OfficialKitsSection: View {
                 statusMessage = ([OfficialKitsText.addedMessage(registryEntry: registryEntry, wasUpdate: wasUpdate)]
                     + KitRegistryUpdatePlanning.notes(about: installResult, kitName: registryEntry.name)).joined(separator: " ")
             } catch {
-                statusMessage = "\(registryEntry.name): \(error.localizedDescription)"
+                statusMessage = String(
+                    localized: "\(registryEntry.name): \(error.localizedDescription)",
+                    comment: "Settings › Kits › Official kits: a kit that could not be added, then why."
+                )
             }
             busyEntrySlugs.remove(registryEntry.slug)
             refreshStatuses()
@@ -200,20 +270,33 @@ private struct OfficialKitsAutomaticUpdateRow: View {
         VStack(alignment: .leading, spacing: 4) {
             SettingsToggleRow(
                 iconName: "arrow.triangle.2.circlepath",
-                title: "Keep official kits up to date",
+                title: String(localized: "Keep official kits up to date", comment: "Settings › Kits: toggle title."),
                 detail: keepsOfficialKitsUpToDate
-                    ? "Once a day, adds and updates official kits from the registry on GitHub."
-                    : "Only when you press a button here.",
-                info: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
+                    ? String(
+                        localized: "Once a day, adds and updates official kits from the registry on GitHub.",
+                        comment: "Settings › Kits: detail of Keep official kits up to date when on."
+                    )
+                    : String(
+                        localized: "Only when you press a button here.",
+                        comment: "Settings › Kits: detail of Keep official kits up to date when off."
+                    ),
+                info: String(
+                    localized: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
+                    comment: "Settings › Kits: Keep official kits up to date, behind the info button."
+                ),
                 isOn: $keepsOfficialKitsUpToDate
             )
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(lastCheckLine ?? "Not checked yet.")
+                Text(lastCheckLine ?? String(localized: "Not checked yet.", comment: "Settings › Kits: the registry was never checked."))
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button(kitRegistryUpdater.isChecking ? "Updating…" : "Update now") {
+                Button(
+                    kitRegistryUpdater.isChecking
+                        ? String(localized: "Updating…", comment: "Settings › Kits: Update now button while checking.")
+                        : String(localized: "Update now", comment: "Settings › Kits: button that checks the registry now.")
+                ) {
                     Task { await kitRegistryUpdater.check() }
                 }
                 .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
@@ -229,9 +312,15 @@ private struct OfficialKitsAutomaticUpdateRow: View {
     }
 
     private var lastCheckLine: String? {
-        if kitRegistryUpdater.isChecking { return "Checking the registry…" }
+        if kitRegistryUpdater.isChecking {
+            return String(localized: "Checking the registry…", comment: "Settings › Kits: while the registry is being checked.")
+        }
         guard let lastCheckDate = kitRegistryUpdater.lastCheckDate else { return nil }
-        let checkedText = "Last checked \(lastCheckDate.formatted(date: .abbreviated, time: .shortened))."
+        let lastCheckDateText = lastCheckDate.formatted(date: .abbreviated, time: .shortened)
+        let checkedText = String(
+            localized: "Last checked \(lastCheckDateText).",
+            comment: "Settings › Kits: when the registry was last checked. The argument is a date and time."
+        )
         guard let lastReport = kitRegistryUpdater.lastReport else { return checkedText }
         return checkedText + " " + OfficialKitsText.reportSentences(lastReport)
     }
@@ -274,10 +363,23 @@ private struct OfficialKitRow: View {
             } else if let actionTitle = OfficialKitsText.actionTitle(for: entryStatus) {
                 Button(actionTitle) { onAdd() }
                     .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
-                    .help(actionTitle == "Add" ? "Download \(registryEntry.name) and add it" : "Download version \(registryEntry.version) and put it in place of yours")
+                    .help(
+                        actionTitle == OfficialKitsText.actionTitle(for: .notAdded)
+                            ? String(
+                                localized: "Download \(registryEntry.name) and add it",
+                                comment: "Settings › Kits › Official kits: help on Add. The argument is the kit's name."
+                            )
+                            : String(
+                                localized: "Download version \(registryEntry.version) and put it in place of yours",
+                                comment: "Settings › Kits › Official kits: help on Update. The argument is a version."
+                            )
+                    )
                     .pointerCursor()
             } else {
-                DSStatusBadge(text: "Added", tone: .success)
+                DSStatusBadge(text: String(
+                    localized: "Added",
+                    comment: "Settings › Kits › Official kits: badge on a kit already added."
+                ), tone: .success)
             }
         }
         .padding(.vertical, 10)

@@ -53,8 +53,8 @@ enum UsageLimitMeterState: Equatable {
     var statusText: String? {
         switch self {
         case .underWay: return nil
-        case .approaching(let percentUsed): return "\(percentUsed)% used"
-        case .reached: return "Limit reached"
+        case .approaching(let percentUsed): return String(localized: "\(percentUsed)% used", comment: "Usage and limits: share of a limit used.")
+        case .reached: return String(localized: "Limit reached", comment: "Usage and limits: a limit is reached.")
         }
     }
 }
@@ -140,7 +140,7 @@ extension UsageChartSeries {
     var chartSeriesName: String {
         switch self {
         case .provider(let providerIdentity, _): return providerIdentity.displayName
-        case .other: return "Other"
+        case .other: return String(localized: "Other", comment: "Usage chart: legend name of the smaller providers together.")
         }
     }
 
@@ -174,39 +174,75 @@ private struct UsageChartSeriesSwatch: View {
 // MARK: - The page
 
 struct UsageAndLimitsPage: View {
-    static let resetConfirmationMessage = "This clears every token count, speech-to-text second, voice character and cost elfhub has recorded on this Mac, so this month's spend limits count from zero again. Prices and limits you set stay."
-    static let footnoteText = "Estimates from the price list. A turn under way can go over a limit."
+    static let resetConfirmationMessage = String(
+        localized: "This clears every token count, speech-to-text second, voice character and cost elfhub has recorded on this Mac, so this month's spend limits count from zero again. Prices and limits you set stay.",
+        comment: "Usage and limits: Reset usage confirmation message."
+    )
+    static let footnoteText = String(
+        localized: "Estimates from the price list. A turn under way can go over a limit.",
+        comment: "Usage and limits: footnote under the providers."
+    )
     /// How hard a limit is: background requests and screen steps are checked one by one, a chat or voice turn only as
     /// it starts (never mid-reply), so the turn's later rounds can take spend past the limit.
-    static let footnoteInfo = "Spend is estimated on this Mac from each provider's published prices. Background requests and screen steps are checked against your limits before each one; a chat or voice turn is checked once, when it starts. So a turn already under way finishes and can take spend past a limit, and a stopped reply may not count all of its tokens."
-    static let monthHeaderInfo = "This month's estimated spend on every paid provider together. Free models and services, and servers you marked free, aren't counted."
-    static let savingSuspendedNoteText = "Usage isn't being saved this session. Reset usage starts saving again."
-    static let savingSuspendedNoteInfo = "A usage file couldn't be read or copied aside, so elfhub leaves it exactly as it was and writes no usage until it's cleared. What's used now counts until elfhub quits. Reset usage clears all recorded usage, that file included, and starts saving again."
-    static let noUsageYetText = "No usage yet. What each provider costs shows here once you use it."
-    static let noUsageInPeriodText = "No usage in this period."
+    static let footnoteInfo = String(
+        localized: "Spend is estimated on this Mac from each provider's published prices. Background requests and screen steps are checked against your limits before each one; a chat or voice turn is checked once, when it starts. So a turn already under way finishes and can take spend past a limit, and a stopped reply may not count all of its tokens.",
+        comment: "Usage and limits: info beside the footnote."
+    )
+    static let monthHeaderInfo = String(
+        localized: "This month's estimated spend on every paid provider together. Free models and services, and servers you marked free, aren't counted.",
+        comment: "Usage and limits: info beside this month's total."
+    )
+    static let savingSuspendedNoteText = String(
+        localized: "Usage isn't being saved this session. Reset usage starts saving again.",
+        comment: "Usage and limits: note while usage can't be saved."
+    )
+    static let savingSuspendedNoteInfo = String(
+        localized: "A usage file couldn't be read or copied aside, so elfhub leaves it exactly as it was and writes no usage until it's cleared. What's used now counts until elfhub quits. Reset usage clears all recorded usage, that file included, and starts saving again.",
+        comment: "Usage and limits: info beside the note while usage can't be saved."
+    )
+    static let noUsageYetText = String(
+        localized: "No usage yet. What each provider costs shows here once you use it.",
+        comment: "Usage and limits: empty state."
+    )
+    static let noUsageInPeriodText = String(
+        localized: "No usage in this period.",
+        comment: "Usage and limits: empty state for the chosen period."
+    )
     static let selectedPeriodStorageKey = "usageAndLimitsSelectedPeriod"
 
     /// The banner while this month's spend is unknown. With a limit set, the gate is stopping limited requests; with none,
     /// nothing is stopped and only the totals here are short.
     static func unreadableUsageBannerText(anyLimitIsSet: Bool) -> String {
         anyLimitIsSet
-            ? "Some of this month's usage couldn't be read. Limits stop requests until you choose."
-            : "Some of this month's usage couldn't be read, so these totals may be low."
+            ? String(
+                localized: "Some of this month's usage couldn't be read. Limits stop requests until you choose.",
+                comment: "Usage and limits: banner when usage can't be read and a limit is set."
+            )
+            : String(
+                localized: "Some of this month's usage couldn't be read, so these totals may be low.",
+                comment: "Usage and limits: banner when usage can't be read and no limit is set."
+            )
     }
 
     /// The banner's ⓘ: where the usage that couldn't be read was kept, what counting from the rest means and, when a
     /// ledger couldn't make its copy, that nothing is being saved until Reset usage.
     static func unreadableUsageInfo(usageFolderPath: String, isSavingSuspended: Bool) -> String {
         var sentences = [
-            "A newer version of elfhub may have recorded usage this one can't read. Nothing was thrown away: it's kept in "
-                + "\(usageFolderPath), inside the usage files as it was, or as a copy named “<name>.unreadable-<date>.json” "
-                + "when a whole file couldn't be read.",
-            "Count from what's readable leaves that usage out of this month's spend, so limits can be checked again.",
+            String(
+                localized: "A newer version of elfhub may have recorded usage this one can't read. Nothing was thrown away: it's kept in \(usageFolderPath), inside the usage files as it was, or as a copy named “<name>.unreadable-<date>.json” when a whole file couldn't be read.",
+                comment: "Usage and limits: info on the unreadable-usage banner; the argument is a folder."
+            ),
+            String(
+                localized: "Count from what's readable leaves that usage out of this month's spend, so limits can be checked again.",
+                comment: "Usage and limits: info on the unreadable-usage banner."
+            ),
         ]
         if isSavingSuspended {
             sentences.append(
-                "A file couldn't be copied aside, so usage isn't being saved this session and the file stays as it was. "
-                    + "Reset usage starts saving again (it clears all recorded usage, that file included)."
+                String(
+                    localized: "A file couldn't be copied aside, so usage isn't being saved this session and the file stays as it was. Reset usage starts saving again (it clears all recorded usage, that file included).",
+                    comment: "Usage and limits: info on the unreadable-usage banner while usage isn't saved."
+                )
             )
         }
         return sentences.joined(separator: " ")
@@ -224,10 +260,10 @@ struct UsageAndLimitsPage: View {
     static func periodLabel(for period: UsagePeriod) -> String? {
         switch period {
         case .thisMonth: return nil
-        case .lastMonth: return "Last month"
-        case .lastSevenDays: return "Last 7 days"
-        case .today: return "Today"
-        case .allTime: return "All time"
+        case .lastMonth: return String(localized: "Last month", comment: "Usage and limits: period name beside a figure.")
+        case .lastSevenDays: return String(localized: "Last 7 days", comment: "Usage and limits: period name beside a figure.")
+        case .today: return String(localized: "Today", comment: "Usage and limits: period name beside a figure.")
+        case .allTime: return String(localized: "All time", comment: "Usage and limits: period name beside a figure.")
         }
     }
 
@@ -489,7 +525,7 @@ struct UsageAndLimitsPage: View {
         modelKeysWithUserPrices: Set<String>,
         savedAccountKinds: Set<ServiceAccountKind>
     ) -> some View {
-        SettingsSection(title: "By provider") {
+        SettingsSection(title: String(localized: "By provider", comment: "Usage and limits: section of provider cards.")) {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(pageModel.providerCards) { providerCard in
                     UsageProviderCardView(
@@ -515,7 +551,7 @@ struct UsageAndLimitsPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         SettingsRowDivider()
                         // Language models only: speech-to-text and voices aren't split by kind of work.
-                        SettingsMoreDisclosure(title: "What used the models") {
+                        SettingsMoreDisclosure(title: String(localized: "What used the models", comment: "Usage and limits: disclosure.")) {
                             ForEach(pageModel.kindsOfWork) { kindOfWorkRow in
                                 SettingsRowDivider()
                                 UsageKindOfWorkRowView(kindOfWorkRow: kindOfWorkRow)
@@ -661,7 +697,14 @@ private struct UsageMonthHeaderView: View {
                 }
                 Spacer(minLength: 8)
                 if monthHeader.totalLimitDollars != nil {
-                    UsageTextButton(title: "Change limit…", helpText: "Change the monthly limit for all paid providers together", action: onEditTotalLimit)
+                    UsageTextButton(
+                        title: String(localized: "Change limit…", comment: "Usage and limits: button that changes the total limit."),
+                        helpText: String(
+                            localized: "Change the monthly limit for all paid providers together",
+                            comment: "Usage and limits: help of Change limit…."
+                        ),
+                        action: onEditTotalLimit
+                    )
                 } else {
                     Button("Set total limit…", action: onEditTotalLimit)
                         .dsPrimaryButtonStyle(size: .small)
@@ -681,11 +724,19 @@ private struct UsageMonthHeaderView: View {
     /// couldn't be read.
     static func title(for monthHeader: UsageMonthHeader) -> String {
         let spentText = LanguageModelUsageFormatting.dollars(monthHeader.spentDollars)
-        let amountText = monthHeader.isUnknown ? "at least \(spentText)" : spentText
+        let monthName = monthHeader.monthName
         guard let totalLimitDollars = monthHeader.totalLimitDollars else {
-            return "\(monthHeader.monthName): \(amountText)"
+            return monthHeader.isUnknown
+                ? String(localized: "\(monthName): at least \(spentText)", comment: "Usage and limits: month total, some usage unreadable.")
+                : String(localized: "\(monthName): \(spentText)", comment: "Usage and limits: month total; arguments: month, amount.")
         }
-        return "\(monthHeader.monthName): \(amountText) of \(LanguageModelUsageFormatting.dollars(totalLimitDollars))"
+        let limitText = LanguageModelUsageFormatting.dollars(totalLimitDollars)
+        return monthHeader.isUnknown
+            ? String(
+                localized: "\(monthName): at least \(spentText) of \(limitText)",
+                comment: "Usage and limits: month total and limit, some usage unreadable."
+            )
+            : String(localized: "\(monthName): \(spentText) of \(limitText)", comment: "Usage and limits: month total and limit.")
     }
 }
 
@@ -1034,7 +1085,9 @@ struct UsageSpendChart: View {
                     }
             }
         }
-        .accessibilityLabel(chartModel.bucket == .month ? "Spend by month" : "Spend by day")
+        .accessibilityLabel(chartModel.bucket == .month
+            ? String(localized: "Spend by month", comment: "Usage chart: VoiceOver label with a bar per month.")
+            : String(localized: "Spend by day", comment: "Usage chart: VoiceOver label with a bar per day."))
     }
 
     /// A segment: square everywhere except the top of its stack, whose upper corners alone are rounded (clipped to that
@@ -1161,8 +1214,14 @@ struct UsageProviderCardView: View {
 
     static func requestsWithoutTokenCountsText(_ requestCount: Int) -> String {
         requestCount == 1
-            ? "1 request had no token counts, so it isn't in the estimate."
-            : "\(requestCount.formatted()) requests had no token counts, so they aren't in the estimate."
+            ? String(
+                localized: "1 request had no token counts, so it isn't in the estimate.",
+                comment: "Usage and limits: one request without token counts."
+            )
+            : String(
+                localized: "\(requestCount.formatted()) requests had no token counts, so they aren't in the estimate.",
+                comment: "Usage and limits: requests without token counts; the argument is how many."
+            )
     }
 
     var body: some View {
@@ -1203,7 +1262,12 @@ struct UsageProviderCardView: View {
                 .truncationMode(.middle)
             Spacer(minLength: 8)
             if card.isFree {
-                DSStatusBadge(text: card.isMarkedFree ? "Marked free" : "Free", tone: .neutral)
+                DSStatusBadge(
+                    text: card.isMarkedFree
+                        ? String(localized: "Marked free", comment: "Usage and limits: badge on a provider the user marked free.")
+                        : String(localized: "Free", comment: "Usage and limits: badge on a free provider."),
+                    tone: .neutral
+                )
             } else if hasOnlyUnpricedUse {
                 // "$0.00" would read as free; nothing it used has a price yet.
                 Text("No price")
@@ -1246,7 +1310,14 @@ struct UsageProviderCardView: View {
                             .font(DS.Typography.interface(size: 12))
                             .foregroundColor(DS.Colors.textSecondary)
                             .monospacedDigit()
-                        UsageTextButton(title: "Change…", helpText: "Change \(card.providerIdentity.displayName)'s monthly limit", action: onEditLimit)
+                        UsageTextButton(
+                            title: String(localized: "Change…", comment: "Usage and limits: button that changes a provider's limit."),
+                            helpText: String(
+                                localized: "Change \(card.providerIdentity.displayName)'s monthly limit",
+                                comment: "Usage and limits: help of Change…; the argument is the provider."
+                            ),
+                            action: onEditLimit
+                        )
                     }
                     .fixedSize()
                 }
@@ -1305,8 +1376,13 @@ struct UsageProviderCardView: View {
             Spacer(minLength: 8)
             if modelRow.canSetPrice {
                 UsageTextButton(
-                    title: modelKeysWithUserPrices.contains(modelRow.modelKey) ? "Change price…" : "Set price…",
-                    helpText: "This model isn't in elfhub's price list. Give it a price to count its cost.",
+                    title: modelKeysWithUserPrices.contains(modelRow.modelKey)
+                        ? String(localized: "Change price…", comment: "Usage and limits: button on a model row with a user price.")
+                        : String(localized: "Set price…", comment: "Usage and limits: button on a model row without a price."),
+                    helpText: String(
+                        localized: "This model isn't in elfhub's price list. Give it a price to count its cost.",
+                        comment: "Usage and limits: help of Set price…."
+                    ),
                     action: { onSetPrice(modelRow) }
                 )
             }
@@ -1319,14 +1395,25 @@ struct UsageProviderCardView: View {
     }
 
     private func unitsLine(for modelRow: UsageModelRow) -> String {
-        let kindName: String
+        let unitsText = modelRow.unitsText
+        let saysSomeHasNoPrice = modelRow.hasUnpricedUse && modelRow.costInDollars != nil
         switch modelRow.kind {
-        case .languageModel: kindName = ""
-        case .speechToText: kindName = "Speech-to-text · "
-        case .voice: kindName = "Voice · "
+        case .languageModel:
+            return saysSomeHasNoPrice
+                ? String(localized: "\(unitsText) · some has no price", comment: "Usage and limits: model row units, partly unpriced.")
+                : unitsText
+        case .speechToText:
+            return saysSomeHasNoPrice
+                ? String(
+                    localized: "Speech-to-text · \(unitsText) · some has no price",
+                    comment: "Usage and limits: speech-to-text row units, partly unpriced."
+                )
+                : String(localized: "Speech-to-text · \(unitsText)", comment: "Usage and limits: speech-to-text row units.")
+        case .voice:
+            return saysSomeHasNoPrice
+                ? String(localized: "Voice · \(unitsText) · some has no price", comment: "Usage and limits: voice row units, partly unpriced.")
+                : String(localized: "Voice · \(unitsText)", comment: "Usage and limits: voice row units.")
         }
-        let unpricedNote = modelRow.hasUnpricedUse && modelRow.costInDollars != nil ? " · some has no price" : ""
-        return kindName + modelRow.unitsText + unpricedNote
     }
 
     private func costText(for modelRow: UsageModelRow) -> some View {
@@ -1354,7 +1441,12 @@ struct UsageProviderCardView: View {
                 SettingsRowDivider()
                 HStack(alignment: .center, spacing: 10) {
                     if let balanceCheck {
-                        Button(balanceCheck.results.isEmpty ? "Check balance" : "Check balance again", action: balanceCheck.onCheck)
+                        Button(
+                            balanceCheck.results.isEmpty
+                                ? String(localized: "Check balance", comment: "Usage and limits: button that asks a provider for the balance.")
+                                : String(localized: "Check balance again", comment: "Usage and limits: Check balance after a check."),
+                            action: balanceCheck.onCheck
+                        )
                             .dsSecondaryButtonStyle(size: .small)
                             .disabled(balanceCheck.isChecking)
                             .help("Asks \(balanceCheck.serviceName) what's left on your account, with this provider's keys")
@@ -1362,8 +1454,11 @@ struct UsageProviderCardView: View {
                     if offersMarkFree {
                         if card.isMarkedFree {
                             UsageTextButton(
-                                title: "Count its cost",
-                                helpText: "Price this server's models and count them toward your limits again",
+                                title: String(localized: "Count its cost", comment: "Usage and limits: button that undoes Mark free."),
+                                helpText: String(
+                                    localized: "Price this server's models and count them toward your limits again",
+                                    comment: "Usage and limits: help of Count its cost."
+                                ),
                                 action: { onSetMarkedFree(false) }
                             )
                         } else {
@@ -1377,8 +1472,14 @@ struct UsageProviderCardView: View {
                 if let balanceCheck {
                     if balanceCheck.couldNotReadAnyKey {
                         balanceFailureLine(balanceCheck.savedKeyCount > 1
-                            ? "Couldn't read these keys from your Keychain. Unlock it, or add the keys again in Providers and keys."
-                            : "Couldn't read this key from your Keychain. Unlock it, or add the key again in Providers and keys.")
+                            ? String(
+                                localized: "Couldn't read these keys from your Keychain. Unlock it, or add the keys again in Providers and keys.",
+                                comment: "Usage and limits: balance check couldn't read several keys."
+                            )
+                            : String(
+                                localized: "Couldn't read this key from your Keychain. Unlock it, or add the key again in Providers and keys.",
+                                comment: "Usage and limits: balance check couldn't read the key."
+                            ))
                     }
                     ForEach(Array(balanceCheck.results.enumerated()), id: \.offset) { _, result in
                         balanceResultLine(result, showsAccountName: balanceCheck.showsAccountNames)
@@ -1427,7 +1528,7 @@ struct UsageProviderCardView: View {
         case .checking:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text(accountPrefix + "Checking…")
+                Text(accountPrefix + String(localized: "Checking…", comment: "Usage and limits: a balance check under way."))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
             }
@@ -1449,7 +1550,9 @@ private struct UsageKindOfWorkRowView: View {
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textPrimary)
             Spacer(minLength: 8)
-            Text(totals.requests == 1 ? "1 request" : "\(totals.requests.formatted()) requests")
+            Text(totals.requests == 1
+                ? String(localized: "1 request", comment: "Usage and limits: one request of a kind of work.")
+                : String(localized: "\(totals.requests.formatted()) requests", comment: "Usage and limits: requests of a kind of work."))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .monospacedDigit()
@@ -1495,9 +1598,12 @@ struct SpendLimitEditorSheet: View {
     static func limitErrorText(forText limitText: String) -> String? {
         guard !limitText.trimmingCharacters(in: .whitespaces).isEmpty, limitDollars(fromText: limitText) == nil else { return nil }
         if let amountDollars = UsageAmountText.dollars(from: limitText), amountDollars > SpendLimitStore.largestLimitDollars {
-            return "Type an amount up to \(LanguageModelUsageFormatting.dollars(SpendLimitStore.largestLimitDollars))."
+            return String(
+                localized: "Type an amount up to \(LanguageModelUsageFormatting.dollars(SpendLimitStore.largestLimitDollars)).",
+                comment: "Spend limit sheet: the amount is over the largest limit."
+            )
         }
-        return "Type an amount above zero, like 20 or 12.50."
+        return String(localized: "Type an amount above zero, like 20 or 12.50.", comment: "Spend limit sheet: the text isn't an amount.")
     }
 
     private var existingLimitDollars: Double? {
@@ -1510,19 +1616,24 @@ struct SpendLimitEditorSheet: View {
 
     private var title: String {
         switch scope {
-        case .total: return "Total monthly limit"
-        case .provider(let providerIdentity): return "Monthly limit for \(providerIdentity.displayName)"
+        case .total: return String(localized: "Total monthly limit", comment: "Spend limit sheet title for the total limit.")
+        case .provider(let providerIdentity):
+            return String(localized: "Monthly limit for \(providerIdentity.displayName)", comment: "Spend limit sheet title for a provider.")
         }
     }
 
     private var explanation: String {
         switch scope {
         case .total:
-            return "Once this month's estimated spend on every paid provider together reaches it, elfhub stops sending "
-                + "paid requests until next month. You're told at 80%. Free models and services keep working."
+            return String(
+                localized: "Once this month's estimated spend on every paid provider together reaches it, elfhub stops sending paid requests until next month. You're told at 80%. Free models and services keep working.",
+                comment: "Spend limit sheet explanation for the total limit."
+            )
         case .provider(let providerIdentity):
-            return "Once this month's estimated spend on \(providerIdentity.displayName) reaches it, elfhub stops sending "
-                + "it requests until next month. You're told at 80%."
+            return String(
+                localized: "Once this month's estimated spend on \(providerIdentity.displayName) reaches it, elfhub stops sending it requests until next month. You're told at 80%.",
+                comment: "Spend limit sheet explanation for a provider's limit."
+            )
         }
     }
 
@@ -1539,7 +1650,7 @@ struct SpendLimitEditorSheet: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 DSTextField(
-                    label: "US dollars a month",
+                    label: String(localized: "US dollars a month", comment: "Spend limit sheet: amount field label."),
                     example: "20",
                     text: $limitText,
                     errorMessage: Self.limitErrorText(forText: limitText),

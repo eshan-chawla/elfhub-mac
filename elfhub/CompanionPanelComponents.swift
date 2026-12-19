@@ -60,9 +60,9 @@ struct InputModePicker: View {
 
     private var inputModeSubtitle: String {
         switch companionManager.interactionInputMode {
-        case .voice: return "Push-to-talk active"
-        case .textOnly: return "Chat only — mic off"
-        case .both: return "Push-to-talk and chat"
+        case .voice: return String(localized: "Push-to-talk active", comment: "Input mode row subtitle when the mode is Voice.")
+        case .textOnly: return String(localized: "Chat only — mic off", comment: "Input mode row subtitle when the mode is Text.")
+        case .both: return String(localized: "Push-to-talk and chat", comment: "Input mode row subtitle when the mode is Both.")
         }
     }
 
@@ -93,8 +93,11 @@ struct SoundCuesToggleRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "bell",
-            title: "Sound cues",
-            detail: "A soft sound when elfhub hears you, needs a yes, or hits an error.",
+            title: String(localized: "Sound cues", comment: "Settings: title of the Sound cues toggle."),
+            detail: String(
+                localized: "A soft sound when elfhub hears you, needs a yes, or hits an error.",
+                comment: "Settings: detail of the Sound cues toggle."
+            ),
             isOn: Binding(
                 get: { areSoundCuesEnabled },
                 set: { requestedValue in
@@ -165,7 +168,7 @@ struct LaunchAtLoginToggleRow: View {
     var body: some View {
         SettingsToggleRow(
             iconName: "power.circle",
-            title: "Open elfhub at login",
+            title: String(localized: "Open elfhub at login", comment: "Settings › General: title of the launch-at-login toggle."),
             detail: nil,
             isOn: Binding(
                 get: { isLaunchAtLoginEnabled },
@@ -244,7 +247,7 @@ struct PermissionRow: View {
             // "Find App" helper for unsigned dev builds that don't appear in the
             // Accessibility list automatically.
             Button(action: onGrantAccessibility) {
-                PermissionPillLabel(title: "Grant")
+                PermissionPillLabel(title: String(localized: "Grant", comment: "Permission row button that asks macOS for the permission."))
             }
             .buttonStyle(.plain)
             .pointerCursor()
@@ -253,20 +256,26 @@ struct PermissionRow: View {
                 WindowPositionManager.revealAppInFinder()
                 WindowPositionManager.openAccessibilitySettings()
             }) {
-                PermissionPillLabel(title: "Find app")
+                PermissionPillLabel(title: String(
+                    localized: "Find app",
+                    comment: "Accessibility permission row button that reveals elfhub in Finder."
+                ))
             }
             .buttonStyle(.plain)
             .pointerCursor()
         } else if let onGrantSystemSettings {
             Button(action: onGrantSystemSettings) {
-                PermissionPillLabel(title: "Grant")
+                PermissionPillLabel(title: String(localized: "Grant", comment: "Permission row button that asks macOS for the permission."))
             }
             .buttonStyle(.plain)
             .pointerCursor()
         }
         if let onQuitAndReopen {
             Button(action: onQuitAndReopen) {
-                PermissionPillLabel(title: "Quit and reopen")
+                PermissionPillLabel(title: String(
+                    localized: "Quit and reopen",
+                    comment: "Screen Recording permission row button that restarts elfhub."
+                ))
             }
             .buttonStyle(.plain)
             .pointerCursor()
@@ -319,7 +328,7 @@ struct PermissionGroupView: View {
 
             PermissionRow(
                 iconName: "mic",
-                title: "Microphone",
+                title: String(localized: "Microphone", comment: "Permission checklist: Microphone row title."),
                 subtitle: nil,
                 isGranted: companionManager.hasMicrophonePermission,
                 onGrantSystemSettings: { requestMicrophonePermission() }
@@ -329,7 +338,7 @@ struct PermissionGroupView: View {
 
             PermissionRow(
                 iconName: "hand.raised",
-                title: "Accessibility",
+                title: String(localized: "Accessibility", comment: "Permission checklist: Accessibility row title."),
                 subtitle: nil,
                 isGranted: companionManager.hasAccessibilityPermission,
                 onGrantAccessibility: { WindowPositionManager.requestAccessibilityPermission() }
@@ -339,8 +348,11 @@ struct PermissionGroupView: View {
 
             PermissionRow(
                 iconName: "rectangle.dashed.badge.record",
-                title: "Screen Recording",
-                subtitle: companionManager.hasScreenRecordingPermission ? nil : "After granting, quit and reopen elfhub",
+                title: String(localized: "Screen Recording", comment: "Permission checklist: Screen Recording row title."),
+                subtitle: companionManager.hasScreenRecordingPermission ? nil : String(
+                    localized: "After granting, quit and reopen elfhub",
+                    comment: "Permission checklist: Screen Recording row subtitle until granted."
+                ),
                 isGranted: companionManager.hasScreenRecordingPermission,
                 onGrantSystemSettings: { WindowPositionManager.requestScreenRecordingPermission() },
                 onQuitAndReopen: { WindowPositionManager.quitAndReopenApp() }
@@ -352,7 +364,7 @@ struct PermissionGroupView: View {
                 rowDivider
                 PermissionRow(
                     iconName: "eye",
-                    title: "Screen Content",
+                    title: String(localized: "Screen Content", comment: "Permission checklist: Screen Content row title."),
                     subtitle: nil,
                     isGranted: companionManager.hasScreenContentPermission,
                     onGrantSystemSettings: { companionManager.requestScreenContentPermission() }

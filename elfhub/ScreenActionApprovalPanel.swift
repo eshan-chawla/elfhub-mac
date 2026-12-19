@@ -178,8 +178,11 @@ struct ScreenActionApprovalPopupView: View {
                 ElfAvatar(elf: askingElf, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pendingConsent.includesHighRiskAction
-                         ? "Confirm this action"
-                         : "\(askingElf.configuration.identity.name) wants to")
+                         ? String(localized: "Confirm this action", comment: "Approval panel: heading for a high-risk screen action.")
+                         : String(
+                             localized: "\(askingElf.configuration.identity.name) wants to",
+                             comment: "Approval panel: heading; the Elf's name, then the action below."
+                         ))
                         .font(DS.Typography.smallMedium)
                         .foregroundColor(DS.Colors.textSecondary)
                     Text(pendingConsent.summary)
@@ -188,7 +191,10 @@ struct ScreenActionApprovalPopupView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                DSStatusBadge(text: "Waiting on you", tone: .warning)
+                DSStatusBadge(
+                    text: String(localized: "Waiting on you", comment: "Approval panel: badge while it waits for the user."),
+                    tone: .warning
+                )
             }
 
             if let firstConfirmationEffect = pendingConsent.confirmationEffects.first {
@@ -260,9 +266,11 @@ struct ScreenActionApprovalPopupView: View {
     }
 
     private var spokenAnswerHint: String {
-        if let spokenYesPhrase = pendingConsent.spokenYesPhrase {
-            return "Or say \u{201C}\(spokenYesPhrase)\u{201D}. Stops by itself after a minute."
-        }
-        return "Or say \u{201C}go\u{201D}. Stops by itself after a minute."
+        // Not localized: "go" is the word the spoken-answer listener matches.
+        let spokenYesPhrase = pendingConsent.spokenYesPhrase ?? "go"
+        return String(
+            localized: "Or say \u{201C}\(spokenYesPhrase)\u{201D}. Stops by itself after a minute.",
+            comment: "Approval panel: the words the user can say to go ahead."
+        )
     }
 }

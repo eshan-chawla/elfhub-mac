@@ -97,11 +97,18 @@ struct CompanionPanelView: View {
 
     /// "Hold Control + Option to talk. Hold Fn to dictate."
     private var voiceInstructionsText: String {
-        let talkInstruction = "Hold \(companionManager.pushToTalkShortcutOption.displayText) to talk."
+        let pushToTalkShortcutText = companionManager.pushToTalkShortcutOption.displayText
         guard let dictationShortcutOption = companionManager.focusedFieldDictationController.dictationShortcutOption else {
-            return talkInstruction
+            return String(
+                localized: "Hold \(pushToTalkShortcutText) to talk.",
+                comment: "Menu bar panel: how to talk; the shortcut's keys."
+            )
         }
-        return talkInstruction + " Hold \(dictationShortcutOption.displayText) to dictate."
+        let dictationShortcutText = dictationShortcutOption.displayText
+        return String(
+            localized: "Hold \(pushToTalkShortcutText) to talk. Hold \(dictationShortcutText) to dictate.",
+            comment: "Menu bar panel: how to talk and dictate; the shortcuts' keys."
+        )
     }
 
     /// Onboarded and holding the permissions the active input modes need.
@@ -147,7 +154,10 @@ struct CompanionPanelView: View {
         if isSetupComplete {
             Text(companionManager.interactionInputMode.isVoiceInputEnabled
                  ? voiceInstructionsText
-                 : "Click Chat below and ask your Elf, an AI agent, anything.")
+                 : String(
+                     localized: "Click Chat below and ask your Elf, an AI agent, anything.",
+                     comment: "Menu bar panel hint in text-only mode."
+                 ))
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,7 +193,9 @@ struct CompanionPanelView: View {
 
     private var finishSetupButton: some View {
         Button(action: { companionManager.showMainWindow() }) {
-            Text(companionManager.hasCompletedOnboarding ? "Open elfhub" : "Finish setup")
+            Text(companionManager.hasCompletedOnboarding
+                 ? String(localized: "Open elfhub", comment: "Menu bar panel button that opens the main window.")
+                 : String(localized: "Finish setup", comment: "Menu bar panel button before onboarding is done."))
         }
         .dsPrimaryButtonStyle(isFullWidth: true)
     }
@@ -194,13 +206,16 @@ struct CompanionPanelView: View {
     /// it on Settings › General, like ⌘, does.
     private var footerSection: some View {
         HStack {
-            PanelFooterButton(iconName: "bubble.left.and.text.bubble.right", title: "Chat") {
+            PanelFooterButton(
+                iconName: "bubble.left.and.text.bubble.right",
+                title: String(localized: "Chat", comment: "Menu bar panel footer button.")
+            ) {
                 companionManager.showMainWindow(section: .chat)
             }
 
             Spacer()
 
-            PanelFooterButton(iconName: "gearshape", title: "Settings") {
+            PanelFooterButton(iconName: "gearshape", title: String(localized: "Settings", comment: "Menu bar panel footer button.")) {
                 companionManager.showMainWindow(section: .settings(.general))
             }
         }
@@ -237,8 +252,11 @@ private struct HandsFreeModeToggleRow: View {
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: false))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: false))
                     Text(handsFreeSession.isOn
-                         ? "listening for a sentence; off after two quiet minutes"
-                         : "talk without holding a key")
+                         ? String(
+                             localized: "listening for a sentence; off after two quiet minutes",
+                             comment: "Menu bar panel: Hands-free row while on."
+                         )
+                         : String(localized: "talk without holding a key", comment: "Menu bar panel: Hands-free row while off."))
                         .font(DS.Typography.interface(size: 10, weight: .regular))
                         .foregroundColor(DS.Colors.textTertiary)
                 }

@@ -95,19 +95,28 @@ struct ScreenActionModeControls: View {
 
     /// The picker's segments, in order, with their short labels.
     private static let safetyModeChoices: [(label: String, mode: ScreenActionExecutionMode)] = [
-        ("Ask first", .confirmEachAction),
-        ("Auto", .autoFire),
-        ("Allow all", .allowEverythingWithoutAsking),
+        (String(localized: "Ask first", comment: "Before acting picker: ask before each new task and app."), .confirmEachAction),
+        (String(localized: "Auto", comment: "Before acting picker: ask only before permanent actions."), .autoFire),
+        (String(localized: "Allow all", comment: "Before acting picker: never ask first."), .allowEverythingWithoutAsking),
     ]
 
     static func explanation(for executionMode: ScreenActionExecutionMode) -> String {
         switch executionMode {
         case .confirmEachAction:
-            return "A popup asks before each new task and each new app. Press Return to go ahead."
+            return String(
+                localized: "A popup asks before each new task and each new app. Press Return to go ahead.",
+                comment: "Before acting picker: explanation of Ask first."
+            )
         case .autoFire:
-            return "Acts without asking, except before sending, deleting or anything else that can't be taken back."
+            return String(
+                localized: "Acts without asking, except before sending, deleting or anything else that can't be taken back.",
+                comment: "Before acting picker: explanation of Auto."
+            )
         case .allowEverythingWithoutAsking:
-            return "Nothing asks first. Watch the screen and press Esc to stop. Goes back to asking when elfhub quits."
+            return String(
+                localized: "Nothing asks first. Watch the screen and press Esc to stop. Goes back to asking when elfhub quits.",
+                comment: "Before acting picker: explanation of Allow all."
+            )
         }
     }
 
@@ -116,11 +125,20 @@ struct ScreenActionModeControls: View {
     static func shortExplanation(for executionMode: ScreenActionExecutionMode) -> String {
         switch executionMode {
         case .confirmEachAction:
-            return "A popup asks before each new task and each new app."
+            return String(
+                localized: "A popup asks before each new task and each new app.",
+                comment: "Settings: short explanation of the Ask first mode."
+            )
         case .autoFire:
-            return "Acts without asking, except before sending, deleting or anything permanent."
+            return String(
+                localized: "Acts without asking, except before sending, deleting or anything permanent.",
+                comment: "Settings: short explanation of the Auto mode."
+            )
         case .allowEverythingWithoutAsking:
-            return "Nothing asks first. Press Esc to stop. Resets when elfhub quits."
+            return String(
+                localized: "Nothing asks first. Press Esc to stop. Resets when elfhub quits.",
+                comment: "Settings: short explanation of the Allow all mode."
+            )
         }
     }
 
@@ -136,14 +154,26 @@ struct ScreenActionModeControls: View {
 
                     if usesSettingsListStyle {
                         Text(isAccessibilityGranted
-                             ? "Let your Elfs click, type and scroll for you, step by step."
-                             : "Needs the Accessibility permission (Privacy and permissions).")
+                             ? String(
+                                 localized: "Let your Elfs click, type and scroll for you, step by step.",
+                                 comment: "Settings: detail of the Take actions switch."
+                             )
+                             : String(
+                                 localized: "Needs the Accessibility permission (Privacy and permissions).",
+                                 comment: "Settings: detail of the Take actions switch without Accessibility."
+                             ))
                             .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
                             .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
                     } else {
                         Text(isAccessibilityGranted
-                             ? "let your Elfs click, type and scroll for you"
-                             : "needs accessibility permission")
+                             ? String(
+                                 localized: "let your Elfs click, type and scroll for you",
+                                 comment: "Menu bar panel: detail of the Take actions switch."
+                             )
+                             : String(
+                                 localized: "needs accessibility permission",
+                                 comment: "Menu bar panel: detail of the Take actions switch without Accessibility."
+                             ))
                             .font(DS.Typography.interface(size: 10, weight: .regular))
                             .foregroundColor(DS.Colors.textTertiary)
                     }
@@ -241,13 +271,15 @@ struct ScreenActionConsentCard: View {
                         .font(DS.Typography.interface(size: 12, weight: .semibold))
                         .foregroundColor(DS.Colors.warning)
 
-                    Text(pendingConsent.includesHighRiskAction ? "Confirm this action" : "\(elfName) wants to")
+                    Text(pendingConsent.includesHighRiskAction
+                         ? String(localized: "Confirm this action", comment: "Screen action consent card: heading for a high-risk step.")
+                         : String(localized: "\(elfName) wants to", comment: "Screen action consent card: heading before what the Elf wants to do."))
                         .font(DS.Typography.smallMedium)
                         .foregroundColor(DS.Colors.textSecondary)
 
                     Spacer()
 
-                    DSStatusBadge(text: "Waiting on you", tone: .warning)
+                    DSStatusBadge(text: String(localized: "Waiting on you", comment: "Screen action consent card: status badge."), tone: .warning)
                 }
 
                 Text(pendingConsent.summary)

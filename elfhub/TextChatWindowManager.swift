@@ -36,7 +36,7 @@ final class TextChatWindowManager: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        chatWindow.title = "elfhub chat"
+        chatWindow.title = String(localized: "elfhub chat", comment: "Title of the compact chat window.")
         chatWindow.contentView = hostingView
         chatWindow.isReleasedWhenClosed = false
         chatWindow.center()

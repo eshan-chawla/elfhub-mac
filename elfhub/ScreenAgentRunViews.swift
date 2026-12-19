@@ -18,6 +18,7 @@ import SwiftUI
 enum ScreenAgentRunWording {
     /// What the card's Resume button sends: the same word the user would
     /// say, so the Elf resumes the paused sub-task as it would for them.
+    // Not localized: sent as the user's own message, which the Elf reads as a resume.
     static let resumeMessageText = "continue"
 
     /// Resume shows under the newest reply whose last sub-task was paused,
@@ -29,11 +30,20 @@ enum ScreenAgentRunWording {
     /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · asked 1 time".
     static func headerText(for run: SavedScreenAgentRun) -> String {
         var parts = [
-            "Screen agent",
-            run.subtasks.count == 1 ? "1 sub-task" : "\(run.subtasks.count) sub-tasks",
-            "\(run.stepsTaken) of \(run.stepsAllowed) steps",
-            "\(compactDuration(seconds: run.activeSeconds)) active",
-            "waited \(compactDuration(seconds: run.waitedSeconds))",
+            String(localized: "Screen agent", comment: "Screen agent card header in chat."),
+            String(localized: "\(run.subtasks.count) sub-tasks", comment: "Screen agent card header: how many sub-tasks."),
+            String(
+                localized: "\(run.stepsTaken) of \(run.stepsAllowed) steps",
+                comment: "Screen agent card header: steps taken of steps allowed."
+            ),
+            String(
+                localized: "\(compactDuration(seconds: run.activeSeconds)) active",
+                comment: "Screen agent card: time spent acting, e.g. 21 s active."
+            ),
+            String(
+                localized: "waited \(compactDuration(seconds: run.waitedSeconds))",
+                comment: "Screen agent card: time spent waiting, e.g. waited 1 min."
+            ),
         ]
         if run.approvalsAsked > 0 {
             parts.append(timesAskedWords(count: run.approvalsAsked))
@@ -44,23 +54,33 @@ enum ScreenAgentRunWording {
     /// "0 s", "12 s", "2 min", "2 min 5 s" — whole seconds.
     static func compactDuration(seconds: TimeInterval) -> String {
         let wholeSeconds = Int(max(0, seconds).rounded())
-        guard wholeSeconds >= 60 else { return "\(wholeSeconds) s" }
+        guard wholeSeconds >= 60 else {
+            return String(localized: "\(wholeSeconds) s", comment: "A short duration in seconds, e.g. 12 s.")
+        }
         let minutes = wholeSeconds / 60
         let secondsPastTheMinute = wholeSeconds % 60
-        return secondsPastTheMinute == 0 ? "\(minutes) min" : "\(minutes) min \(secondsPastTheMinute) s"
+        return secondsPastTheMinute == 0
+            ? String(localized: "\(minutes) min", comment: "A short duration in minutes, e.g. 2 min.")
+            : String(localized: "\(minutes) min \(secondsPastTheMinute) s", comment: "A short duration, e.g. 2 min 5 s.")
     }
 
     /// How many approval cards it showed: "asked 1 time", "asked 3 times".
     static func timesAskedWords(count: Int) -> String {
-        count == 1 ? "asked 1 time" : "asked \(count) times"
+        String(localized: "asked \(count) times", comment: "Screen agent card: how many approval cards it showed.")
     }
 
     /// What one sub-task used: "3 steps · 4 s active · waited 0 s · asked 1 time".
     static func usageText(for subtask: SavedScreenAgentSubtask) -> String {
         var parts = [
-            subtask.stepsTaken == 1 ? "1 step" : "\(subtask.stepsTaken) steps",
-            "\(compactDuration(seconds: subtask.activeSeconds)) active",
-            "waited \(compactDuration(seconds: subtask.waitedSeconds))",
+            String(localized: "\(subtask.stepsTaken) steps", comment: "Screen agent card: what a sub-task used."),
+            String(
+                localized: "\(compactDuration(seconds: subtask.activeSeconds)) active",
+                comment: "Screen agent card: time spent acting, e.g. 21 s active."
+            ),
+            String(
+                localized: "waited \(compactDuration(seconds: subtask.waitedSeconds))",
+                comment: "Screen agent card: time spent waiting, e.g. waited 1 min."
+            ),
         ]
         if subtask.approvalsAsked > 0 {
             parts.append(timesAskedWords(count: subtask.approvalsAsked))
@@ -71,7 +91,11 @@ enum ScreenAgentRunWording {
             // rather than "0 tokens · 0% from cache".
             if totalTokens > 0 {
                 parts.append(tokenCountWords(totalTokens))
-                parts.append("\(Int((usageTotals.cacheReadShare * 100).rounded()))% from cache")
+                let cachePercentage = Int((usageTotals.cacheReadShare * 100).rounded())
+                parts.append(String(
+                    localized: "\(cachePercentage)% from cache",
+                    comment: "Screen agent card: share of input read from cache."
+                ))
             }
             if let estimatedCostInDollars = usageTotals.estimatedCostInDollars {
                 parts.append(costWords(dollars: estimatedCostInDollars))
@@ -80,7 +104,10 @@ enum ScreenAgentRunWording {
             // some of its earlier thinking; a clean run says nothing.
             if usageTotals.roundsThatLostEarlierThinking > 0 {
                 let roundCount = usageTotals.roundsThatLostEarlierThinking
-                parts.append(roundCount == 1 ? "lost earlier reasoning in 1 round" : "lost earlier reasoning in \(roundCount) rounds")
+                parts.append(String(
+                    localized: "lost earlier reasoning in \(roundCount) rounds",
+                    comment: "Screen agent card: rounds where the model lost earlier thinking."
+                ))
             }
         }
         return parts.joined(separator: " · ")
@@ -90,26 +117,33 @@ enum ScreenAgentRunWording {
     static func tokenCountWords(_ tokenCount: Int) -> String {
         switch tokenCount {
         case ..<1_000:
-            return "\(tokenCount) tokens"
+            return String(localized: "\(tokenCount) tokens", comment: "Screen agent card: tokens used, under a thousand.")
         case ..<1_000_000:
-            return String(format: "%.1fk tokens", Double(tokenCount) / 1_000).replacingOccurrences(of: ".0k", with: "k")
+            let thousandsText = String(format: "%.1fk", Double(tokenCount) / 1_000).replacingOccurrences(of: ".0k", with: "k")
+            return String(localized: "\(thousandsText) tokens", comment: "Screen agent card: tokens used, e.g. 10.5k tokens.")
         default:
-            return String(format: "%.1fM tokens", Double(tokenCount) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+            let millionsText = String(format: "%.1fM", Double(tokenCount) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+            return String(localized: "\(millionsText) tokens", comment: "Screen agent card: tokens used, e.g. 1.2M tokens.")
         }
     }
 
     /// An estimate from the usage ledger's prices: "$0.12", "under $0.01".
     static func costWords(dollars: Double) -> String {
-        dollars < 0.005 ? "under $0.01" : String(format: "$%.2f", dollars)
+        dollars < 0.005
+            ? String(localized: "under $0.01", comment: "Screen agent card: estimated cost below one cent.")
+            : String(format: "$%.2f", dollars)
     }
 
     /// The report's status in words; nil before it reported.
     static func statusWords(for status: String?) -> String? {
         switch status {
         case nil: return nil
-        case "done": return "Done"
-        case "partly_done": return "Partly done"
-        case "could_not": return "Couldn't do it"
+        case "done": return String(localized: "Done", comment: "Screen agent card: badge when the sub-task reported done.")
+        case "partly_done": return String(localized: "Partly done", comment: "Screen agent card: badge when the sub-task was partly done.")
+        case "could_not": return String(
+            localized: "Couldn't do it",
+            comment: "Screen agent card: badge when the sub-task could not be done."
+        )
         case let otherStatus?: return otherStatus
         }
     }
@@ -118,16 +152,19 @@ enum ScreenAgentRunWording {
     /// reply streams or its task runs; otherwise it was cut off.
     static func endingWords(for ending: SavedScreenAgentSubtask.Ending?, isLive: Bool) -> String {
         switch ending {
-        case nil: return isLive ? "Running…" : "Stopped"
-        case .reported: return "Reported back"
-        case .didNotReport: return "Stopped without reporting"
+        case nil:
+            return isLive
+                ? String(localized: "Running…", comment: "Screen agent card: a sub-task still running.")
+                : String(localized: "Stopped", comment: "Screen agent card: a sub-task cut off without an ending.")
+        case .reported: return String(localized: "Reported back", comment: "Screen agent: how a sub-task ended.")
+        case .didNotReport: return String(localized: "Stopped without reporting", comment: "Screen agent: how a sub-task ended.")
         // Steps, time, waits or failures in a row: not always steps.
-        case .outOfSteps: return "Stopped at a limit"
-        case .stoppedByUser: return "You stopped it"
-        case .usersStep: return "The next step was yours"
-        case .modelFailed: return "Its model failed"
-        case .interrupted: return "Interrupted"
-        case .paused: return "Paused"
+        case .outOfSteps: return String(localized: "Stopped at a limit", comment: "Screen agent: how a sub-task ended.")
+        case .stoppedByUser: return String(localized: "You stopped it", comment: "Screen agent: how a sub-task ended.")
+        case .usersStep: return String(localized: "The next step was yours", comment: "Screen agent: how a sub-task ended.")
+        case .modelFailed: return String(localized: "Its model failed", comment: "Screen agent: how a sub-task ended.")
+        case .interrupted: return String(localized: "Interrupted", comment: "Screen agent: how a sub-task ended.")
+        case .paused: return String(localized: "Paused", comment: "Screen agent: how a sub-task ended.")
         }
     }
 
@@ -231,7 +268,11 @@ struct ScreenAgentRunCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isExpanded ? "Hide what the screen agent did" : "Show what the screen agent did")
+            .help(
+                isExpanded
+                    ? String(localized: "Hide what the screen agent did", comment: "Help on the screen agent card header when open.")
+                    : String(localized: "Show what the screen agent did", comment: "Help on the screen agent card header when closed.")
+            )
             .onHover { isHeaderHovered = $0 }
             .pointerCursor()
 
@@ -324,23 +365,41 @@ private struct ScreenAgentSubtaskSection: View {
             }
 
             if let contextFromElf = subtask.contextFromElf, !contextFromElf.isEmpty {
-                labeledLine(label: "Context", value: contextFromElf)
+                labeledLine(label: String(
+                    localized: "Context",
+                    comment: "Screen agent card: label of what the Elf told it."
+                ), value: contextFromElf)
             }
             if let doneWhen = subtask.doneWhen, !doneWhen.isEmpty {
-                labeledLine(label: "Done when", value: doneWhen)
+                labeledLine(label: String(
+                    localized: "Done when",
+                    comment: "Screen agent card: label of when the sub-task is done."
+                ), value: doneWhen)
             }
             if !subtask.modelName.isEmpty {
-                labeledLine(label: "Model", value: subtask.modelName)
+                labeledLine(label: String(
+                    localized: "Model",
+                    comment: "Screen agent card: label of the model used."
+                ), value: subtask.modelName)
             }
             if !subtask.update.isEmpty {
-                labeledLine(label: "Update", value: subtask.update)
+                labeledLine(label: String(
+                    localized: "Update",
+                    comment: "Screen agent card: label of the sub-task's update."
+                ), value: subtask.update)
             }
             if !subtask.findings.isEmpty {
-                labeledLine(label: "Findings", value: subtask.findings)
+                labeledLine(label: String(
+                    localized: "Findings",
+                    comment: "Screen agent card: label of what it found."
+                ), value: subtask.findings)
             }
             // What the user said to it while it worked (ScreenAgentSteering).
             ForEach(Array(subtask.usersWords.enumerated()), id: \.offset) { _, usersWords in
-                labeledLine(label: "You told it", value: usersWords)
+                labeledLine(label: String(
+                    localized: "You told it",
+                    comment: "Screen agent card: label of the user's words to it."
+                ), value: usersWords)
             }
 
             if !subtask.steps.isEmpty {
@@ -372,13 +431,16 @@ private struct ScreenAgentSubtaskSection: View {
             }
 
             labeledLine(
-                label: "Ended",
+                label: String(localized: "Ended", comment: "Screen agent card: label of how the sub-task ended."),
                 value: [ScreenAgentRunWording.endingWords(for: subtask.ending, isLive: isLive), subtask.endingReason]
                     .compactMap { $0 }
                     .filter { !$0.isEmpty }
                     .joined(separator: ": ")
             )
-            labeledLine(label: "Used", value: ScreenAgentRunWording.usageText(for: subtask))
+            labeledLine(
+                label: String(localized: "Used", comment: "Screen agent card: label of what the sub-task used."),
+                value: ScreenAgentRunWording.usageText(for: subtask)
+            )
         }
     }
 

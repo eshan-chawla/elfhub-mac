@@ -207,7 +207,10 @@ final class TextChatViewModel: ObservableObject {
 
         var message: String {
             let quietText = Duration.seconds(quietDuration).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1))
-            return "New chat — the last one had been quiet for \(quietText)."
+            return String(
+                localized: "New chat — the last one had been quiet for \(quietText).",
+                comment: "Top of a chat that started after a quiet spell; how long."
+            )
         }
     }
     @Published private(set) var quietChatRestartNotice: QuietChatRestartNotice?
@@ -290,30 +293,42 @@ final class TextChatViewModel: ObservableObject {
     var emptyConversationHint: String {
         if let elfIdentifier = activeConversation.elfIdentifier {
             let elfName = elfName(forIdentifier: elfIdentifier)
-            return "This is your chat with \(elfName). Type below, or say “\(elfName), …” anywhere — whatever you ask \(elfName) lands here, and so do the tasks you give it."
+            return String(
+                localized: "This is your chat with \(elfName). Type below, or say “\(elfName), …” anywhere — whatever you ask \(elfName) lands here, and so do the tasks you give it.",
+                comment: "Empty side Elf chat hint; the Elf's name."
+            )
         }
         if companionManager.interactionInputMode.isVoiceInputEnabled {
-            return "Hold \(companionManager.pushToTalkShortcutOption.displayText) anywhere to talk, or type below — elfhub can see your screen when you ask."
+            let pushToTalkShortcutText = companionManager.pushToTalkShortcutOption.displayText
+            return String(
+                localized: "Hold \(pushToTalkShortcutText) anywhere to talk, or type below — elfhub can see your screen when you ask.",
+                comment: "Empty chat hint with voice on; the push-to-talk shortcut."
+            )
         }
-        return "Type below to ask anything — elfhub can see your screen when you ask."
+        return String(
+            localized: "Type below to ask anything — elfhub can see your screen when you ask.",
+            comment: "Empty chat hint in text-only mode."
+        )
     }
 
     /// The serif heading on an empty chat, in the Elf's name.
     var emptyConversationHeading: String {
         let elfIdentifier = activeConversation.elfIdentifier ?? ElfManager.mainElfIdentifier
-        return "What can \(elfName(forIdentifier: elfIdentifier)) help with?"
+        let elfName = elfName(forIdentifier: elfIdentifier)
+        return String(localized: "What can \(elfName) help with?", comment: "Heading of an empty chat; the Elf's name.")
     }
 
     /// The chat's title: "Chat with Tom" for an elf's own chat.
     var chatTitle: String {
         guard let elfIdentifier = activeConversation.elfIdentifier else { return activeConversation.title }
-        return "Chat with \(elfName(forIdentifier: elfIdentifier))"
+        let elfName = elfName(forIdentifier: elfIdentifier)
+        return String(localized: "Chat with \(elfName)", comment: "Title of a side Elf's own chat; the Elf's name.")
     }
 
     var composerPlaceholder: String {
         // The Elf answers, not the app: the empty chat already asks in its name.
-        guard let elfIdentifier = activeConversation.elfIdentifier else { return "Message \(elfName(forIdentifier: ElfManager.mainElfIdentifier))…" }
-        return "Message \(elfName(forIdentifier: elfIdentifier))…"
+        let elfName = elfName(forIdentifier: activeConversation.elfIdentifier ?? ElfManager.mainElfIdentifier)
+        return String(localized: "Message \(elfName)…", comment: "Chat composer placeholder; the Elf's name.")
     }
 
     /// The main elf's chats (and those of elfs since deleted) — the
@@ -1386,10 +1401,19 @@ final class TextChatViewModel: ObservableObject {
 
     /// "“budget.txt” is no longer kept on this Mac…", for "Try again".
     static func noticeForAttachmentsNoLongerKept(named attachmentNames: [String]) -> String {
-        let quotedNames = attachmentNames.map { "“\($0)”" }.joined(separator: ", ")
-        let verb = attachmentNames.count == 1 ? "is" : "are"
-        let pronoun = attachmentNames.count == 1 ? "it" : "them"
-        return "\(quotedNames) \(verb) no longer kept on this Mac (this chat wasn't saved), so the question wasn't sent again. Attach \(pronoun) again to send \(pronoun)."
+        let quotedNames = attachmentNames.map { attachmentName in
+            String(localized: "“\(attachmentName)”", comment: "An attached file's name, quoted, in a chat notice.")
+        }.joined(separator: ", ")
+        if attachmentNames.count == 1 {
+            return String(
+                localized: "\(quotedNames) is no longer kept on this Mac (this chat wasn't saved), so the question wasn't sent again. Attach it again to send it.",
+                comment: "Chat notice on Try again: one attached file is gone; its quoted name."
+            )
+        }
+        return String(
+            localized: "\(quotedNames) are no longer kept on this Mac (this chat wasn't saved), so the question wasn't sent again. Attach them again to send them.",
+            comment: "Chat notice on Try again: attached files are gone; their quoted names."
+        )
     }
 
     /// Where a failed reply's "Model settings" button leads.
@@ -1796,7 +1820,10 @@ struct TextChatView: View {
                             Image(systemName: "checklist")
                                 .font(DS.Typography.interface(size: 10, weight: .medium))
                         }
-                        Text([viewModel.speakerLabel(for: message), message.kind == .taskReport ? "Task" : nil]
+                        Text([viewModel.speakerLabel(for: message), message.kind == .taskReport ? String(
+                            localized: "Task",
+                            comment: "Label above a background task's report in a chat."
+                        ) : nil]
                             .compactMap { $0 }
                             .joined(separator: " · "))
                     }
@@ -1927,7 +1954,12 @@ struct TextChatView: View {
 
                 if let screenshotFileURLForThisRow {
                     CollapsibleScreenshotRow(
-                        title: isFromUser ? "Screenshot" : "Screenshot with marks",
+                        title: isFromUser
+                            ? String(localized: "Screenshot", comment: "Chat: collapsed row of a screenshot the user sent.")
+                            : String(
+                                localized: "Screenshot with marks",
+                                comment: "Chat: collapsed row of a screenshot with the Elf's marks."
+                            ),
                         screenshotFileURL: screenshotFileURLForThisRow,
                         userInk: userInkForThisRow,
                         screenGuidance: screenGuidanceForThisRow,
@@ -1990,7 +2022,9 @@ struct TextChatView: View {
         }
         guard message.text.isEmpty else { return message.text }
         if message.wasStoppedByUser {
-            return message.screenSteps.isEmpty ? "Stopped before replying." : "Stopped before saying anything."
+            return message.screenSteps.isEmpty
+                ? String(localized: "Stopped before replying.", comment: "Chat bubble of a reply the user stopped before it began.")
+                : String(localized: "Stopped before saying anything.", comment: "Chat bubble of a reply stopped after screen steps only.")
         }
         return "…"
     }
@@ -2273,7 +2307,9 @@ struct ChatConversationSidebarList: View {
                         .font(DS.Typography.interface(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .frame(width: 10)
-                    Text(isExpanded && isShowingAllChats ? "All chats" : "Chats")
+                    Text(isExpanded && isShowingAllChats
+                         ? String(localized: "All chats", comment: "Sidebar section header while every chat is shown.")
+                         : String(localized: "Chats", comment: "Sidebar section header."))
                         .dsLabelStyle()
                     Spacer()
                 }
@@ -2283,7 +2319,9 @@ struct ChatConversationSidebarList: View {
             .buttonStyle(.plain)
             .onHover { isSectionHeaderHovered = $0 }
             .pointerCursor()
-            .help(isExpanded ? "Hide your chats" : "Show your chats")
+            .help(isExpanded
+                  ? String(localized: "Hide your chats", comment: "Sidebar Chats header tooltip while open.")
+                  : String(localized: "Show your chats", comment: "Sidebar Chats header tooltip while closed."))
 
             if isExpanded && isShowingAllChats {
                 // Styled like the sidebar's other text buttons ("All chats (N)"):
@@ -2329,8 +2367,14 @@ struct ChatConversationSidebarList: View {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if mainConversations.isEmpty {
                         Text(chatConversationStore.isSavingChatsEnabled
-                             ? "Your chats — typed or spoken — show up here."
-                             : "Saving chats is off (Settings › Privacy and permissions).")
+                             ? String(
+                                 localized: "Your chats — typed or spoken — show up here.",
+                                 comment: "Sidebar while there are no chats yet."
+                             )
+                             : String(
+                                localized: "Saving chats is off (Settings › Privacy and permissions).",
+                                comment: "Sidebar while saving chats is switched off."
+                             ))
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.sidebarTextMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2347,7 +2391,7 @@ struct ChatConversationSidebarList: View {
                                 .padding(.top, 2)
                         }
                         ForEach(ChatListDateGroup.groupedConversations(matchingConversations), id: \.group) { dateGroupWithConversations in
-                            Text(dateGroupWithConversations.group.rawValue)
+                            Text(dateGroupWithConversations.group.displayTitle)
                                 .font(DS.Typography.interface(size: 11, weight: .medium))
                                 .foregroundColor(DS.Colors.sidebarTextMuted.opacity(0.8))
                                 .padding(.horizontal, 10)
@@ -2362,7 +2406,13 @@ struct ChatConversationSidebarList: View {
                             conversationRow(conversation)
                         }
                         if mainConversations.count > Self.recentChatCount {
-                            SidebarTextButton(title: "All chats (\(mainConversations.count))", action: onShowAllChats)
+                            SidebarTextButton(
+                                title: String(
+                                    localized: "All chats (\(mainConversations.count))",
+                                    comment: "Sidebar button that shows every chat; how many."
+                                ),
+                                action: onShowAllChats
+                            )
                                 .padding(.horizontal, 10)
                                 .padding(.top, 4)
                         }
@@ -2431,7 +2481,10 @@ private struct ChatListSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.sidebarTextMuted)
-            TextField("Search chats", text: $searchQuery, prompt: DS.fieldPrompt("Search chats"))
+            TextField("Search chats", text: $searchQuery, prompt: DS.fieldPrompt(String(
+                localized: "Search chats",
+                comment: "Placeholder of the chat search field."
+            )))
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.sidebarText)
@@ -2543,13 +2596,20 @@ private struct LanguageModelSwitchNoticeBanner: View {
 
     private static func buttonHelpText(for action: LanguageModelSwitchNoticeAction) -> String {
         switch action {
-        case .manageChatGPTUsage: return "Open ChatGPT's usage settings in your browser"
-        case .fixKey: return "Open Settings › Providers and keys"
-        case .signInToChatGPT: return "Sign in to ChatGPT in Settings › Models"
-        case .spendLimit(.raiseLimit): return "Change this limit in Settings › Usage and limits"
-        case .spendLimit(.openUsageAndLimits): return "Open Settings › Usage and limits"
-        case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Choose another model"
-        case .openModelSettings: return "Allow a cloud fallback in Settings › Models"
+        case .manageChatGPTUsage:
+            return String(localized: "Open ChatGPT's usage settings in your browser", comment: "Model switch banner: button tooltip.")
+        case .fixKey:
+            return String(localized: "Open Settings › Providers and keys", comment: "Model switch banner: button tooltip.")
+        case .signInToChatGPT:
+            return String(localized: "Sign in to ChatGPT in Settings › Models", comment: "Model switch banner: button tooltip.")
+        case .spendLimit(.raiseLimit):
+            return String(localized: "Change this limit in Settings › Usage and limits", comment: "Spend limit button tooltip.")
+        case .spendLimit(.openUsageAndLimits):
+            return String(localized: "Open Settings › Usage and limits", comment: "Spend limit button tooltip.")
+        case .spendLimit(.switchModel), .spendLimit(.switchElfModel):
+            return String(localized: "Choose another model", comment: "Model switch banner: button tooltip.")
+        case .openModelSettings:
+            return String(localized: "Allow a cloud fallback in Settings › Models", comment: "Model switch banner: button tooltip.")
         }
     }
 
@@ -2631,18 +2691,26 @@ private struct SpendLimitNoticeBanner: View {
 
     private static func buttonTitle(for action: SpendLimitNotice.Action) -> String {
         switch action {
-        case .raiseLimit: return "Raise limit"
-        case .switchModel, .switchElfModel: return "Switch model"
-        case .openUsageAndLimits: return "Open Usage and limits"
+        case .raiseLimit: return String(localized: "Raise limit", comment: "Spend limit banner button.")
+        case .switchModel, .switchElfModel: return String(localized: "Switch model", comment: "Spend limit banner button.")
+        case .openUsageAndLimits: return String(localized: "Open Usage and limits", comment: "Spend limit banner button.")
         }
     }
 
     private static func buttonHelpText(for action: SpendLimitNotice.Action) -> String {
         switch action {
-        case .raiseLimit: return "Change this limit in Settings › Usage and limits"
-        case .switchModel: return "Choose another model in Settings › Models"
-        case .switchElfModel: return "Choose another model in this Elf's settings"
-        case .openUsageAndLimits: return "Open Settings › Usage and limits"
+        case .raiseLimit:
+            return String(
+                localized: "Change this limit in Settings › Usage and limits",
+                comment: "Spend limit button tooltip."
+            )
+        case .switchModel: return String(localized: "Choose another model in Settings › Models", comment: "Spend limit button tooltip.")
+        case .switchElfModel:
+            return String(
+                localized: "Choose another model in this Elf's settings",
+                comment: "Spend limit button tooltip."
+            )
+        case .openUsageAndLimits: return String(localized: "Open Settings › Usage and limits", comment: "Spend limit button tooltip.")
         }
     }
 
@@ -2928,7 +2996,9 @@ struct ReplyScreenStepsAndStopView: View {
                     }
                     .buttonStyle(.plain)
                     .pointerCursor()
-                    .help(isExpanded ? "Hide the steps" : "Show every step")
+                    .help(isExpanded
+                          ? String(localized: "Hide the steps", comment: "Chat: tooltip that folds a reply's screen steps.")
+                          : String(localized: "Show every step", comment: "Chat: tooltip that unfolds a reply's screen steps."))
                 }
                 if showsEveryStep {
                     ForEach(Array(screenSteps.enumerated()), id: \.offset) { stepIndex, stepDescription in
@@ -2962,9 +3032,17 @@ struct ReplyScreenStepsAndStopView: View {
     /// Where the reply stopped, said plainly.
     static func stopNote(stepCount: Int) -> String {
         switch stepCount {
-        case 0: return "You stopped it here"
-        case 1: return "You stopped it here, after 1 step on screen"
-        default: return "You stopped it here, after \(stepCount) steps on screen"
+        case 0: return String(localized: "You stopped it here", comment: "Chat: where the user stopped a reply.")
+        case 1:
+            return String(
+                localized: "You stopped it here, after 1 step on screen",
+                comment: "Chat: where the user stopped a reply after one step."
+            )
+        default:
+            return String(
+                localized: "You stopped it here, after \(stepCount) steps on screen",
+                comment: "Chat: where the user stopped a reply; how many screen steps."
+            )
         }
     }
 }
@@ -3080,7 +3158,10 @@ private struct ChatComposerElfPicker: View {
 
     /// Who the next message goes to, as the picker's tooltip and its name for VoiceOver.
     private var pickerHelp: String {
-        chosenElf.map { "Sending to \($0.configuration.identity.name)" } ?? "Who answers: by name, or the main Elf"
+        chosenElf.map { (chosenElf: Elf) -> String in
+            let chosenElfName = chosenElf.configuration.identity.name
+            return String(localized: "Sending to \(chosenElfName)", comment: "Composer Elf picker tooltip; the chosen Elf's name.")
+        } ?? String(localized: "Who answers: by name, or the main Elf", comment: "Composer Elf picker tooltip when no Elf is chosen.")
     }
 
     var body: some View {

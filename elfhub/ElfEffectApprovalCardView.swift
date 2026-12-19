@@ -104,7 +104,10 @@ struct ElfAlwaysAllowedSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if !alwaysAllowedEntries.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    LayerFieldLabel(text: "Always allowed")
+                    LayerFieldLabel(text: String(
+                        localized: "Always allowed",
+                        comment: "Elf page: heading of the list of always-allowed effects."
+                    ))
                     Text("Done without asking unless it read something from outside.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)

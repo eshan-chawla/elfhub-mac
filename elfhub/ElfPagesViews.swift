@@ -102,7 +102,9 @@ struct ElfSettingsSheet: View {
         VStack(spacing: 0) {
             ElfPageHeader(
                 elf: elfEditor.elf,
-                subtitle: elfEditor.isMainElf ? "Your main Elf's settings" : "Settings"
+                subtitle: elfEditor.isMainElf
+                    ? String(localized: "Your main Elf's settings", comment: "Elf settings sheet: subtitle for the main Elf.")
+                    : String(localized: "Settings", comment: "Elf settings sheet: subtitle for a side Elf.")
             ) {
                 Button("Done") { dismiss() }
                     .dsPrimaryButtonStyle(size: .small)
@@ -160,7 +162,7 @@ struct ElfFilesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                LayerFieldLabel(text: "Files")
+                LayerFieldLabel(text: String(localized: "Files", comment: "Elf page: heading of the Files card."))
                 Spacer()
                 Button("Show in Finder") { elfEditor.revealHomeInFinder() }
                     .dsGhostButtonStyle(size: .small)
@@ -263,7 +265,14 @@ private struct ElfFileRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let latestChangeDate {
-                    DSStatusBadge(text: "Changed by the Elf \(latestChangeDate.formatted(.relative(presentation: .named)))", tone: .neutral)
+                    let relativeChangeDateText = latestChangeDate.formatted(.relative(presentation: .named))
+                    DSStatusBadge(
+                        text: String(
+                            localized: "Changed by the Elf \(relativeChangeDateText)",
+                            comment: "Elf page › Files: badge on a file the Elf changed, with when."
+                        ),
+                        tone: .neutral
+                    )
                 }
                 Spacer(minLength: 8)
                 Text(fileEntry.modifiedAt.formatted(.relative(presentation: .named)))
@@ -307,13 +316,20 @@ struct ElfFilePreviewSheet: View {
 
     private var previewText: String {
         guard let fileURL, let fileData = try? Data(contentsOf: fileURL) else {
-            return "This file can't be read."
+            return String(localized: "This file can't be read.", comment: "Elf file preview: the file couldn't be read.")
         }
         guard let fileText = String(data: fileData, encoding: .utf8) else {
-            return "This isn't a text file (\(ByteCountFormatter.string(fromByteCount: fileEntry.byteCount, countStyle: .file)))."
+            let fileSizeText = ByteCountFormatter.string(fromByteCount: fileEntry.byteCount, countStyle: .file)
+            return String(
+                localized: "This isn't a text file (\(fileSizeText)).",
+                comment: "Elf file preview: the file isn't text; shows its size."
+            )
         }
         guard fileText.count > Self.previewCharacterLimit else { return fileText }
-        return String(fileText.prefix(Self.previewCharacterLimit)) + "\n\n… (open it in Finder for the rest)"
+        return String(fileText.prefix(Self.previewCharacterLimit)) + "\n\n" + String(
+            localized: "… (open it in Finder for the rest)",
+            comment: "Elf file preview: added after a long file's start."
+        )
     }
 
     var body: some View {
@@ -398,7 +414,10 @@ struct MainElfCaptainPage: View {
         MainAppPage {
             ElfPageHeader(
                 elf: elfEditor.elf,
-                subtitle: "Your main Elf. It talks with you, remembers what matters to you, and hands longer work to your other Elfs.",
+                subtitle: String(
+                    localized: "Your main Elf. It talks with you, remembers what matters to you, and hands longer work to your other Elfs.",
+                    comment: "Main Elf page: subtitle."
+                ),
                 avatarSize: 48
             ) {
                 HStack(spacing: 8) {
@@ -440,7 +459,7 @@ struct MainElfCaptainPage: View {
     private var yourElfsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                LayerFieldLabel(text: "Your Elfs")
+                LayerFieldLabel(text: String(localized: "Your Elfs", comment: "Main Elf page: heading of the side Elfs card."))
                 Spacer()
                 Button("Add an Elf") { isShowingNewElfSheet = true }
                     .dsGhostButtonStyle(size: .small)
@@ -465,7 +484,7 @@ struct MainElfCaptainPage: View {
 
     private var handedOutCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LayerFieldLabel(text: "Handed out")
+            LayerFieldLabel(text: String(localized: "Handed out", comment: "Main Elf page: heading of the handed-out work card."))
             Text("Longer work \(elfEditor.elf.configuration.identity.name) gave your other Elfs, newest first. It tells you when each is done.")
                 .font(DS.Typography.small)
                 .foregroundColor(DS.Colors.textTertiary)
@@ -500,10 +519,14 @@ struct MainElfCaptainPage: View {
         let keeperWrittenLines = mainElfMemoryKeeper.memoryState.keeperWrittenLines
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                LayerFieldLabel(text: "Memory")
+                LayerFieldLabel(text: String(localized: "Memory", comment: "Main Elf page: heading of the Memory card."))
                 Spacer()
                 if buildsMemoryFromChats {
-                    Button(mainElfMemoryKeeper.isUpdating ? "Updating…" : "Update memory now") {
+                    Button(
+                        mainElfMemoryKeeper.isUpdating
+                            ? String(localized: "Updating…", comment: "Main Elf page › Memory: button while memory updates.")
+                            : String(localized: "Update memory now", comment: "Main Elf page › Memory: button to update memory.")
+                    ) {
                         Task {
                             await mainElfMemoryKeeper.updateNow()
                             elfEditor.reload()
@@ -531,13 +554,19 @@ struct MainElfCaptainPage: View {
 
             if !buildsMemoryFromChats {
                 HStack(spacing: 8) {
-                    DSStatusBadge(text: "Off", tone: .neutral)
+                    DSStatusBadge(text: String(
+                        localized: "Off",
+                        comment: "Main Elf page › Memory: badge when memory is off."
+                    ), tone: .neutral)
                     Button("Turn on") { buildsMemoryFromChats = true }
                         .dsGhostButtonStyle(size: .small)
                 }
             } else if mainElfMemoryKeeper.isMemoryFull {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSStatusBadge(text: "Memory full", tone: .warning)
+                    DSStatusBadge(text: String(
+                        localized: "Memory full",
+                        comment: "Main Elf page › Memory: badge when memory is full."
+                    ), tone: .warning)
                     Text("New chats aren't added. Press Edit and remove notes you no longer need.")
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textTertiary)
@@ -545,7 +574,10 @@ struct MainElfCaptainPage: View {
                 }
             } else if mainElfMemoryKeeper.hasRepeatedFailures {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSStatusBadge(text: "Couldn't update", tone: .warning)
+                    DSStatusBadge(
+                        text: String(localized: "Couldn't update", comment: "Main Elf page › Memory: badge after repeated failures."),
+                        tone: .warning
+                    )
                     Text("Check your model in Settings › Models.")
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textTertiary)
@@ -553,22 +585,55 @@ struct MainElfCaptainPage: View {
                 }
             }
 
-            memorySection(title: "About you", lines: userNotesSections.aboutYouLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. It notes what you tell it about yourself.")
-            memorySection(title: "What you've talked about", lines: userNotesSections.talkedAboutLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. Each chat is added half an hour after it goes quiet.")
+            memorySection(
+                title: String(localized: "About you", comment: "Main Elf page › Memory: section heading."),
+                lines: userNotesSections.aboutYouLines,
+                keeperWrittenLines: keeperWrittenLines,
+                emptyText: String(
+                    localized: "Nothing yet. It notes what you tell it about yourself.",
+                    comment: "Main Elf page › Memory: About you section is empty."
+                )
+            )
+            memorySection(
+                title: String(localized: "What you've talked about", comment: "Main Elf page › Memory: section heading."),
+                lines: userNotesSections.talkedAboutLines,
+                keeperWrittenLines: keeperWrittenLines,
+                emptyText: String(
+                    localized: "Nothing yet. Each chat is added half an hour after it goes quiet.",
+                    comment: "Main Elf page › Memory: talked-about section is empty."
+                )
+            )
             if !userNotesSections.otherLines.isEmpty {
-                memorySection(title: "Other notes", lines: userNotesSections.otherLines, keeperWrittenLines: keeperWrittenLines, emptyText: "")
+                memorySection(
+                    title: String(localized: "Other notes", comment: "Main Elf page › Memory: section heading."),
+                    lines: userNotesSections.otherLines,
+                    keeperWrittenLines: keeperWrittenLines,
+                    emptyText: ""
+                )
             }
         }
     }
 
     private var memoryStatusLine: String {
         guard buildsMemoryFromChats else {
-            return "Memory is off: \(elfEditor.elf.configuration.identity.name) keeps only notes it writes itself."
+            let elfName = elfEditor.elf.configuration.identity.name
+            return String(
+                localized: "Memory is off: \(elfName) keeps only notes it writes itself.",
+                comment: "Main Elf page › Memory: status line when memory is off."
+            )
         }
         guard let lastUpdate = mainElfMemoryKeeper.memoryState.lastUpdate else {
-            return "Not updated yet. Half an hour after a chat goes quiet, it's added here (sent once to your model)."
+            return String(
+                localized: "Not updated yet. Half an hour after a chat goes quiet, it's added here (sent once to your model).",
+                comment: "Main Elf page › Memory: status line before the first update."
+            )
         }
-        return "Last updated \(lastUpdate.date.formatted(.relative(presentation: .named))) from \u{201C}\(lastUpdate.conversationTitle)\u{201D}."
+        let relativeUpdateDateText = lastUpdate.date.formatted(.relative(presentation: .named))
+        let conversationTitle = lastUpdate.conversationTitle
+        return String(
+            localized: "Last updated \(relativeUpdateDateText) from \u{201C}\(conversationTitle)\u{201D}.",
+            comment: "Main Elf page › Memory: when memory was last updated, and from which chat."
+        )
     }
 
     /// What the tooltip on a memory line says about where it came from: the chat, the day and,
@@ -578,12 +643,27 @@ struct MainElfCaptainPage: View {
         if let record = keeperWrittenLines[MainElfMemoryEditor.lineHash(line.rawLine)] {
             let dateText = record.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
             let titleText = line.source?.conversationTitle ?? record.conversationTitle
-            let origin = titleText.map { "From \u{201C}\($0)\u{201D}" } ?? "From a chat"
-            return "\(origin), \(dateText) \u{2014} you said \u{201C}\(record.quote)\u{201D}"
+            let quote = record.quote
+            if let titleText {
+                return String(
+                    localized: "From \u{201C}\(titleText)\u{201D}, \(dateText) \u{2014} you said \u{201C}\(quote)\u{201D}",
+                    comment: "Memory line tooltip: the chat it came from, the day, and the user's words."
+                )
+            }
+            return String(
+                localized: "From a chat, \(dateText) \u{2014} you said \u{201C}\(quote)\u{201D}",
+                comment: "Memory line tooltip: an untitled chat, the day, and the user's words."
+            )
         }
         guard let source = line.source else { return nil }
-        let origin = source.conversationTitle.map { "From \u{201C}\($0)\u{201D}" } ?? "From a chat"
-        return "\(origin), \(source.dateText)"
+        let sourceDateText = source.dateText
+        if let conversationTitle = source.conversationTitle {
+            return String(
+                localized: "From \u{201C}\(conversationTitle)\u{201D}, \(sourceDateText)",
+                comment: "Memory line tooltip: the chat it came from and the day."
+            )
+        }
+        return String(localized: "From a chat, \(sourceDateText)", comment: "Memory line tooltip: an untitled chat and the day.")
     }
 
     private func memorySection(title: String, lines: [UserNotesLine], keeperWrittenLines: [String: MainElfMemoryLineRecord], emptyText: String) -> some View {
@@ -705,7 +785,15 @@ private struct ElfRosterStatusRow: View {
                     Text(elf.configuration.identity.name)
                         .font(DS.Typography.bodyMedium)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(currentTask?.displayTitle ?? (elf.configuration.identity.description.isEmpty ? "Nothing to do right now." : elf.configuration.identity.description))
+                    Text(
+                        currentTask?.displayTitle
+                            ?? (elf.configuration.identity.description.isEmpty
+                                ? String(
+                                    localized: "Nothing to do right now.",
+                                    comment: "Elf row: shown when the Elf has no task or description."
+                                )
+                                : elf.configuration.identity.description)
+                    )
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(1)
@@ -732,11 +820,19 @@ private struct ElfRosterStatusRow: View {
     @ViewBuilder
     private var statusBadge: some View {
         switch currentTask?.status {
-        case .running?: DSStatusBadge(text: "Working", tone: .info)
+        case .running?: DSStatusBadge(text: String(localized: "Working", comment: "Elf row badge: the Elf is working."), tone: .info)
         // The same words as each task's own row (ElfTaskRow).
-        case .needsInput?: DSStatusBadge(text: "Has a question", tone: .warning)
-        case .queued?: DSStatusBadge(text: "Waiting to start", tone: .neutral)
-        default: DSStatusBadge(text: "Idle", tone: .neutral)
+        case .needsInput?:
+            DSStatusBadge(text: String(
+                localized: "Has a question",
+                comment: "Elf row badge: the Elf has a question."
+            ), tone: .warning)
+        case .queued?:
+            DSStatusBadge(text: String(
+                localized: "Waiting to start",
+                comment: "Elf row badge: the task waits to start."
+            ), tone: .neutral)
+        default: DSStatusBadge(text: String(localized: "Idle", comment: "Elf row badge: the Elf is idle."), tone: .neutral)
         }
     }
 }

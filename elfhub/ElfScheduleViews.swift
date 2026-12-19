@@ -50,22 +50,45 @@ nonisolated enum ElfScheduleRowText {
         var timingLine: String
         switch schedule.timing {
         case .once(let dueDate):
-            timingLine = "Once, \(dateAndTimeText(dueDate, timeZone: timeZone, locale: locale))"
+            let dueDateText = dateAndTimeText(dueDate, timeZone: timeZone, locale: locale)
+            timingLine = String(
+                localized: "Once, \(dueDateText)",
+                comment: "Scheduled card: timing of a one-time schedule; a date and time."
+            )
         case .daily(let hour, let minute):
-            timingLine = "Every day at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+            let timeOfDay = timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale)
+            timingLine = String(
+                localized: "Every day at \(timeOfDay)",
+                comment: "Scheduled card: timing of a daily schedule; a time of day."
+            )
         case .weekdays(let hour, let minute):
-            timingLine = "Weekdays at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+            let timeOfDay = timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale)
+            timingLine = String(
+                localized: "Weekdays at \(timeOfDay)",
+                comment: "Scheduled card: timing of a weekday schedule; a time of day."
+            )
         case .weekly(let weekday, let hour, let minute):
             var weekdayLocaleCalendar = Calendar(identifier: .gregorian)
             weekdayLocaleCalendar.locale = locale
             let weekdayName = weekdayLocaleCalendar.weekdaySymbols[(weekday - 1) % 7]
-            timingLine = "Every \(weekdayName) at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+            let timeOfDay = timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale)
+            timingLine = String(
+                localized: "Every \(weekdayName) at \(timeOfDay)",
+                comment: "Scheduled card: timing of a weekly schedule; a weekday, then a time."
+            )
         }
         if timeZone.identifier != TimeZone.current.identifier {
-            timingLine += " (\(schedule.timeZoneIdentifier) time)"
+            timingLine = String(
+                localized: "\(timingLine) (\(schedule.timeZoneIdentifier) time)",
+                comment: "Scheduled card: timing followed by the schedule's own time zone."
+            )
         }
         if case .watch(let watch) = schedule.kind {
-            return "Checks \(watchedThingName(of: watch.target)) · \(timingLine)"
+            let watchedName = watchedThingName(of: watch.target)
+            return String(
+                localized: "Checks \(watchedName) · \(timingLine)",
+                comment: "Scheduled card: a watch's line; a file or site name, then its timing."
+            )
         }
         return timingLine
     }
@@ -81,81 +104,119 @@ nonisolated enum ElfScheduleRowText {
     }
 
     static func nextLine(for schedule: ElfSchedule, isRunning: Bool, locale: Locale) -> String {
-        if isRunning { return "Running now" }
-        if schedule.isPaused { return "Paused" }
-        guard let nextDueAt = schedule.nextDueAt else { return "Done" }
-        return "Next \(dateAndTimeText(nextDueAt, timeZone: schedule.timeZone, locale: locale))"
+        if isRunning { return String(localized: "Running now", comment: "Scheduled card: a schedule running at the moment.") }
+        if schedule.isPaused { return String(localized: "Paused", comment: "Scheduled card: a paused schedule.") }
+        guard let nextDueAt = schedule.nextDueAt else {
+            return String(localized: "Done", comment: "Scheduled card: a schedule with no further runs.")
+        }
+        let nextDueText = dateAndTimeText(nextDueAt, timeZone: schedule.timeZone, locale: locale)
+        return String(localized: "Next \(nextDueText)", comment: "Scheduled card: when a schedule runs next; a date and time.")
     }
 
     static func lastRunLine(for runRecord: ElfScheduleRunRecord, timeZone: TimeZone, locale: Locale, now: Date = Date()) -> String {
         let whenText = dateAndTimeText(runRecord.dueAt ?? runRecord.recordedAt, timeZone: timeZone, locale: locale)
         switch runRecord.outcome {
         case .ranNow:
-            return "Run now \(dateAndTimeText(runRecord.recordedAt, timeZone: timeZone, locale: locale))"
+            let ranNowText = dateAndTimeText(runRecord.recordedAt, timeZone: timeZone, locale: locale)
+            return String(localized: "Run now \(ranNowText)", comment: "Scheduled card: last run started by Run now; a date and time.")
         case .checkedNoChange:
             // A check made today needs no date; an older one does, so a quiet watch's age is clear.
             let checkedAt = runRecord.dueAt ?? runRecord.recordedAt
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
             if calendar.isDate(checkedAt, inSameDayAs: now) {
-                return "Checked \(timeText(checkedAt, timeZone: timeZone, locale: locale)), no change"
+                let checkedTimeText = timeText(checkedAt, timeZone: timeZone, locale: locale)
+                return String(
+                    localized: "Checked \(checkedTimeText), no change",
+                    comment: "Scheduled card: a watch's last check today; a time."
+                )
             }
-            return "Checked \(whenText), no change"
+            return String(localized: "Checked \(whenText), no change", comment: "Scheduled card: a watch's last check; a date and time.")
         case .checkFailed(let reason):
-            return "Couldn't check \(whenText): \(reason)"
+            return String(
+                localized: "Couldn't check \(whenText): \(reason)",
+                comment: "Scheduled card: a watch's failed check; a date and time, then why."
+            )
         case .firedOnTime:
-            return "\(whenText) · on time"
+            return String(localized: "\(whenText) · on time", comment: "Scheduled card: last run happened on time.")
         case .firedLate(let secondsLate):
-            return "\(whenText) · \(lateness(secondsLate: secondsLate))"
+            let latenessText = lateness(secondsLate: secondsLate)
+            return String(localized: "\(whenText) · \(latenessText)", comment: "Scheduled card: last run's time, then how late it was.")
         case .skipped(.missed):
-            return "\(whenText) · skipped: the Mac was asleep or elfhub was closed"
+            return String(
+                localized: "\(whenText) · skipped: the Mac was asleep or elfhub was closed",
+                comment: "Scheduled card: run skipped while the Mac slept."
+            )
         case .skipped(.previousRunStillGoing):
-            return "\(whenText) · skipped: the last run was still going"
+            return String(
+                localized: "\(whenText) · skipped: the last run was still going",
+                comment: "Scheduled card: run skipped as the previous one ran."
+            )
         case .skipped(.previousRunWaitsForYourAnswer(let sentence)):
-            return "\(whenText) · skipped: \(sentence)"
+            return String(localized: "\(whenText) · skipped: \(sentence)", comment: "Scheduled card: run skipped; then why.")
         case .skipped(.scheduleChangedBeforeStart):
-            return "\(whenText) · not started: the schedule changed"
+            return String(
+                localized: "\(whenText) · not started: the schedule changed",
+                comment: "Scheduled card: run not started as the schedule changed."
+            )
         case .skipped(.pausedBeforeStart):
-            return "\(whenText) · not started: paused"
+            return String(localized: "\(whenText) · not started: paused", comment: "Scheduled card: run not started as it was paused.")
         case .skipped(.couldNotStart(let reason)):
-            return "\(whenText) · couldn't start: \(reason)"
+            return String(localized: "\(whenText) · couldn't start: \(reason)", comment: "Scheduled card: run couldn't start; then why.")
         }
     }
 
     /// Said on the card for a schedule made from a newer elfhub's template: its runs are refused.
     static func templateNote(for schedule: ElfSchedule) -> String? {
         guard let template = schedule.template, !template.isRecognized else { return nil }
-        return "Made by a newer elfhub — update to run it"
+        return String(localized: "Made by a newer elfhub — update to run it", comment: "Scheduled card: schedule from a newer app version.")
     }
 
     /// What stays on the card when the user wasn't told: the reminder's name, or that a watch couldn't check.
     static func undeliveredLine(for schedule: ElfSchedule, notice: ElfScheduleUndeliveredNotice) -> String {
         switch notice.kind {
-        case .reminder: "Missed: \(schedule.title)"
-        case .watchCheckFailed: "Missed: couldn't check \(schedule.title)"
+        case .reminder: String(localized: "Missed: \(schedule.title)", comment: "Scheduled card: a reminder the user wasn't told about.")
+        case .watchCheckFailed:
+            String(
+                localized: "Missed: couldn't check \(schedule.title)",
+                comment: "Scheduled card: a watch whose failed check wasn't shown."
+            )
         }
     }
 
     static func lateness(secondsLate: Int) -> String {
         let totalMinutes = max(1, Int((Double(secondsLate) / 60).rounded()))
         if totalMinutes < 60 {
-            return "late by \(totalMinutes) min"
+            return String(localized: "late by \(totalMinutes) min", comment: "Scheduled card: how late a run was, in minutes.")
         }
         if totalMinutes < 24 * 60 {
             let hours = totalMinutes / 60
             let remainingMinutes = totalMinutes % 60
-            return remainingMinutes == 0 ? "late by \(hours) h" : "late by \(hours) h \(remainingMinutes) min"
+            return remainingMinutes == 0
+                ? String(localized: "late by \(hours) h", comment: "Scheduled card: how late a run was, in hours.")
+                : String(
+                    localized: "late by \(hours) h \(remainingMinutes) min",
+                    comment: "Scheduled card: how late a run was, in hours and minutes."
+                )
         }
         let days = max(1, Int((Double(secondsLate) / 86_400).rounded()))
-        return days == 1 ? "late by 1 day" : "late by \(days) days"
+        return days == 1
+            ? String(localized: "late by 1 day", comment: "Scheduled card: a run was a day late.")
+            : String(localized: "late by \(days) days", comment: "Scheduled card: how late a run was, in days.")
     }
 }
 
 /// The card's notice for when the user has turned notifications off for elfhub.
 nonisolated enum ElfScheduleNotificationsOffNotice {
-    static let message = "Notifications are off for elfhub"
-    static let explanation = "A reminder is still spoken, but no banner shows. Turn them on to be told when you're away."
-    static let buttonTitle = "Open System Settings"
+    static let message = String(
+        localized: "Notifications are off for elfhub",
+        comment: "Scheduled card: notice when notifications are off."
+    )
+    static let explanation = String(
+        localized: "A reminder is still spoken, but no banner shows. Turn them on to be told when you're away.",
+        comment: "Scheduled card: explanation under the notifications-off notice."
+    )
+    static let buttonTitle = String(localized: "Open System Settings", comment: "Scheduled card: button on the notifications-off notice.")
 
     /// The Notifications pane, on elfhub's own entry when the app's bundle id is known.
     static func settingsURL(bundleIdentifier: String?) -> URL {
@@ -174,6 +235,16 @@ nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Eq
     case weekly = "Every week"
 
     var id: String { rawValue }
+
+    /// The choice's name in the Repeat pickers.
+    var displayName: String {
+        switch self {
+        case .once: return String(localized: "Once", comment: "Schedule sheets: Repeat choice for a one-time schedule.")
+        case .daily: return String(localized: "Every day", comment: "Schedule sheets: Repeat choice for a daily schedule.")
+        case .weekdays: return String(localized: "Weekdays", comment: "Schedule sheets: Repeat choice for weekdays only.")
+        case .weekly: return String(localized: "Every week", comment: "Schedule sheets: Repeat choice for a weekly schedule.")
+        }
+    }
 }
 
 /// What the edit sheet changes. The id and the revision stay as they were; the
@@ -341,7 +412,7 @@ struct ElfSchedulesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                LayerFieldLabel(text: "Scheduled")
+                LayerFieldLabel(text: String(localized: "Scheduled", comment: "Elf page: heading of the Scheduled card."))
                 Spacer()
                 // The template is the main Elf's: its brief reads the calendar, reminders and every Elf's open tasks.
                 if elfIdentifier == ElfManager.mainElfIdentifier {
@@ -498,10 +569,10 @@ struct ElfScheduleRow: View {
                     .lineLimit(1)
                 DSStatusBadge(text: kindBadgeText, tone: .neutral)
                 if schedule.isPaused {
-                    DSStatusBadge(text: "Paused", tone: .neutral)
+                    DSStatusBadge(text: String(localized: "Paused", comment: "Scheduled card: badge on a paused schedule."), tone: .neutral)
                 }
                 if isRunning {
-                    DSStatusBadge(text: "Running", tone: .info)
+                    DSStatusBadge(text: String(localized: "Running", comment: "Scheduled card: badge on a running schedule."), tone: .info)
                 }
                 Spacer()
                 Toggle("On", isOn: Binding(
@@ -594,9 +665,9 @@ struct ElfScheduleRow: View {
 
     private var kindBadgeText: String {
         switch schedule.kind {
-        case .reminder: "Reminder"
-        case .task: "Task"
-        case .watch: "Watch"
+        case .reminder: String(localized: "Reminder", comment: "Scheduled card: badge for a reminder.")
+        case .task: String(localized: "Task", comment: "Scheduled card: badge for a scheduled task.")
+        case .watch: String(localized: "Watch", comment: "Scheduled card: badge for a watch on a file or page.")
         }
     }
 
@@ -647,8 +718,10 @@ struct ElfScheduleEditSheet: View {
 
     /// The same words the Add form uses for each kind.
     private var wordsFieldLabel: String {
-        if draft.isReminder { return "Reminder" }
-        return draft.isWatch ? "What to do when it changes (optional)" : "What to do"
+        if draft.isReminder { return String(localized: "Reminder", comment: "Edit schedule sheet: label of a reminder's words.") }
+        return draft.isWatch
+            ? String(localized: "What to do when it changes (optional)", comment: "Edit schedule sheet: label of a watch's instruction.")
+            : String(localized: "What to do", comment: "Edit schedule sheet: label of a task's instruction.")
     }
 
     var body: some View {
@@ -657,7 +730,7 @@ struct ElfScheduleEditSheet: View {
                 .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
 
-            DSLabelledField(label: "Name") {
+            DSLabelledField(label: String(localized: "Name", comment: "Edit schedule sheet: label of the name field.")) {
                 TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
@@ -668,7 +741,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.isWatch {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSFieldLabel("Notify me")
+                    DSFieldLabel(String(localized: "Notify me", comment: "Edit schedule sheet: label of a watch's notify picker."))
                     Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
                         Text("Only when it changes").tag(true)
                         Text("After every check").tag(false)
@@ -678,10 +751,10 @@ struct ElfScheduleEditSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Repeat")
+                DSFieldLabel(String(localized: "Repeat", comment: "Edit schedule sheet: label of the repeat picker."))
                 Picker("Repeat", selection: $draft.repeatChoice) {
                     ForEach(ElfScheduleRepeatChoice.allCases) { repeatChoice in
-                        Text(repeatChoice.rawValue).tag(repeatChoice)
+                        Text(repeatChoice.displayName).tag(repeatChoice)
                     }
                 }
                 .labelsHidden()
@@ -689,7 +762,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.repeatChoice == .weekly {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSFieldLabel("Day")
+                    DSFieldLabel(String(localized: "Day", comment: "Edit schedule sheet: label of the day picker."))
                     Picker("Day", selection: $draft.weekday) {
                         ForEach(1...7, id: \.self) { weekdayNumber in
                             Text(weekdayNames[weekdayNumber - 1]).tag(weekdayNumber)
@@ -701,7 +774,7 @@ struct ElfScheduleEditSheet: View {
             }
             if draft.repeatChoice == .once {
                 VStack(alignment: .leading, spacing: 6) {
-                    DSFieldLabel("Day")
+                    DSFieldLabel(String(localized: "Day", comment: "Edit schedule sheet: label of the day picker."))
                     DatePicker("Day", selection: $draft.onceDay, displayedComponents: .date)
                         .labelsHidden()
                         .environment(\.timeZone, schedule.timeZone)
@@ -709,7 +782,7 @@ struct ElfScheduleEditSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Time")
+                DSFieldLabel(String(localized: "Time", comment: "Edit schedule sheet: label of the time picker."))
                 DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
                     .labelsHidden()
                     .environment(\.timeZone, schedule.timeZone)
@@ -748,7 +821,10 @@ struct ElfScheduleEditSheet: View {
         }
         switch draft.applied(to: schedule, now: Date()) {
         case .failure:
-            errorMessage = "That time has passed. Pick a later one."
+            errorMessage = String(
+                localized: "That time has passed. Pick a later one.",
+                comment: "Edit schedule sheet: error when the chosen time is past."
+            )
         case .success(let editedSchedule):
             do {
                 try elfScheduleRunner.update(editedSchedule)

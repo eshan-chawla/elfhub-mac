@@ -19,7 +19,7 @@ import SwiftUI
 /// the main window and nothing treats it as one.
 @MainActor
 enum AboutWindowPresenter {
-    static let aboutWindowTitle = "About elfhub"
+    static let aboutWindowTitle = String(localized: "About elfhub", comment: "Title of the About window.")
 
     private static var aboutWindow: NSWindow?
 
@@ -96,8 +96,10 @@ struct AboutView: View {
     /// nothing at all when the bundle has no version to show.
     static func versionLine(shortVersion: String?, buildNumber: String?) -> String {
         guard let shortVersion else { return "" }
-        guard let buildNumber else { return "Version \(shortVersion)" }
-        return "Version \(shortVersion) (\(buildNumber))"
+        guard let buildNumber else {
+            return String(localized: "Version \(shortVersion)", comment: "About window: version line without a build number.")
+        }
+        return String(localized: "Version \(shortVersion) (\(buildNumber))", comment: "About window: version line with the build number.")
     }
 }
 

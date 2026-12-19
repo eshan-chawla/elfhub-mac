@@ -245,7 +245,10 @@ struct SettingsMoreDisclosure<Content: View>: View {
     @State private var isOpen = false
     @State private var isHovering = false
 
-    init(title: String = "More", @ViewBuilder content: @escaping () -> Content) {
+    init(
+        title: String = String(localized: "More", comment: "Settings: default title of a disclosure that shows more rows."),
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.title = title
         self.content = content
     }
@@ -271,7 +274,9 @@ struct SettingsMoreDisclosure<Content: View>: View {
             .pointerCursor()
             .onHover { isHovering = $0 }
             .accessibilityLabel(title)
-            .accessibilityValue(isOpen ? "expanded" : "collapsed")
+            .accessibilityValue(isOpen
+                ? String(localized: "expanded", comment: "Settings: accessibility value of an open More disclosure.")
+                : String(localized: "collapsed", comment: "Settings: accessibility value of a closed More disclosure."))
 
             if isOpen {
                 VStack(alignment: .leading, spacing: 0) {

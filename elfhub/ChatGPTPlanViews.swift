@@ -73,15 +73,30 @@ struct ChatGPTPlanEditor: View {
     private func signedOutContent(signInExpired: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(signInExpired
-                 ? "Your ChatGPT sign-in has expired. Continue with ChatGPT to keep using your plan."
-                 : "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately.")
+                 ? String(
+                     localized: "Your ChatGPT sign-in has expired. Continue with ChatGPT to keep using your plan.",
+                     comment: "ChatGPT plan card: signed out because the sign-in expired."
+                 )
+                 : String(
+                     localized: "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately.",
+                     comment: "ChatGPT plan card: explanation while signed out."
+                 ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 ContinueWithChatGPTButton { chatGPTPlanAccount.startSignIn() }
                 if chatGPTPlanAccount.hasSavedRegistration {
-                    linkButton("Use a different ChatGPT account", help: "Signs in with another ChatGPT account or workspace") {
+                    linkButton(
+                        String(
+                            localized: "Use a different ChatGPT account",
+                            comment: "ChatGPT plan card: link to sign in with another account."
+                        ),
+                        help: String(
+                            localized: "Signs in with another ChatGPT account or workspace",
+                            comment: "ChatGPT plan card: tooltip of the different-account link."
+                        )
+                    ) {
                         chatGPTPlanAccount.startSignIn(asDifferentAccount: true)
                     }
                 }
@@ -103,7 +118,15 @@ struct ChatGPTPlanEditor: View {
 
     private func planUseNotAllowedContent(email: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Signed in\(email.map { " as \($0)" } ?? ""), but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
+            Text(email.map {
+                String(
+                    localized: "Signed in as \($0), but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.",
+                    comment: "ChatGPT plan card: signed in (with the account's email) but plan use was refused."
+                )
+            } ?? String(
+                localized: "Signed in, but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.",
+                comment: "ChatGPT plan card: signed in but plan use was refused."
+            ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -111,7 +134,13 @@ struct ChatGPTPlanEditor: View {
                 ContinueWithChatGPTButton { chatGPTPlanAccount.startSignIn(requestingPlanConsent: true) }
                 signOutButton
             }
-            linkButton("Use a different ChatGPT account", help: "Signs in with another ChatGPT account or workspace") {
+            linkButton(
+                String(localized: "Use a different ChatGPT account", comment: "ChatGPT plan card: link to sign in with another account."),
+                help: String(
+                    localized: "Signs in with another ChatGPT account or workspace",
+                    comment: "ChatGPT plan card: tooltip of the different-account link."
+                )
+            ) {
                 chatGPTPlanAccount.startSignIn(asDifferentAccount: true)
             }
         }
@@ -120,7 +149,8 @@ struct ChatGPTPlanEditor: View {
     private func signedInContent(email: String?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text(email.map { "Signed in as \($0)" } ?? "Signed in")
+                Text(email.map { String(localized: "Signed in as \($0)", comment: "ChatGPT plan card: the signed-in account's email.") }
+                     ?? String(localized: "Signed in", comment: "ChatGPT plan card: signed in, no email known."))
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                     .lineLimit(1)
@@ -134,11 +164,19 @@ struct ChatGPTPlanEditor: View {
             HStack(spacing: 6) {
                 Image(systemName: isPlanTheActiveModel ? "checkmark.seal.fill" : "checkmark.seal")
                     .foregroundColor(isPlanTheActiveModel ? DS.Colors.success : DS.Colors.textTertiary)
-                Text(isPlanTheActiveModel ? "Using ChatGPT plan" : "ChatGPT plan ready — not in use")
+                Text(isPlanTheActiveModel
+                     ? String(localized: "Using ChatGPT plan", comment: "ChatGPT plan card: the plan is the active model.")
+                     : String(localized: "ChatGPT plan ready — not in use", comment: "ChatGPT plan card: signed in, another model active."))
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .foregroundColor(isPlanTheActiveModel ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                 Spacer()
-                linkButton("Manage usage", help: "Opens ChatGPT's usage settings in your browser") {
+                linkButton(
+                    String(localized: "Manage usage", comment: "ChatGPT plan card: link to ChatGPT's usage settings."),
+                    help: String(
+                        localized: "Opens ChatGPT's usage settings in your browser",
+                        comment: "ChatGPT plan card: tooltip of the Manage usage link."
+                    )
+                ) {
                     NSWorkspace.shared.open(ChatGPTPlanOAuthConstants.manageUsageURL)
                 }
             }
@@ -192,14 +230,23 @@ struct ChatGPTPlanEditor: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                 Text(planCooldown.reason == .chatGPTPlanUnavailable(.notEligible)
-                     ? "Your ChatGPT plan can't be used here"
-                     : "Usage limit reached")
+                     ? String(
+                         localized: "Your ChatGPT plan can't be used here",
+                         comment: "ChatGPT plan card: notice title, plan not eligible."
+                     )
+                     : String(localized: "Usage limit reached", comment: "ChatGPT plan card: notice title, plan's usage limit reached."))
                     .font(DS.Typography.interface(size: 12, weight: .semibold))
             }
             .foregroundColor(DS.Colors.warning)
             Text(answeringInsteadConfiguration.map {
-                "elfhub is answering with \($0.displayName) for now and will try your ChatGPT plan again in about an hour."
-            } ?? "Add a fallback under Language model to keep answering meanwhile.")
+                String(
+                    localized: "elfhub is answering with \($0.displayName) for now and will try your ChatGPT plan again in about an hour.",
+                    comment: "ChatGPT plan card: which fallback model answers while the plan cools down."
+                )
+            } ?? String(
+                localized: "Add a fallback under Language model to keep answering meanwhile.",
+                comment: "ChatGPT plan card: no fallback model while the plan cools down."
+            ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -224,7 +271,11 @@ struct ChatGPTPlanEditor: View {
                 }
             } else if availableModels.isEmpty {
                 HStack(spacing: 8) {
-                    Text(modelListProblemMessage ?? "No models listed for this account.")
+                    Text(modelListProblemMessage
+                         ?? String(
+                             localized: "No models listed for this account.",
+                             comment: "ChatGPT plan card: the account lists no models."
+                         ))
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -259,7 +310,9 @@ struct ChatGPTPlanEditor: View {
     }
 
     private var signOutButton: some View {
-        Button(isSigningOut ? "Signing out…" : "Sign out") {
+        Button(isSigningOut
+               ? String(localized: "Signing out…", comment: "ChatGPT plan card: sign-out button while signing out.")
+               : String(localized: "Sign out", comment: "ChatGPT plan card: sign-out button.")) {
             isSigningOut = true
             Task {
                 await chatGPTPlanAccount.signOut()
@@ -303,7 +356,10 @@ struct ChatGPTPlanEditor: View {
         do {
             availableModels = try await chatGPTPlanAccount.listModels()
         } catch {
-            modelListProblemMessage = "Couldn't list your models: \(error.localizedDescription.prefix(120))"
+            modelListProblemMessage = String(
+                localized: "Couldn't list your models: \(String(error.localizedDescription.prefix(120)))",
+                comment: "ChatGPT plan card: the model list failed to load, with the error."
+            )
         }
         isLoadingModels = false
     }

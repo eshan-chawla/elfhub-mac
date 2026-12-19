@@ -119,7 +119,10 @@ enum ElfPageSandbox {
         case contentRulesUnavailable
 
         var errorDescription: String? {
-            "This page couldn't be opened safely, so it wasn't opened."
+            String(
+                localized: "This page couldn't be opened safely, so it wasn't opened.",
+                comment: "Error shown when an Elf page could not be opened in its sandbox."
+            )
         }
     }
 

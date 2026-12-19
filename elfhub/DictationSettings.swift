@@ -24,8 +24,9 @@ enum DictationKeyBehavior: String, CaseIterable, Identifiable {
 
     var displayText: String {
         switch self {
-        case .holdToTalk: return "Hold to talk"
-        case .tapToStartAndStop: return "Tap to start, tap to stop"
+        case .holdToTalk: return String(localized: "Hold to talk", comment: "Dictate key behavior option: hold the key while talking.")
+        case .tapToStartAndStop: return String(localized: "Tap to start, tap to stop",
+            comment: "Dictate key behavior option: tap to start and tap to stop.")
         }
     }
 }
@@ -197,13 +198,17 @@ enum GlobeKeySystemSetting {
         case .doNothing:
             return nil
         case .changeInputSource:
-            return "Your Mac also switches the keyboard language when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
+            return String(localized: "Your Mac also switches the keyboard language when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings.",
+                comment: "Settings › Dictation: warning when Fn also switches keyboard language.")
         case .showEmojiAndSymbols:
-            return "Your Mac also opens the emoji picker when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
+            return String(localized: "Your Mac also opens the emoji picker when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings.",
+                comment: "Settings › Dictation: warning when Fn also opens the emoji picker.")
         case .startDictation:
-            return "Your Mac also starts Apple's dictation when you press Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
+            return String(localized: "Your Mac also starts Apple's dictation when you press Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings.",
+                comment: "Settings › Dictation: warning when Fn also starts Apple's dictation.")
         case nil:
-            return "Your Mac may also act when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings."
+            return String(localized: "Your Mac may also act when you let go of Fn. Set “Press 🌐 key to” to Do Nothing in Keyboard settings.",
+                comment: "Settings › Dictation: warning when Fn may also trigger a system action.")
         }
     }
 

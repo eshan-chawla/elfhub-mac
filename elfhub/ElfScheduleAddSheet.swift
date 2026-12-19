@@ -66,30 +66,36 @@ struct ElfScheduleAddSheet: View {
                 .foregroundColor(DS.Colors.textPrimary)
 
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Kind")
+                DSFieldLabel(String(localized: "Kind", comment: "Add schedule sheet: field label."))
                 Picker("Kind", selection: $draft.kind) {
                     ForEach(ElfScheduleDraftKind.allCases) { kind in
-                        Text(kind.rawValue).tag(kind)
+                        Text(kind.displayName).tag(kind)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .pointerCursor()
             }
-            DSLabelledField(label: "Name") {
+            DSLabelledField(label: String(localized: "Name", comment: "Add schedule sheet: field label.")) {
                 TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
                     .dsFieldChrome()
             }
             if draft.kind == .watch {
                 watchFields
-                DSLabelledField(label: "What to do when it changes (optional)") {
+                DSLabelledField(label: String(
+                    localized: "What to do when it changes (optional)",
+                    comment: "Add schedule sheet: field label."
+                )) {
                     TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
             } else {
-                DSLabelledField(label: draft.kind == .reminder ? "Reminder" : "What to do") {
-                    TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                let textFieldLabel = draft.kind == .reminder
+                    ? String(localized: "Reminder", comment: "Add schedule sheet: label of a reminder's text field.")
+                    : String(localized: "What to do", comment: "Add schedule sheet: label of a task's instruction field.")
+                DSLabelledField(label: textFieldLabel) {
+                    TextField(textFieldLabel, text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
@@ -124,29 +130,32 @@ struct ElfScheduleAddSheet: View {
     @ViewBuilder
     private var watchFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("Watch")
+            DSFieldLabel(String(localized: "Watch", comment: "Add schedule sheet: field label."))
             Picker("Watch", selection: $draft.watchTargetChoice) {
                 ForEach(ElfScheduleDraftWatchTargetChoice.allCases) { choice in
-                    Text(choice.rawValue).tag(choice)
+                    Text(choice.displayName).tag(choice)
                 }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .pointerCursor()
             if draft.watchTargetChoice == .page {
-                DSLabelledField(label: "Web address") {
+                DSLabelledField(label: String(localized: "Web address", comment: "Add schedule sheet: field label.")) {
                     TextField("Web address", text: $draft.watchPageAddress, prompt: DS.fieldPrompt("example.com/news"))
                         .dsFieldChrome()
                 }
             } else {
-                DSLabelledField(label: "Path of a text file in a folder you shared with \(elfName)") {
+                DSLabelledField(label: String(
+                    localized: "Path of a text file in a folder you shared with \(elfName)",
+                    comment: "Add schedule sheet: field label; the Elf's name."
+                )) {
                     TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.fieldPrompt(nil))
                         .dsFieldChrome()
                 }
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("Notify me")
+            DSFieldLabel(String(localized: "Notify me", comment: "Add schedule sheet: field label."))
             Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
                 Text("Only when it changes").tag(true)
                 Text("After every check").tag(false)
@@ -159,10 +168,10 @@ struct ElfScheduleAddSheet: View {
     @ViewBuilder
     private var whenFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("When")
+            DSFieldLabel(String(localized: "When", comment: "Add schedule sheet: field label."))
             Picker("When", selection: $draft.repeatChoice) {
                 ForEach(ElfScheduleRepeatChoice.allCases) { repeatChoice in
-                    Text(repeatChoice.rawValue).tag(repeatChoice)
+                    Text(repeatChoice.displayName).tag(repeatChoice)
                 }
             }
             .labelsHidden()
@@ -170,7 +179,7 @@ struct ElfScheduleAddSheet: View {
         }
         if draft.repeatChoice == .weekly {
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Day")
+                DSFieldLabel(String(localized: "Day", comment: "Add schedule sheet: field label."))
                 Picker("Day", selection: $draft.weekday) {
                     ForEach(1...7, id: \.self) { weekdayNumber in
                         Text(weekdayNames[weekdayNumber - 1]).tag(weekdayNumber)
@@ -182,14 +191,14 @@ struct ElfScheduleAddSheet: View {
         }
         if draft.repeatChoice == .once {
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Day")
+                DSFieldLabel(String(localized: "Day", comment: "Add schedule sheet: field label."))
                 DatePicker("Day", selection: $draft.onceDay, displayedComponents: .date)
                     .labelsHidden()
                     .pointerCursor()
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-            DSFieldLabel("Time")
+            DSFieldLabel(String(localized: "Time", comment: "Add schedule sheet: field label."))
             DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .pointerCursor()
@@ -259,17 +268,17 @@ struct ElfMorningBriefSheet: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("When")
+                DSFieldLabel(String(localized: "When", comment: "Add schedule sheet: field label."))
                 Picker("When", selection: $draft.repeatChoice) {
                     ForEach(ElfMorningBriefDraft.repeatChoices) { repeatChoice in
-                        Text(repeatChoice.rawValue).tag(repeatChoice)
+                        Text(repeatChoice.displayName).tag(repeatChoice)
                     }
                 }
                 .labelsHidden()
                 .pointerCursor()
             }
             VStack(alignment: .leading, spacing: 6) {
-                DSFieldLabel("Time")
+                DSFieldLabel(String(localized: "Time", comment: "Add schedule sheet: field label."))
                 DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
                     .labelsHidden()
                     .pointerCursor()

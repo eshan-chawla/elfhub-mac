@@ -209,7 +209,11 @@ struct WelcomeScreenView: View {
                     .keyboardShortcut(.defaultAction)
 
                 DSFactList(
-                    facts: ["No elfhub account or server", "You choose the model", "Your chats stay on this Mac"],
+                    facts: [
+                        String(localized: "No elfhub account or server", comment: "Welcome screen: first fact under Set up your Elf."),
+                        String(localized: "You choose the model", comment: "Welcome screen: second fact under Set up your Elf."),
+                        String(localized: "Your chats stay on this Mac", comment: "Welcome screen: third fact under Set up your Elf."),
+                    ],
                     textColor: DS.Colors.textOnNight
                 )
             }
