@@ -68,8 +68,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” is over %2$lld megapixels, too large an image to open safely."
+            "state" : "translated",
+            "value" : "“%1$@” is over %#@megapixels@, too large an image to open safely."
+          },
+          "substitutions" : {
+            "megapixels" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg megapixel"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg megapixels"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -258,8 +280,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$lld GB"
+            "state" : "translated",
+            "value" : "%1$@ · %#@size@"
+          },
+          "substitutions" : {
+            "size" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -372,8 +416,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ (and %2$lld more)"
+            "state" : "translated",
+            "value" : "%1$@ (and %#@more@)"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -457,8 +523,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ and %2$lld more"
+            "state" : "translated",
+            "value" : "%1$@ and %#@more@"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg more"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -728,8 +816,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ has more than %2$lld files, too many for a .kit."
+            "state" : "translated",
+            "value" : "%1$@ has more than %#@files@, too many for a .kit."
+          },
+          "substitutions" : {
+            "files" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg file"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg files"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -748,8 +858,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ has used %2$lld%% of its %3$@ monthly limit."
+            "state" : "translated",
+            "value" : "%1$@ has used %#@percent@ of its %3$@ monthly limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -759,8 +891,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ has used %2$lld%% of its monthly spend limit."
+            "state" : "translated",
+            "value" : "%1$@ has used %#@percent@ of its monthly spend limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -824,8 +978,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is longer than %2$lld characters. Shorten it and try again."
+            "state" : "translated",
+            "value" : "%1$@ is longer than %#@characters@. Shorten it and try again."
+          },
+          "substitutions" : {
+            "characters" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg character"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg characters"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1182,7 +1358,27 @@
       "shouldTranslate" : false
     },
     "%lld (default)" : {
-      "comment" : "Settings › Tools: the default steps-per-task choice."
+      "comment" : "Settings › Tools: the default steps-per-task choice.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (default)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (default)"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld / %lld" : {
       "comment" : "Shown by ElfMarkdownFileSection in ElfHubViews.swift.",
@@ -1243,7 +1439,27 @@
       }
     },
     "%lld didn't work" : {
-      "comment" : "Settings › Kits: how many of a command's runs failed."
+      "comment" : "Settings › Kits: how many of a command's runs failed.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld didn't work"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld didn't work"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld files in all" : {
       "comment" : "Kit import sheet: how many files the kit has.",
@@ -1273,8 +1489,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld lines of %2$@"
+            "state" : "translated",
+            "value" : "%#@lines@ of %2$@"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg line"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg lines"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1284,28 +1522,112 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld lines of %2$@ (cut short)"
+            "state" : "translated",
+            "value" : "%#@lines@ of %2$@ (cut short)"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg line"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg lines"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld min" : {
-      "comment" : "A short duration in minutes, e.g. 2 min."
+      "comment" : "A short duration in minutes, e.g. 2 min.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld min %lld s" : {
       "comment" : "A short duration, e.g. 2 min 5 s.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld min %2$lld s"
+            "state" : "translated",
+            "value" : "%1$lld min %#@seconds@"
+          },
+          "substitutions" : {
+            "seconds" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg s"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg s"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld min of audio" : {
-      "comment" : "Settings › Usage and limits: a speech-to-text row's minutes of audio."
+      "comment" : "Settings › Usage and limits: a speech-to-text row's minutes of audio.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min of audio"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min of audio"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld minutes" : {
       "comment" : "Settings › Screen actions: the time limit per request, put into the limits sentence.",
@@ -1335,17 +1657,79 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld of %2$lld steps"
+            "state" : "translated",
+            "value" : "%1$lld of %#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld of your own voices are in the menu too." : {
-      "comment" : "Voice picker: how many of the user's own voices are listed."
+      "comment" : "Voice picker: how many of the user's own voices are listed.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of your own voices is in the menu too."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of your own voices are in the menu too."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld percent" : {
-      "comment" : "Shown by UsageLimitMeterBar in UsageAndLimitsViews.swift."
+      "comment" : "Shown by UsageLimitMeterBar in UsageAndLimitsViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld percent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld percent"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld runs" : {
       "comment" : "Settings › Kits: how many times a command ran.",
@@ -1371,13 +1755,73 @@
       }
     },
     "%lld s" : {
-      "comment" : "A short duration in seconds, e.g. 12 s.\nKept lesson: its length in seconds."
+      "comment" : "A short duration in seconds, e.g. 12 s.\nKept lesson: its length in seconds.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld saved" : {
-      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld saved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld saved"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld sec of audio" : {
-      "comment" : "Settings › Usage and limits: a speech-to-text row's seconds of audio."
+      "comment" : "Settings › Usage and limits: a speech-to-text row's seconds of audio.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sec of audio"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sec of audio"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld sentences" : {
       "comment" : "Kept lesson: how many sentences it has.",
@@ -1426,7 +1870,27 @@
       }
     },
     "%lld steps on screen" : {
-      "comment" : "Shown by ReplyScreenStepsAndStopView in TextChatView.swift."
+      "comment" : "Shown by ReplyScreenStepsAndStopView in TextChatView.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld step on screen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps on screen"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld sub-tasks" : {
       "comment" : "Screen agent card header: how many sub-tasks.",
@@ -1475,7 +1939,27 @@
       }
     },
     "%lld tokens" : {
-      "comment" : "Screen agent card: tokens used, under a thousand."
+      "comment" : "Screen agent card: tokens used, under a thousand.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld token"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tokens"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld tools" : {
       "comment" : "Connector row summary: how many tools it lists.",
@@ -1521,10 +2005,50 @@
       "shouldTranslate" : false
     },
     "%lld%% from cache" : {
-      "comment" : "Screen agent card: share of input read from cache."
+      "comment" : "Screen agent card: share of input read from cache.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% from cache"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% from cache"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld%% used" : {
-      "comment" : "Usage and limits: share of a limit used."
+      "comment" : "Usage and limits: share of a limit used.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% used"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% used"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "•" : {
       "comment" : "Shown by TextStyle in NotepadViews.swift.",
@@ -1555,7 +2079,27 @@
       "comment" : "Settings › Connectors: info about what connectors are and how they run."
     },
     "a connector's name can be at most %lld characters." : {
-      "comment" : "Settings › Connectors add card: the name is too long."
+      "comment" : "Settings › Connectors add card: the name is too long.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "a connector's name can be at most %lld character."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "a connector's name can be at most %lld characters."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "A file couldn't be copied aside, so usage isn't being saved this session and the file stays as it was. Reset usage starts saving again (it clears all recorded usage, that file included)." : {
       "comment" : "Usage and limits: info on the unreadable-usage banner while usage isn't saved."
@@ -1582,7 +2126,27 @@
       "comment" : "Add speech recognition sheet: hint about a local speech-to-text server."
     },
     "A message can carry %lld files at most." : {
-      "comment" : "Chat composer notice: too many files attached to one message."
+      "comment" : "Chat composer notice: too many files attached to one message.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A message can carry %lld file at most."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A message can carry %lld files at most."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "a model" : {
       "comment" : "Settings › Providers and keys: a list item: what a new key is ready for."
@@ -1855,7 +2419,27 @@
       "comment" : "Sidebar section header while every chat is shown."
     },
     "All chats (%lld)" : {
-      "comment" : "Sidebar button that shows every chat; how many."
+      "comment" : "Sidebar button that shows every chat; how many.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All chats (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All chats (%lld)"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "All day: %@" : {
       "comment" : "Calendar card line: an all-day event's day. Keep “: ” after the label."
@@ -1939,7 +2523,27 @@
       "comment" : "Language of a Kokoro on-device voice."
     },
     "An Elf can have up to %lld other names." : {
-      "comment" : "Elf editor error: too many other names."
+      "comment" : "Elf editor error: too many other names.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "An Elf can have up to %lld other name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "An Elf can have up to %lld other names."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills on its page." : {
       "comment" : "Shown by NewElfSheet in ElfHubViews.swift."
@@ -2126,7 +2730,27 @@
       "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift."
     },
     "Attach images or documents (up to %lld), or drop or paste them here" : {
-      "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift."
+      "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Attach images or documents (up to %lld), or drop or paste them here"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Attach images or documents (up to %lld), or drop or paste them here"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Auto" : {
       "comment" : "Before acting picker: ask only before permanent actions."
@@ -2151,8 +2775,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Automatic: %1$@. %2$lld of your own voices are in the menu too."
+            "state" : "translated",
+            "value" : "Automatic: %1$@. %#@voices@ in the menu too."
+          },
+          "substitutions" : {
+            "voices" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg of your own voices is"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg of your own voices are"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4300,7 +4946,27 @@
       "comment" : "Why Connectors.json couldn't be read."
     },
     "It lists more tools; Elfs see the first %lld." : {
-      "comment" : "Shown by ConnectorToolListView in ConnectorSettingsViews.swift."
+      "comment" : "Shown by ConnectorToolListView in ConnectorSettingsViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It lists more tools; Elfs see the first %lld."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It lists more tools; Elfs see the first %lld."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "It may still paste. If it doesn't, copy it from the menu bar." : {
       "comment" : "Status pill after a dictation paste the app has not read yet."
@@ -4453,7 +5119,27 @@
       "comment" : "Settings › Privacy: title of the private websites toggle."
     },
     "Keep the name to %lld characters or fewer." : {
-      "comment" : "Elf name field error: the name is too long."
+      "comment" : "Elf name field error: the name is too long.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Keep the name to %lld character or fewer."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Keep the name to %lld characters or fewer."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Keep this explanation to replay here, marks and voice together" : {
       "comment" : "Chat reply: help on the Keep as lesson button."
@@ -4513,7 +5199,27 @@
       "comment" : "Add a voice sheet: hint about a local voice server."
     },
     "Kokoro, about %lld MB from Hugging Face, downloaded without an account. It runs on this Mac, so what your Elf says never leaves it to be spoken. Until it's ready, Apple's voice speaks." : {
-      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, about %lld MB from Hugging Face, downloaded without an account. It runs on this Mac, so what your Elf says never leaves it to be spoken. Until it's ready, Apple's voice speaks."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, about %lld MB from Hugging Face, downloaded without an account. It runs on this Mac, so what your Elf says never leaves it to be spoken. Until it's ready, Apple's voice speaks."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Label" : {
       "comment" : "Shown by ReplyCardChartView in ReplyCardViews.swift."
@@ -4566,24 +5272,106 @@
       "comment" : "Main Elf page › Memory: when memory was last updated, from an untitled chat."
     },
     "late by %lld days" : {
-      "comment" : "Scheduled card: how late a run was, in days."
+      "comment" : "Scheduled card: how late a run was, in days.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "late by %lld h" : {
-      "comment" : "Scheduled card: how late a run was, in hours."
+      "comment" : "Scheduled card: how late a run was, in hours.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld h"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld h"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "late by %lld h %lld min" : {
       "comment" : "Scheduled card: how late a run was, in hours and minutes.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "late by %1$lld h %2$lld min"
+            "state" : "translated",
+            "value" : "late by %1$lld h %#@minutes@"
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg min"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg min"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "late by %lld min" : {
-      "comment" : "Scheduled card: how late a run was, in minutes."
+      "comment" : "Scheduled card: how late a run was, in minutes.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "late by %lld min"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "late by 1 day" : {
       "comment" : "Scheduled card: a run was a day late."
@@ -6463,7 +7251,27 @@
       "comment" : "Settings › Usage and limits: usage category."
     },
     "Screen work (%lld)" : {
-      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Screen work (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Screen work (%lld)"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Screenshot" : {
       "comment" : "Chat: collapsed row of a screenshot the user sent.\nScreenshot viewer title when nothing was drawn on it."
@@ -6678,7 +7486,27 @@
       "comment" : "Chat: tooltip of a closed screenshot's header."
     },
     "Show the built-in list (%lld)" : {
-      "comment" : "Settings › Privacy: link that shows the built-in private websites; the value is their count."
+      "comment" : "Settings › Privacy: link that shows the built-in private websites; the value is their count.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show the built-in list (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show the built-in list (%lld)"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Show what the kit did" : {
       "comment" : "Tooltip of a closed kit activity card's header."
@@ -7236,7 +8064,27 @@
       "comment" : "Elf editor error when a name is rejected."
     },
     "That picture is larger than %lld MB. Pick a smaller one." : {
-      "comment" : "Error when the chosen Elf picture is too large; the value is megabytes."
+      "comment" : "Error when the chosen Elf picture is too large; the value is megabytes.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "That picture is larger than %lld MB. Pick a smaller one."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "That picture is larger than %lld MB. Pick a smaller one."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "That schedule is gone." : {
       "comment" : "Shortcuts result when the picked schedule was deleted."
@@ -7332,7 +8180,27 @@
       "comment" : "Status pill when live typing stopped because the text field changed."
     },
     "The files can't go in a .elf file: there are more than %lld of them." : {
-      "comment" : "Elf export error: too many files; the most a .elf file holds."
+      "comment" : "Elf export error: too many files; the most a .elf file holds.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The files can't go in a .elf file: there are more than %lld of them."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The files can't go in a .elf file: there are more than %lld of them."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "The files can't go in a .elf file: together they're over 100 MB." : {
       "comment" : "Elf export error: files are over 100 MB together."
@@ -7341,7 +8209,27 @@
       "comment" : "Connection problem: the service refused the key."
     },
     "The key works · %lld models." : {
-      "comment" : "Key check: the key works; the number is how many models it lists."
+      "comment" : "Key check: the key works; the number is how many models it lists.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The key works · %lld model."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The key works · %lld models."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "The key works." : {
       "comment" : "Key check: the service accepted the key."
@@ -7467,10 +8355,50 @@
       "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
     },
     "the sign-in service didn't answer within %lld seconds." : {
-      "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+      "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "the sign-in service didn't answer within %lld second."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "the sign-in service didn't answer within %lld seconds."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "the sign-in service took too long to answer (over %lld minutes in all), so the sign-in stopped." : {
-      "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+      "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "the sign-in service took too long to answer (over %lld minute in all), so the sign-in stopped."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "the sign-in service took too long to answer (over %lld minutes in all), so the sign-in stopped."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "the sign-in was cancelled." : {
       "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
@@ -7584,7 +8512,27 @@
       "comment" : "Connector add card: warning about an unpinned package; the argument is the package."
     },
     "This Elf already has %lld schedules. Delete some first." : {
-      "comment" : "Schedule form error: the Elf has the most schedules allowed."
+      "comment" : "Schedule form error: the Elf has the most schedules allowed.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This Elf already has %lld schedule. Delete it first."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This Elf already has %lld schedules. Delete some first."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "This Elf already has a Morning brief. Edit it instead." : {
       "comment" : "Schedule form error: the Elf already has a Morning brief."
@@ -7687,7 +8635,27 @@
       "comment" : "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
     },
     "This Mac has %lld GB of memory. Models run fully offline once downloaded." : {
-      "comment" : "Ollama status detail: running, with this Mac's memory."
+      "comment" : "Ollama status detail: running, with this Mac's memory.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This Mac has %lld GB of memory. Models run fully offline once downloaded."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This Mac has %lld GB of memory. Models run fully offline once downloaded."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "This Mac seems to be offline" : {
       "comment" : "Model switch banner and pill: why the chosen model couldn't answer."
@@ -8066,8 +9034,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Up to %1$lld steps and %2$@ of work on the screen per request, shared by every part an Elf hands over, plus up to %3$lld minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage."
+            "state" : "translated",
+            "value" : "Up to %1$lld steps and %2$@ of work on the screen per request, shared by every part an Elf hands over, plus up to %#@minutes@ of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage."
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minute"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minutes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -8077,14 +9067,56 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Up to %1$lld steps and %2$@ of work per request."
+            "state" : "translated",
+            "value" : "Up to %#@steps@ and %2$@ of work per request."
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "Up to %lld, each under 50 characters. Saved on this Mac only." : {
-      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift."
+      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Up to %lld, each under 50 characters. Saved on this Mac only."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Up to %lld, each under 50 characters. Saved on this Mac only."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Up to 3 fallbacks" : {
       "comment" : "Help on Add a fallback when the list is full."
@@ -8319,7 +9351,27 @@
       "comment" : "Status pill while the screen agent waits. The argument is minutes, e.g. 2 or 1.5."
     },
     "waiting %lld s for the screen" : {
-      "comment" : "Status pill while the screen agent waits. The argument is seconds."
+      "comment" : "Status pill while the screen agent waits. The argument is seconds.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "waiting %lld s for the screen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "waiting %lld s for the screen"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Waiting for this schedule's current run to finish" : {
       "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
@@ -8584,7 +9636,27 @@
       "comment" : "Add a model sheet: first part of the check result line."
     },
     "Works best with %lld GB of memory" : {
-      "comment" : "Ollama assistant: warning on a model that needs more memory."
+      "comment" : "Ollama assistant: warning on a model that needs more memory.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Works best with %lld GB of memory"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Works best with %lld GB of memory"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Write to %@ from your mail app — for anything you'd rather not post publicly." : {
       "comment" : "Support window: detail of the email option; the support address."
@@ -8608,7 +9680,27 @@
       "comment" : "Elf name field error: another Elf has this name."
     },
     "you can add at most %lld connectors." : {
-      "comment" : "Settings › Connectors add card: the connector limit is reached."
+      "comment" : "Settings › Connectors add card: the connector limit is reached.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "you can add at most %lld connector."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "you can add at most %lld connectors."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "You can close this tab and go back to elfhub." : {
       "comment" : "Browser page after the ChatGPT sign-in finished."
@@ -8632,7 +9724,27 @@
       "comment" : "Chat: where the user stopped a reply."
     },
     "You stopped it here, after %lld steps on screen" : {
-      "comment" : "Chat: where the user stopped a reply; how many screen steps."
+      "comment" : "Chat: where the user stopped a reply; how many screen steps.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You stopped it here, after %lld step on screen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You stopped it here, after %lld steps on screen"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "You stopped it here, after 1 step on screen" : {
       "comment" : "Chat: where the user stopped a reply after one step."
@@ -8660,14 +9772,66 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "You've used %1$lld%% of your %2$@ monthly limit."
+            "state" : "translated",
+            "value" : "You've used %#@percent@ of your %2$@ monthly limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "You've used %lld%% of your monthly spend limit." : {
-      "comment" : "Status pill near the total spend limit."
+      "comment" : "Status pill near the total spend limit.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You've used %#@percent@ of your monthly spend limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Your %@ key is ready for %@. Its tiles under Models say “key saved”." : {
       "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift.",

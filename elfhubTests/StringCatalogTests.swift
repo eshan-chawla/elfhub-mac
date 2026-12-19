@@ -234,6 +234,22 @@ struct StringCatalogTests {
         #expect(ScreenWorkForTurn.macWentToSleepReply.contains("\u{201C}\(ScreenAgentRunWording.resumeMessageText)\u{201D}"))
     }
 
+    /// English plural variants reach the built app: one and other read right, and a count beside another
+    /// argument varies through its substitution.
+    @Test func englishPluralVariantsAreUsedByTheApp() {
+        func formatted(_ key: String, _ arguments: CVarArg...) -> String {
+            String(format: NSLocalizedString(key, bundle: .main, comment: ""), locale: Locale(identifier: "en"), arguments: arguments)
+        }
+        #expect(formatted("Keep the name to %lld characters or fewer.", 1) == "Keep the name to 1 character or fewer.")
+        #expect(formatted("Keep the name to %lld characters or fewer.", 40) == "Keep the name to 40 characters or fewer.")
+        #expect(formatted("%lld of %lld steps", 1, 1) == "1 of 1 step")
+        #expect(formatted("%lld of %lld steps", 1, 3) == "1 of 3 steps")
+        #expect(formatted("%@ and %lld more", "Tom", 1) == "Tom and 1 more")
+        #expect(formatted("You've used %lld%% of your monthly spend limit.", 80) == "You've used 80% of your monthly spend limit.")
+        #expect(formatted("Automatic: %@. %lld of your own voices are in the menu too.", "Rachel", 1)
+                == "Automatic: Rachel. 1 of your own voices is in the menu too.")
+    }
+
     /// The permission prompts macOS shows come from the Info.plist; their catalog keeps the same English, so a
     /// change in one place can't leave the other behind.
     @Test func thePermissionPromptsAreInTheirCatalogWordForWord() throws {
