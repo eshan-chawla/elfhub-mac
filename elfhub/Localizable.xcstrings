@@ -500,16 +500,14 @@
     "%@ can't answer, and your fallbacks are cloud models it may not use. You can allow them in Settings › Models." : {
       "comment" : "Model switch banner: a local model failed and no cloud fallback may stand in."
     },
-    "%@ can't go in a .elf file: %@" : {
-      "comment" : "Elf export error: a path, then why it can't be exported.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ can't go in a .elf file: %2$@"
-          }
-        }
-      }
+    "%@ can't go in a .elf file: another file has the same name apart from capitals." : {
+      "comment" : "Elf export error: a file's path; another file differs from it only by capitals."
+    },
+    "%@ can't go in a .elf file: it's over 10 MB." : {
+      "comment" : "Elf export error: a file's path; the file is over 10 MB."
+    },
+    "%@ can't go in a .elf file: its name or folder depth can't be shared." : {
+      "comment" : "Elf export error: a file's path, whose name or folder depth can't be exported."
     },
     "%@ can't go in a .kit (its name, folder depth or size)." : {
       "comment" : "Kit export error: one file can't be packed; the value is its path."
@@ -1929,9 +1927,6 @@
     },
     "Another elfhub is using the browser extension." : {
       "comment" : "Browser extension row when another elfhub copy holds the bridge."
-    },
-    "another file has the same name apart from capitals." : {
-      "comment" : "Elf export error reason: two files differ only by capitals."
     },
     "Another Hugging Face model" : {
       "comment" : "On-device models: label of the field for a model's address."
@@ -4334,9 +4329,6 @@
         }
       }
     },
-    "it's over 10 MB." : {
-      "comment" : "Elf export error reason: one file is over 10 MB."
-    },
     "It's the one in use, so elfhub goes back to Apple's on-device speech recognition. You'd need to download it again." : {
       "comment" : "Delete download dialog: message when deleting the speech-to-text model in use."
     },
@@ -4369,9 +4361,6 @@
     },
     "Its model failed" : {
       "comment" : "Screen agent: how a sub-task ended."
-    },
-    "its name or folder depth can't be shared." : {
-      "comment" : "Elf export error reason: a file's name or folder depth."
     },
     "Its own files (files/): %lld files" : {
       "comment" : "Elf page › Home folder: how many files the Elf keeps in files/.",
@@ -7273,6 +7262,9 @@
     "The changes Elfs made after you allowed them are kept on this Mac (the newest 100, with each item's title) so you can undo them. Turning a switch off forgets its changes." : {
       "comment" : "Settings › Mac data: explanation (ⓘ) of the recent changes list."
     },
+    "The chats can't go in a .elf file: together with the files they're too large. Export without chats." : {
+      "comment" : "Elf export error: chats and files together are too large."
+    },
     "The chosen speech model isn't downloaded. Download it again below, or choose another." : {
       "comment" : "Settings › Models: the chosen on-device speech model is missing."
     },
@@ -7314,6 +7306,12 @@
     },
     "The field changed, so typing stopped. The rest is in the menu bar." : {
       "comment" : "Status pill when live typing stopped because the text field changed."
+    },
+    "The files can't go in a .elf file: there are more than %lld of them." : {
+      "comment" : "Elf export error: too many files; the most a .elf file holds."
+    },
+    "The files can't go in a .elf file: together they're over 100 MB." : {
+      "comment" : "Elf export error: files are over 100 MB together."
     },
     "The key was rejected (HTTP %lld)" : {
       "comment" : "Connection problem: the service refused the key."
@@ -7482,9 +7480,6 @@
     },
     "The web is switched off for this Elf, so it can't watch a page." : {
       "comment" : "Schedule form error: the Elf's web access is off."
-    },
-    "there are more than %lld files." : {
-      "comment" : "Elf export error reason: too many files."
     },
     "There are no %@ on this Mac to read." : {
       "comment" : "Settings › Mac data: the app has nothing on this Mac."
@@ -7824,12 +7819,6 @@
     },
     "Today" : {
       "comment" : "Settings › Usage and limits: period picker.\nSidebar: heading of chats updated today.\nUsage and limits: period name beside a figure."
-    },
-    "together they're over 100 MB." : {
-      "comment" : "Elf export error reason: files are over 100 MB together."
-    },
-    "together with the files they're too large. Export without chats." : {
-      "comment" : "Elf export error reason: chats and files together are too large."
     },
     "Token" : {
       "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."

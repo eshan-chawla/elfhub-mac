@@ -66,13 +66,7 @@ enum ElfExporter {
             // export with chats never makes a file its own import refuses.
             guard packageFiles.count < ElfImportValidator.maximumEntryCount,
                   packageFiles.reduce(0, { $0 + $1.data.count }) <= ElfImportValidator.maximumTotalBytes else {
-                throw ElfExportProblem.fileCannotBeShared(
-                    path: "chats",
-                    reason: String(
-                        localized: "together with the files they're too large. Export without chats.",
-                        comment: "Elf export error reason: chats and files together are too large."
-                    )
-                )
+                throw ElfExportProblem.chatsTooLargeWithTheFiles
             }
         }
         return packageFiles
@@ -181,43 +175,19 @@ enum ElfExporter {
     /// An export its own import would refuse fails here, naming the file.
     private static func checkThatItCanBeImported(_ packageFiles: [ElfArchiveFileToWrite]) throws {
         guard packageFiles.count < ElfImportValidator.maximumEntryCount else {
-            throw ElfExportProblem.fileCannotBeShared(
-                path: "files/",
-                reason: String(
-                    localized: "there are more than \(ElfImportValidator.maximumEntryCount) files.",
-                    comment: "Elf export error reason: too many files."
-                )
-            )
+            throw ElfExportProblem.tooManyFiles
         }
         guard packageFiles.reduce(0, { $0 + $1.data.count }) <= ElfImportValidator.maximumTotalBytes else {
-            throw ElfExportProblem.fileCannotBeShared(
-                path: "files/",
-                reason: String(
-                    localized: "together they're over 100 MB.",
-                    comment: "Elf export error reason: files are over 100 MB together."
-                )
-            )
+            throw ElfExportProblem.filesTooLargeTogether
         }
         var foldedPathsSeen: Set<String> = []
         for packageFile in packageFiles {
             let shownPath = String(packageFile.path.dropFirst("elf/".count))
             guard ElfImportValidator.isSafePath(packageFile.path) else {
-                throw ElfExportProblem.fileCannotBeShared(
-                    path: shownPath,
-                    reason: String(
-                        localized: "its name or folder depth can't be shared.",
-                        comment: "Elf export error reason: a file's name or folder depth."
-                    )
-                )
+                throw ElfExportProblem.fileNameCannotBeShared(path: shownPath)
             }
             guard foldedPathsSeen.insert(ElfImportValidator.foldedForDiskComparison(packageFile.path)).inserted else {
-                throw ElfExportProblem.fileCannotBeShared(
-                    path: shownPath,
-                    reason: String(
-                        localized: "another file has the same name apart from capitals.",
-                        comment: "Elf export error reason: two files differ only by capitals."
-                    )
-                )
+                throw ElfExportProblem.fileNameDiffersOnlyByCapitals(path: shownPath)
             }
         }
     }
@@ -241,13 +211,7 @@ enum ElfExporter {
             let pathInsideFolder = String(filePath.dropFirst(resolvedFolderPath.count + 1))
             let fileSize = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             guard fileSize <= ElfImportValidator.maximumFileBytes else {
-                throw ElfExportProblem.fileCannotBeShared(
-                    path: packagePathPrefix.dropFirst("elf/".count) + pathInsideFolder,
-                    reason: String(
-                        localized: "it's over 10 MB.",
-                        comment: "Elf export error reason: one file is over 10 MB."
-                    )
-                )
+                throw ElfExportProblem.fileTooLarge(path: String(packagePathPrefix.dropFirst("elf/".count) + pathInsideFolder))
             }
             regularFiles.append(ElfArchiveFileToWrite(path: packagePathPrefix + pathInsideFolder, data: try Data(contentsOf: fileURL)))
         }
@@ -256,13 +220,48 @@ enum ElfExporter {
 }
 
 /// Why an elf can't be exported as it is.
+/// Each reason is its own whole sentence, so a translation can order it freely.
 nonisolated enum ElfExportProblem: LocalizedError, Equatable {
-    case fileCannotBeShared(path: String, reason: String)
+    case chatsTooLargeWithTheFiles
+    case tooManyFiles
+    case filesTooLargeTogether
+    case fileNameCannotBeShared(path: String)
+    case fileNameDiffersOnlyByCapitals(path: String)
+    case fileTooLarge(path: String)
 
     var errorDescription: String? {
         switch self {
-        case let .fileCannotBeShared(path, reason): return String(localized: "\(path) can't go in a .elf file: \(reason)",
-            comment: "Elf export error: a path, then why it can't be exported.")
+        case .chatsTooLargeWithTheFiles:
+            return String(
+                localized: "The chats can't go in a .elf file: together with the files they're too large. Export without chats.",
+                comment: "Elf export error: chats and files together are too large."
+            )
+        case .tooManyFiles:
+            let maximumFileCount = ElfImportValidator.maximumEntryCount
+            return String(
+                localized: "The files can't go in a .elf file: there are more than \(maximumFileCount) of them.",
+                comment: "Elf export error: too many files; the most a .elf file holds."
+            )
+        case .filesTooLargeTogether:
+            return String(
+                localized: "The files can't go in a .elf file: together they're over 100 MB.",
+                comment: "Elf export error: files are over 100 MB together."
+            )
+        case let .fileNameCannotBeShared(path):
+            return String(
+                localized: "\(path) can't go in a .elf file: its name or folder depth can't be shared.",
+                comment: "Elf export error: a file's path, whose name or folder depth can't be exported."
+            )
+        case let .fileNameDiffersOnlyByCapitals(path):
+            return String(
+                localized: "\(path) can't go in a .elf file: another file has the same name apart from capitals.",
+                comment: "Elf export error: a file's path; another file differs from it only by capitals."
+            )
+        case let .fileTooLarge(path):
+            return String(
+                localized: "\(path) can't go in a .elf file: it's over 10 MB.",
+                comment: "Elf export error: a file's path; the file is over 10 MB."
+            )
         }
     }
 }
