@@ -524,6 +524,54 @@ struct TerminalCommandApprovalTests {
         #expect(fixture.gate.answerBySpokenWords("yes, run it") == .notAnAnswer)
     }
 
+    /// "yes, run it" names the terminal card's verb, so it answers that card even when a newer card of another kind
+    /// is up; that newer card, which no spoken words answer, keeps waiting.
+    @Test func aSpokenYesNamingRunAnswersTheTerminalCardBehindANewerCard() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
+        fixture.gate.registerScreenStepKind(ProtectedSaveEffect.self)
+        let terminalRequest = try ScreenStepEffect.terminalCommand(Self.line("$ make deploy")).approvalRequest(context: fixture.foregroundContext())
+        let terminalAsk = Task { @MainActor in
+            await fixture.gate.askBeforeAScreenStep(terminalRequest, home: fixture.juniper.home, timeoutSeconds: 60)
+        }
+        let terminalCard = try await fixture.waitForWaitingCard()
+        let destination = SaveDialogDestination(applicationName: "TextEdit", fileName: ".zshrc", folderPath: "/Users/someone", folderName: "someone")
+        let saveRequest = try ScreenStepEffect.protectedSave(ProtectedSave.dialogSave(destination, protectedPlace: "a shell startup file"))
+            .approvalRequest(context: fixture.foregroundContext())
+        let saveAsk = Task { @MainActor in
+            await fixture.gate.askBeforeAScreenStep(saveRequest, home: fixture.juniper.home, timeoutSeconds: 60)
+        }
+        for _ in 0..<12_000 where fixture.gate.waitingCards.count < 2 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let saveCard = try #require(fixture.gate.waitingCards.last)
+        #expect(saveCard.id != terminalCard.id)
+        #expect(fixture.gate.answerBySpokenWords("yes, run it") == .answered)
+        #expect(await terminalAsk.value == .allowed(approvalProvenance: .userSaidYes))
+        #expect(fixture.gate.waitingCards.map(\.id) == [saveCard.id], "the save's card still waits")
+        #expect(fixture.gate.answerBySpokenWords("yes, save it") == .notAnAnswer)
+        fixture.gate.answer(requestIdentifier: saveCard.id, with: .dontAllow, source: .click)
+        #expect(await saveAsk.value == .notAllowed)
+    }
+
+    /// What the pill tells someone who spoke to a waiting terminal card: the words that answer it by voice.
+    @Test func theVoiceHintForATerminalCardSaysYesRun() async throws {
+        let fixture = try EffectApprovalFixture()
+        defer { fixture.cleanUp() }
+        fixture.gate.registerScreenStepKind(TerminalCommandEffect.self)
+        #expect(fixture.gate.spokenAnswerHint == ElfEffectApprovalGate.spokenAnswerRefusalHint)
+        let request = try ScreenStepEffect.terminalCommand(Self.line("$ ls")).approvalRequest(context: fixture.foregroundContext())
+        let ask = Task { @MainActor in
+            await fixture.gate.askBeforeAScreenStep(request, home: fixture.juniper.home, timeoutSeconds: 60)
+        }
+        let card = try await fixture.waitForWaitingCard()
+        #expect(fixture.gate.spokenAnswerHint == "Say “yes, run”, or answer the card in elfhub: click Allow, or type allow.")
+        #expect(ElfEffectApprovalGate.spokenYesNeedsItsVerbHint(verb: "run") == fixture.gate.spokenAnswerHint)
+        fixture.gate.answer(requestIdentifier: card.id, with: .dontAllow, source: .click)
+        _ = await ask.value
+    }
+
     @Test func aSpokenYesIsNeverAlwaysAllowAndASpokenNoDeclines() async throws {
         let fixture = try EffectApprovalFixture()
         defer { fixture.cleanUp() }

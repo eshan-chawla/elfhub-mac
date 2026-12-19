@@ -2882,14 +2882,14 @@ final class CompanionManager: ObservableObject {
         if ElfEffectApprovalGate.spokenWordsAnswerNoCard, effectApprovalGate.hasWaitingCard {
             heldVoiceScreenCapture.drop()
             // Kept up (unlike a hint, which fades) until the card is answered.
-            companionEventBus.emit(.effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint))
+            companionEventBus.emit(.effectApprovalWaiting(summary: effectApprovalGate.spokenAnswerHint))
             return
         }
 
         sendTranscriptToClaudeWithScreenshot(transcript: finalTranscript)
     }
 
-    /// Push-to-talk words to the newest card whose kind names its own verb
+    /// Push-to-talk words to the cards whose kind names its own verb
     /// (ElfEffectApprovalGate.answerBySpokenWords); a yes without the verb
     /// shows what to say. False when they weren't for such a card.
     func answerEffectApprovalCardBySpokenVerb(_ spokenWords: String) -> Bool {

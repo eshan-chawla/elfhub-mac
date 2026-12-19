@@ -97,37 +97,56 @@ final class ElfEffectApprovalGate: ObservableObject {
     var hasWaitingCard: Bool { !waitingCards.isEmpty }
 
     /// The newest waiting card whose kind a spoken yes may answer, with the
-    /// verb that yes must say ("run"); nil when no such card waits.
+    /// verb that yes must say ("run"); nil when no such card waits. A newer
+    /// card of a kind no spoken words answer doesn't hide it.
     func newestCardAnsweredBySpokenVerb() -> (card: ElfEffectApprovalCard, verbKeywords: [String])? {
-        guard let newestCard = waitingCards.last,
-              let verbKeywords = handlersByKind[newestCard.request.kind]?.spokenYesVerbKeywords,
-              !verbKeywords.isEmpty else { return nil }
-        return (newestCard, verbKeywords)
+        cardsAnsweredBySpokenVerbNewestFirst().first
+    }
+
+    private func cardsAnsweredBySpokenVerbNewestFirst() -> [(card: ElfEffectApprovalCard, verbKeywords: [String])] {
+        waitingCards.reversed().compactMap { waitingCard in
+            guard let verbKeywords = handlersByKind[waitingCard.request.kind]?.spokenYesVerbKeywords, !verbKeywords.isEmpty else { return nil }
+            return (waitingCard, verbKeywords)
+        }
+    }
+
+    /// What the pill says to someone who spoke while a card waits: the words
+    /// that answer it by voice when one waiting card's kind has its verb,
+    /// else how to answer it in elfhub.
+    var spokenAnswerHint: String {
+        guard let verb = newestCardAnsweredBySpokenVerb()?.verbKeywords.first else { return Self.spokenAnswerRefusalHint }
+        return Self.spokenYesNeedsItsVerbHint(verb: verb)
     }
 
     /// What the pill says when a spoken answer to such a card didn't say its verb.
     static func spokenYesNeedsItsVerbHint(verb: String) -> String {
-        "Say “yes, \(verb)”, or answer the card in elfhub."
+        "Say “yes, \(verb)”, or answer the card in elfhub: click Allow, or type allow."
     }
 
-    /// Push-to-talk words to the newest card whose kind names its own verb:
-    /// a yes that says it ("yes, run it") allows it once, a no doesn't, and a
-    /// yes without it ("yes") answers nothing and asks for the verb.
-    /// Anything else isn't an answer (the card keeps waiting).
+    /// Push-to-talk words to the waiting cards whose kind names its own verb,
+    /// newest first: the newest one a yes naming its verb ("yes, run it")
+    /// answers is allowed once — even with a newer card of another kind up —
+    /// and a no declines; a yes without the verb ("yes") answers nothing and
+    /// asks for it. Anything else isn't an answer (the cards keep waiting).
     func answerBySpokenWords(_ spokenWords: String) -> ElfEffectSpokenAnswerOutcome {
-        guard let (answerableCard, verbKeywords) = newestCardAnsweredBySpokenVerb() else { return .notAnAnswer }
-        switch SpokenConfirmationParser.interpret(spokenWords, requiredVerbKeywords: verbKeywords) {
-        case .confirmed:
-            answer(requestIdentifier: answerableCard.id, with: .allowOnce, source: .spokenYesNamingItsVerb)
-            return .answered
-        case .declined:
-            answer(requestIdentifier: answerableCard.id, with: .dontAllow, source: .spokenYesNamingItsVerb)
-            return .answered
-        case .needsVerbRestatement:
-            return .needsItsVerb(verbKeywords.first ?? "yes")
-        case .unrelated:
-            return .notAnAnswer
+        let answerableCards = cardsAnsweredBySpokenVerbNewestFirst()
+        guard let newestAnswerableCard = answerableCards.first else { return .notAnAnswer }
+        var aYesLacksItsVerb = false
+        for (answerableCard, verbKeywords) in answerableCards {
+            switch SpokenConfirmationParser.interpret(spokenWords, requiredVerbKeywords: verbKeywords) {
+            case .confirmed:
+                answer(requestIdentifier: answerableCard.id, with: .allowOnce, source: .spokenYesNamingItsVerb)
+                return .answered
+            case .declined:
+                answer(requestIdentifier: answerableCard.id, with: .dontAllow, source: .spokenYesNamingItsVerb)
+                return .answered
+            case .needsVerbRestatement:
+                aYesLacksItsVerb = true
+            case .unrelated:
+                break
+            }
         }
+        return aYesLacksItsVerb ? .needsItsVerb(newestAnswerableCard.verbKeywords.first ?? "yes") : .notAnAnswer
     }
 
     // MARK: Asking before a screen step
