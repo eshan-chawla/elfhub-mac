@@ -1046,7 +1046,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~3,180 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~3,270 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
@@ -1060,14 +1060,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`TerminalCommandApproval.swift`** (~380 lines) — A2's terminal lines: `TerminalApplications` (terminals and editors with a
-  terminal panel), `TerminalCommandRules` (which steps press Return or type a line break, the prompt line at the caret or unreadable,
-  the refusal texts), `TerminalCommandEffect` (the `terminal-command` card kind, exact-text Always allow, spoken verb "run"),
+- **`TerminalCommandApproval.swift`** (~505 lines) — A2's terminal lines: `TerminalApplications` (terminals and editors with a
+  terminal panel), `TerminalCommandRules` (which steps press Return, type a line break or control character, or may paste; the prompt
+  line at the caret or unreadable, commands over several lines, ssh or tmux; the refusal texts), `TerminalCommandEffect` (the
+  `terminal-command` card kind, no Always allow, spoken verb "run"),
   `LiveTerminalCommandLineReader` / `NoTerminalCommandLineReader` (the test host's), and `ScreenStepEffect` (a step's card payload).
-- **`ProtectedSavePlaces.swift`** (~440 lines) — A2's protected saves: `ProtectedSavePlaces` (where a saved file runs or unlocks
-  things later), `ProtectedSave` and `ProtectedSaveDiff` (the card's path and every changed line), `ProtectedSaveEffect` (the
-  `protected-save` kind, no Always allow), `ProtectedSavePerformer` (saves through `ElfChangeLog` only while the file is as it was),
-  `SaveDialogRules` and `LiveSaveDialogDestinationReader` / `NoSaveDialogDestinationReader` (a Save dialog's destination).
+- **`ProtectedSavePlaces.swift`** (~720 lines) — A2's protected saves: `ProtectedSavePlaces` (where a saved file runs or unlocks
+  things later), `ProtectedSave` and `ProtectedSaveDiff` (the card's path and every changed line, a credential file's as line numbers and key
+  names), `ProtectedSaveEffect` (the `protected-save` kind, no Always allow), `ProtectedSavePerformer` (saves through `ElfChangeLog`
+  only while the file is as it was), `SaveDialogRules`, `SaveDialogFolder` and `LiveSaveDialogDestinationReader` /
+  `NoSaveDialogDestinationReader` (a Save dialog's destination), `ProtectedSaveCredentialTexts` (a credential file's text, in memory).
 - **`UntrustedContentFence.swift`** (~45 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
   and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions; `textForPeople(_:)` shows fenced text
   plain on the user's cards (never for a model).

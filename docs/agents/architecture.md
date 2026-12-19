@@ -2076,7 +2076,8 @@
   429) is queued again once, 2 minutes later (`ElfTask.transientFailureRetryCount`, `notBefore`; the journal says "trying again in 2
   minutes"; the screen yes isn't reused; a relaunch inside the 2 minutes starts it when its time comes) — only when it changed nothing
   (`ElfTaskScheduler.runChangedSomething`: no screen step, kit command, file change or tool outside the read-only list and the worker's
-  own); otherwise it fails as before. **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
+  own); otherwise it fails as before. Continuing a session resets the count, so each run the user starts gets its own retry.
+  **Paused screen work** (`PausedScreenAgentRun.swift`): a sub-task the user took over
   before a step fired (`ComputerUseActionOutcome.userTookOver`; one already firing stays stopped mid-step), whose approval card went
   unanswered (`.approvalTimedOut`, spoken "i didn't hear a yes, so i paused there. say continue to carry on." — or, where nothing is
   kept (a background task, an unsaved reply), "i didn't hear a yes, so i stopped there."; the report's ending
@@ -2188,37 +2189,60 @@
   any keys held (⌘, ⌥, ⌃, ⇧; or a typed new line) in a launcher (Spotlight, Alfred, Raycast, LaunchBar;
   `ConsentPolicy.launcherBundleIdentifiers`), and any click or press_control on an element a launcher owns, asks in every mode
   (`ConsentPolicy.runsWhatIsTypedInALauncher`, "yes, run").
-  **Terminal lines (A2)** (`TerminalCommandApproval.swift`): any Return combo, ⌃M or ⌃J the screen agent would press is checked by
-  `ScreenActionCoordinator.screenStepEffectCheck` before any other consent: `terminalCommandLineReader`
-  (`LiveTerminalCommandLineReader`: the focused element through Accessibility, off the main thread) reads the line it would run when
-  keys go to a terminal (`TerminalApplications.terminalBundleIdentifiers`: Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty,
-  WezTerm, Hyper) or to an editor's terminal panel (VS Code, Cursor, VSCodium, Windsurf — only a text area labelled "terminal"
-  has the focus). `TerminalCommandRules.promptLine` takes the caret's line and calls it unreadable when there's no value or caret,
-  the caret is out of range, text follows the caret's line, or the line before ends with `\`; unreadable hands the step to the user
-  ("I can't read the command — your step"), nothing pressed. A read line asks on the R1 approval card in every mode, mode and the
-  step's own card aside (`askOnTheApprovalCardBeforeAStep` → `ElfEffectApprovalGate.askBeforeAScreenStep`, in the name of the run's
-  Elf: `ComputerUseScreen.useForApprovalCards`, set by `ScreenAgent.run`; timeout `pendingConsentTimeoutSeconds`; no Elf context →
-  the user's step) with kind `terminal-command` (`TerminalCommandEffect`: the line with hidden characters as ⟨U+XXXX⟩, the app, the
-  window's folder when it says one; registered with `registerScreenStepKind`, since the coordinator itself presses the key). Allowed,
-  the step fires with `screenStepEffectAllowedOnItsCard` and `perform(_:)`, after the modifier wait, reads the line again and presses
-  only when it's exactly the allowed one (else `changedLineReason`); a Return in a terminal with no card behind it, and a typed or
-  pasted line break into a terminal, are never delivered. Always allow is "Run exactly “…” in a terminal", matched by unicode
-  scalars (never a prefix or case-folded compare), and never after outside content (the run's screen read counts). The card is
-  answered by its buttons, typed words, or a push-to-talk yes that says "run" (`spokenYesVerbKeywords`,
-  `ElfEffectApprovalGate.answerBySpokenWords`, ahead of `spokenWordsAnswerNoCard` in `handleFinalTranscript`; a yes without it shows
-  "Say “yes, run”…"); a spoken answer never sets Always allow. Typed card answers in the run's chat reach the card, not the run
-  (`takeUsersWordsForTheRunningScreenAgent`). Kit commands are untouched.
+  **Terminal lines (A2)** (`TerminalCommandApproval.swift`): any Return combo, ⌃M, ⌃J or ⌃O (`lineAcceptingControlKeyNames`) the
+  screen agent would press is checked by `ScreenActionCoordinator.screenStepEffectCheck` before any other consent:
+  `terminalCommandLineReader` (`LiveTerminalCommandLineReader`: the focused element through Accessibility, off the main thread)
+  reads the line it would run when keys go to a terminal (`TerminalApplications.terminalBundleIdentifiers`: Terminal, iTerm2, Warp,
+  Ghostty, kitty, Alacritty, WezTerm, Hyper). An editor's terminal panel (VS Code, Cursor, VSCodium, Windsurf — a text area
+  labelled "terminal" with the focus) draws its own text, so it's always unreadable. `TerminalCommandRules.promptLine` takes the
+  caret's line and calls it unreadable when there's no value or caret, the caret is out of range, the caret line is empty, text
+  follows the caret on its line (a shell's suggestion) or follows the line, or the command goes over several lines
+  (`isPartOfACommandOverSeveralLines`: the line before ends with `\`, a continuation prompt — bash's `> `, zsh's `dquote> `,
+  `quote> `, `heredoc> `, `cmdsubst> `, `pipe> `… — on the caret line or the one before, an open quote, or `<<` starting a heredoc);
+  unreadable hands the step to the user ("I can't read the command — your step"), nothing pressed. A read line asks on the R1
+  approval card in every mode, mode and the step's own card aside (`askOnTheApprovalCardBeforeAStep` →
+  `ElfEffectApprovalGate.askBeforeAScreenStep`, in the name of the run's Elf: `ComputerUseScreen.useForApprovalCards`, set by
+  `ScreenAgent.run`, a background task's context too — the card never parks; timeout `pendingConsentTimeoutSeconds`; no Elf context
+  → the user's step) with kind `terminal-command` (`TerminalCommandEffect`: the line with hidden characters as ⟨U+XXXX⟩, the app,
+  the window's folder when it says one — none when the window's title names ssh or tmux, `runsUnderSSHOrTmux`; registered with
+  `registerScreenStepKind`, since the coordinator itself presses the key). Allowed, the coordinator checks again as after the
+  step's own card: the screen is available, the run's app is brought back to the front (refused when it can't be), the step is
+  resolved again and must target the same element, its consent isn't the user's step, secure keyboard entry isn't on
+  (`secureKeyboardEntryAfterTheCardReason`), the app's level allows it, and `screenStepEffectCheck` still gives the same line or
+  destination (else `changedLineReason` / `changedDestinationReason`). It then fires with `screenStepEffectAllowedOnItsCard`, and
+  `perform(_:)`, after the modifier wait, reads the line again and presses only when it's exactly the allowed one (no terminal in
+  front any more counts as changed). A Return in a terminal with no card behind it, and a typed line break
+  (`lineBreakReason`), a typed C0 control character or DEL (`typesAControlCharacter`, `controlCharacterReason`) or any paste
+  (`TerminalCommandRules.mayPaste`: the paste keys, a Paste menu item chosen or clicked, a right-click on a terminal app;
+  `pasteReason`, whatever the clipboard holds) into a terminal, are never delivered. No Always allow is offered
+  (`TerminalCommandEffect.alwaysAllowOffer` is nil and a stored pattern covers nothing): a screen step has always seen the screen.
+  The card is answered by its buttons, typed words, or a push-to-talk yes that says "run" (`spokenYesVerbKeywords`,
+  `ElfEffectApprovalGate.answerBySpokenWords`, which tries the waiting cards with a verb newest first, so a newer card of another
+  kind doesn't hide it; ahead of `spokenWordsAnswerNoCard` in `handleFinalTranscript`; a yes without it, or other words while such a
+  card waits, show `spokenAnswerHint`: "Say “yes, run”, or answer the card in elfhub: click Allow, or type allow."). Typed card
+  answers in the run's chat reach the card, not the run (`takeUsersWordsForTheRunningScreenAgent`). Kit commands are untouched.
   **Protected saves (A2)** (`ProtectedSavePlaces.swift`): `ProtectedSavePlaces.protectedPlace(forPath:)` names a place where a file
-  runs or unlocks things later (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.kube`, `Library/Keychains`, `Library/LaunchAgents`,
-  `Library/LaunchDaemons`, shell startup files, `.gitconfig`, `.netrc`, `.git/hooks`, `.git/config`, `/etc`), anywhere in the path and
+  runs or unlocks things later (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.kube`, `.husky`, `Library/Keychains`,
+  `Library/LaunchAgents`, `Library/LaunchDaemons`, shell startup files, `.config/fish`, `.tmux.conf`, `.vimrc`,
+  `.config/nvim/init.*`, `.envrc`, `.gitconfig`, `.config/git/config`, `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`,
+  `.docker/config.json`, `.config/gh/hosts.yml`, `.vscode/tasks.json`, `.git/hooks`, `.git/config`, any folder a `core.hooksPath`
+  setting names in the repository's or the user's git settings (`configuredGitHooksFolders`), `/etc`), anywhere in the path and
   where it really lands. `write_user_file` into one (granted folders included; such names skip the hidden-folder refusal) builds a
   `protected-save` request (`ProtectedSaveEffect`: the path, the place and `ProtectedSaveDiff.summary`, every added and removed line;
   no Always allow, no spoken answer) and `carryOut`s it on the gate handed to `ElfFolderTools.tools(grants:protectedSaveGate:)` (without
-  one it isn't saved); `ProtectedSavePerformer` saves through `ElfChangeLog` only while the folder is still granted for writing, the path
-  resolves the same, it isn't a link and the file's SHA-256 is what it was. A Save dialog's Save (Return, or a click or press on its
-  default button; `SaveDialogRules.mayCommitASaveDialog`) whose destination (`LiveSaveDialogDestinationReader`: the dialog with a
-  `saveAsNameTextField`, its name and the "Where" folder) is protected asks on the card in every mode, and saves only while the
-  destination reads the same at delivery (`changedDestinationReason`). A click or press on a menu item
+  one it isn't saved). A credential file (`credentialMasking(forPath:)`: `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`,
+  `.aws/credentials`, `.docker/config.json`, `.config/gh/hosts.yml`, `.ssh` keys) shows only line numbers and key names
+  (`ProtectedSaveDiff.ValueMasking`), and its new text stays in memory (`ProtectedSaveCredentialTexts`, by SHA-256), never in the
+  payload a parked task saves; after a relaunch such a card can't be carried out and is asked again. A file that's there but can't be
+  read is refused (`unreadableExistingFileReason`), never taken for a new one. `ProtectedSavePerformer` saves through `ElfChangeLog`
+  only while the folder is still granted for writing, the path resolves the same, it isn't a link and the file's SHA-256 is what it
+  was. A Save dialog's destination is read before any step that may commit it (`SaveDialogRules.mayCommitASaveDialog`: Return,
+  Space, or a click or press on any button): `LiveSaveDialogDestinationReader` finds the nearest sheet or window holding the step's
+  element and, when it has a `saveAsNameTextField`, its name and folder (`SaveDialogFolder.read`: a menu's file address, the
+  window's `AXDocument`, the menu labelled "Where", the one menu there is, or a menu naming a protected folder — in any language);
+  a protected destination asks on the card in every mode and saves only while it reads the same at delivery
+  (`changedDestinationReason`), and one whose folder can't be told (or is only "hooks") is the user's step
+  (`unreadableDestinationReason`). A click or press on a menu item
   needs what choosing it needs (`AppAccessLevelPolicy.minimumLevel(for: ResolvedScreenAction)`; Reload… and Clean Up… are not
   view-only). A pointer step with no element read is judged in the app whose window is at the point
   (`WindowOwnerAtPoint`, CGWindowList front to back, elfhub's own overlay skipped; `windowOwnerBundleIdentifierAtTargetPoint`; only
