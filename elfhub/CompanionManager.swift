@@ -482,7 +482,7 @@ final class CompanionManager: ObservableObject {
             host: GuidedTourHost(
                 currentConversationIdentifier: { [weak self] in self?.textChatViewModel.activeConversation.id },
                 openTourConversation: { [weak self] savedTourConversationIdentifier in
-                    self?.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier) ?? UUID()
+                    self?.textChatViewModel.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier)
                 },
                 stopInFlightWork: { [weak self] in self?.stopTheToursInFlightWork() },
                 cancelTask: { [weak self] taskIdentifier in self?.elfTaskScheduler.cancel(taskIdentifier: taskIdentifier) },
@@ -2560,20 +2560,6 @@ final class CompanionManager: ObservableObject {
             languageModelSpendLimitStop: languageModelSpendLimitStop,
             speechToTextSpendLimitStop: speechToTextSpendLimitStop
         )
-    }
-
-    /// Opens the tour's own chat in the shared chat: the saved one while it
-    /// still exists, else a new one (saved once its first message is).
-    private func openTourConversation(savedTourConversationIdentifier: UUID?) -> UUID {
-        if let savedTourConversationIdentifier,
-           chatConversationStore.conversation(withIdentifier: savedTourConversationIdentifier) != nil {
-            textChatViewModel.openConversation(withIdentifier: savedTourConversationIdentifier, isChosenByUser: true)
-            if textChatViewModel.activeConversation.id == savedTourConversationIdentifier {
-                return savedTourConversationIdentifier
-            }
-        }
-        textChatViewModel.startNewConversation()
-        return textChatViewModel.activeConversation.id
     }
 
     /// Leaving the tour stops what its demos started, as Esc does, and also

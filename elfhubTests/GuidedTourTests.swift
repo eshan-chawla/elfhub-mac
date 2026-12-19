@@ -29,12 +29,15 @@ struct GuidedTourTests {
         var cancelledTaskIdentifiers: [UUID] = []
         var reopenedConversationIdentifiers: [UUID?] = []
         var statusPillHints: [String] = []
+        /// As the app does while a reply streams: no chat can be opened.
+        var refusesToOpenTheTourConversation = false
 
         var host: GuidedTourHost {
             GuidedTourHost(
                 currentConversationIdentifier: { [unowned self] in self.conversationOpenBeforeTheTour },
                 openTourConversation: { [unowned self] savedIdentifier in
                     self.openTourConversationRequests.append(savedIdentifier)
+                    if self.refusesToOpenTheTourConversation { return nil }
                     return savedIdentifier ?? self.newTourConversationIdentifier
                 },
                 stopInFlightWork: { [unowned self] in self.stopInFlightWorkCount += 1 },
@@ -111,6 +114,43 @@ struct GuidedTourTests {
             taskSnapshots: taskSnapshots,
             progressStore: progressStore
         )
+    }
+
+    /// A chat view model on throwaway storage, as the app's own.
+    static func makeIsolatedTextChatViewModel() -> (textChatViewModel: TextChatViewModel, cleanUp: () -> Void) {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-tests-guided-tour-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-tests-guided-tour-\(UUID().uuidString)"
+        let chatConversationStore = ChatConversationStore(
+            storageDirectoryURL: storageDirectoryURL,
+            userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!
+        )
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        return (textChatViewModel, {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName)
+        })
+    }
+
+    /// A typed reply that streams until it's stopped.
+    static func answerThatStreamsUntilStopped(
+        _ typedTurnRequest: TextChatViewModel.TypedTurnRequest
+    ) async throws -> CompanionTurnPipeline.TurnResult {
+        try await Task.sleep(for: .seconds(600))
+        return CompanionTurnPipeline.TurnResult(
+            spokenText: "ok",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: nil,
+            shownUserInk: nil,
+            shownScreenGuidance: nil,
+            shownNotepad: nil
+        )
+    }
+
+    static func waitUntilNotResponding(_ textChatViewModel: TextChatViewModel) async {
+        for _ in 0..<300 where textChatViewModel.isResponding {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     static let pointerOnTheAppleMenu = PlacedPointer(
@@ -319,6 +359,70 @@ struct GuidedTourTests {
                 #expect(!sourceText.contains(forbiddenCall), "\(fileName) calls \(forbiddenCall)")
             }
         }
+    }
+
+    // MARK: - Opening the tour's chat
+
+    @Test func theTourChatNeverOpensOverAReplyStillStreaming() async throws {
+        let (textChatViewModel, cleanUp) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        textChatViewModel.typedTurnResponderForTests = Self.answerThatStreamsUntilStopped
+        textChatViewModel.draft = "what's on my screen?"
+        textChatViewModel.sendDraft()
+        #expect(textChatViewModel.isResponding)
+        let usersChatIdentifier = textChatViewModel.activeConversation.id
+
+        // While the reply streams, the user's chat is never taken for the tour's.
+        #expect(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil) == nil)
+        #expect(textChatViewModel.activeConversation.id == usersChatIdentifier)
+
+        textChatViewModel.stopCurrentReply()
+        await Self.waitUntilNotResponding(textChatViewModel)
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        #expect(tourConversationIdentifier != usersChatIdentifier)
+        #expect(textChatViewModel.activeConversation.id == tourConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+    }
+
+    @Test func aTourWhoseChatCantOpenStaysOnTheIntroductionAndSaysWhy() {
+        let recordingHost = RecordingTourHost()
+        recordingHost.refusesToOpenTheTourConversation = true
+        let tour = Self.makeTour(recordingHost: recordingHost)
+        tour.controller.start()
+        tour.controller.beginDemos()
+        #expect(tour.controller.phase == .introduction)
+        #expect(tour.controller.tourConversationProblem == GuidedTourText.finishTheReplyFirst)
+        #expect(tour.controller.progress.tourConversationIdentifier == nil)
+        #expect(tour.progressStore.load() == nil)
+        #expect(recordingHost.statusPillHints.isEmpty)
+
+        // Once the reply is over, starting again works.
+        recordingHost.refusesToOpenTheTourConversation = false
+        tour.controller.beginDemos()
+        #expect(tour.controller.phase == .demo(.askAboutTheScreen))
+        #expect(tour.controller.tourConversationProblem == nil)
+        #expect(tour.controller.progress.tourConversationIdentifier == recordingHost.newTourConversationIdentifier)
+    }
+
+    @Test func aResumedTourWhoseChatCantOpenWaitsOnTheIntroduction() {
+        let progressStore = Self.makeProgressStore()
+        let firstVisit = Self.makeTour(progressStore: progressStore)
+        firstVisit.controller.start()
+        firstVisit.controller.beginDemos()
+        firstVisit.controller.skipCurrentDemo()
+        firstVisit.controller.leaveTour()
+
+        let recordingHost = RecordingTourHost()
+        recordingHost.refusesToOpenTheTourConversation = true
+        let secondVisit = Self.makeTour(progressStore: progressStore, recordingHost: recordingHost)
+        secondVisit.controller.resume()
+        #expect(secondVisit.controller.phase == .introduction)
+        #expect(secondVisit.controller.tourConversationProblem == GuidedTourText.finishTheReplyFirst)
+
+        recordingHost.refusesToOpenTheTourConversation = false
+        secondVisit.controller.beginDemos()
+        #expect(secondVisit.controller.currentDemo == .oneConsentedStep)
+        #expect(secondVisit.controller.progress.outcomes[.askAboutTheScreen] == .skipped)
     }
 
     // MARK: - Leaving

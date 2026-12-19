@@ -433,6 +433,26 @@ final class TextChatViewModel: ObservableObject {
         )
     }
 
+    /// The tour's own chat on screen: the saved one while it still exists,
+    /// else a new, empty chat. Nil while a reply streams (a chat can't be
+    /// switched then), or when the chat on screen afterwards isn't a new,
+    /// empty one — so the tour never takes the user's chat for its own.
+    func openTourConversation(savedTourConversationIdentifier: UUID?) -> UUID? {
+        guard !isResponding else { return nil }
+        if let savedTourConversationIdentifier,
+           chatConversationStore.conversation(withIdentifier: savedTourConversationIdentifier) != nil {
+            openConversation(withIdentifier: savedTourConversationIdentifier, isChosenByUser: true)
+            if activeConversation.id == savedTourConversationIdentifier {
+                return savedTourConversationIdentifier
+            }
+        }
+        let conversationIdentifierBeforeOpening = activeConversation.id
+        startNewConversation()
+        guard activeConversation.id != conversationIdentifierBeforeOpening,
+              activeConversation.messages.isEmpty else { return nil }
+        return activeConversation.id
+    }
+
     func deleteConversation(withIdentifier conversationIdentifier: UUID) {
         guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
         chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)

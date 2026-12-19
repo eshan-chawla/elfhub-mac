@@ -95,10 +95,16 @@ struct GuidedTutorialPane: View {
         VStack(alignment: .leading, spacing: 12) {
             cardTitle(GuidedTourText.introductionTitle)
             cardText(GuidedTourText.introduction)
+            if let tourConversationProblem = guidedTutorialController.tourConversationProblem {
+                problemLine(tourConversationProblem)
+            }
             HStack {
                 leaveTourButton
                 Spacer()
-                Button("Start the tour") { guidedTutorialController.beginDemos() }
+                Button(guidedTutorialController.progress.hasPassedIntroduction
+                    ? String(localized: "Resume the tour", comment: "Tour: introduction button when a left tour is picked up again.")
+                    : String(localized: "Start the tour", comment: "Tour: introduction button that starts the demos.")
+                ) { guidedTutorialController.beginDemos() }
                     .dsPrimaryButtonStyle()
             }
         }

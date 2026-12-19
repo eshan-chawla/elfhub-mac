@@ -257,9 +257,10 @@ struct GuidedTourProgressStore {
 struct GuidedTourHost {
     /// The chat open now, so leaving the tour can bring it back.
     var currentConversationIdentifier: () -> UUID? = { nil }
-    /// Opens the tour's chat — the saved one while it exists, else a new one —
-    /// and returns its identifier.
-    var openTourConversation: (_ savedTourConversationIdentifier: UUID?) -> UUID = { savedIdentifier in savedIdentifier ?? UUID() }
+    /// Opens the tour's chat — the saved one while it exists, else a new,
+    /// empty one — and returns its identifier; nil while a reply streams,
+    /// when no chat can be switched to.
+    var openTourConversation: (_ savedTourConversationIdentifier: UUID?) -> UUID? = { savedIdentifier in savedIdentifier ?? UUID() }
     /// Stops a turn (spoken or typed), speech, screen steps and a waiting
     /// consent card, a Dictate take, and the pointer and marks.
     var stopInFlightWork: () -> Void = {}
@@ -291,6 +292,11 @@ enum GuidedTourText {
         localized: "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next.",
         comment: "Guided tour: introduction text."
     )
+    /// Why the tour's chat can't open now: a reply is still streaming.
+    static let finishTheReplyFirst = String(
+        localized: "Finish or stop the reply first.",
+        comment: "Guided tour: shown when the tour can't open its chat because a reply is still streaming."
+    )
 }
 
 /// Motion on the tour page.
@@ -310,6 +316,9 @@ final class GuidedTutorialController: ObservableObject {
     @Published private(set) var progress = GuidedTourProgress()
     /// The dictation demo's field. In memory only, like every Dictate take's words.
     @Published var dictationFieldText = ""
+    /// Why the tour's chat couldn't open just now ("Finish or stop the reply
+    /// first."), shown on the introduction card; nil otherwise.
+    @Published private(set) var tourConversationProblem: String?
 
     /// Read whenever availability is asked, so it follows Settings.
     var setupFacts: () -> GuidedTourSetupFacts = { GuidedTourSetupFacts() }
@@ -327,6 +336,9 @@ final class GuidedTutorialController: ObservableObject {
     /// Whether this visit opened the tour's chat (and so may have started a
     /// turn or a task that leaving must stop).
     private var hasOpenedTheTourConversation = false
+    /// A resumed tour whose chat couldn't open yet: the introduction shows
+    /// again, with the reason, until the user tries once more.
+    private var isWaitingToOpenTheTourConversation = false
     /// The dictation field's text when the current Dictate take started; nil
     /// when no take has started during the dictation demo.
     private var dictationFieldTextAtTakeStart: String?
@@ -362,7 +374,7 @@ final class GuidedTutorialController: ObservableObject {
     }
 
     var phase: GuidedTourPhase {
-        if !progress.hasPassedIntroduction { return .introduction }
+        if !progress.hasPassedIntroduction || isWaitingToOpenTheTourConversation { return .introduction }
         if let currentDemo = progress.currentDemo { return .demo(currentDemo) }
         return .finished
     }
@@ -397,10 +409,13 @@ final class GuidedTutorialController: ObservableObject {
         }
         progressStore.clear()
         progress = GuidedTourProgress()
+        isWaitingToOpenTheTourConversation = false
+        tourConversationProblem = nil
         isActive = true
     }
 
-    /// Where the tour was left, its own chat open again.
+    /// Where the tour was left, its own chat open again. While a reply
+    /// streams the chat can't open: the introduction shows with the reason.
     func resume() {
         guard let savedProgress = progressStore.load() else {
             start()
@@ -412,7 +427,11 @@ final class GuidedTutorialController: ObservableObject {
         progress = savedProgress
         isActive = true
         guard progress.hasPassedIntroduction else { return }
-        openTheTourConversation()
+        guard openTheTourConversation() else {
+            isWaitingToOpenTheTourConversation = true
+            return
+        }
+        isWaitingToOpenTheTourConversation = false
         if let currentDemo, case .notSetUp = availability(of: currentDemo) {
             progress.outcomes[currentDemo] = .notSetUp
             moveToTheNextDemo()
@@ -422,11 +441,14 @@ final class GuidedTutorialController: ObservableObject {
         }
     }
 
-    /// The introduction's "Start the tour".
+    /// The introduction's "Start the tour" (or, for a resumed tour whose
+    /// chat couldn't open, "Resume the tour"). Stays on the introduction,
+    /// saying why, while a reply streams.
     func beginDemos() {
         guard isActive, phase == .introduction else { return }
+        guard openTheTourConversation() else { return }
+        isWaitingToOpenTheTourConversation = false
         progress.hasPassedIntroduction = true
-        openTheTourConversation()
         moveToTheNextDemo()
     }
 
@@ -515,6 +537,8 @@ final class GuidedTutorialController: ObservableObject {
         }
         runningTourTaskIdentifiers = []
         hasOpenedTheTourConversation = false
+        isWaitingToOpenTheTourConversation = false
+        tourConversationProblem = nil
         dictationFieldText = ""
         resetTheDemoSignals()
     }
@@ -592,9 +616,17 @@ final class GuidedTutorialController: ObservableObject {
 
     // MARK: Helpers
 
-    private func openTheTourConversation() {
-        progress.tourConversationIdentifier = host.openTourConversation(progress.tourConversationIdentifier)
+    /// False, with the reason shown, when the chat couldn't open (a reply
+    /// still streams); nothing about the tour changes then.
+    private func openTheTourConversation() -> Bool {
+        guard let tourConversationIdentifier = host.openTourConversation(progress.tourConversationIdentifier) else {
+            tourConversationProblem = GuidedTourText.finishTheReplyFirst
+            return false
+        }
+        tourConversationProblem = nil
+        progress.tourConversationIdentifier = tourConversationIdentifier
         hasOpenedTheTourConversation = true
+        return true
     }
 
     private func saveProgress() {
