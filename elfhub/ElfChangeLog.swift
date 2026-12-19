@@ -88,6 +88,16 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
     /// no copy of its text before or after is kept (nor their hashes), so it
     /// can't be undone. Nil for every other change, and in older logs.
     var keepsNoUndoCopy: Bool? = nil
+    /// Why no copy was kept (nil in older logs, where it was always a credentials file).
+    var noUndoCopyReason: NoUndoCopyReason? = nil
+
+    /// Why a change keeps no copy of its text.
+    enum NoUndoCopyReason: String, Codable, Sendable {
+        /// Logins, tokens or keys (`ProtectedSavePlaces.credentialMasking`).
+        case credentialsFile = "credentials-file"
+        /// What a command printed (run_command's output file): it never takes Undo history's space.
+        case commandOutput = "command-output"
+    }
 
     var isUndone: Bool { revertedByEntryIdentifier != nil }
     var isUndoable: Bool { keepsNoUndoCopy != true }
@@ -151,19 +161,25 @@ nonisolated struct ElfChangeLog {
     // MARK: Recording changes
 
     /// Writes `newText` to the file (making its folders) and records it.
+    /// `noUndoCopyReason`: keep no copy of its text for this reason (a
+    /// command's output); a credentials file never keeps one either way.
     @discardableResult
     func recordWrite(
         path: String,
         newText: String,
         origin: ElfChangeLogEntry.Origin,
-        influencedBy: Set<ElfChangeLogEntry.Influence>
+        influencedBy: Set<ElfChangeLogEntry.Influence>,
+        noUndoCopyReason requestedNoUndoCopyReason: ElfChangeLogEntry.NoUndoCopyReason? = nil
     ) throws -> ElfChangeLogEntry {
         try requireElfFolder()
         let fileURL = try fileURL(forLoggedPath: path)
         let previousContent = try? Data(contentsOf: fileURL)
         let newContent = Data(newText.utf8)
         // A credentials file's text is never copied into the backups (nor hashed): it can't be undone.
-        let keepsNoUndoCopy = Self.keepsNoUndoCopy(ofPath: path)
+        let noUndoCopyReason: ElfChangeLogEntry.NoUndoCopyReason? = Self.keepsNoUndoCopy(ofPath: path)
+            ? .credentialsFile
+            : requestedNoUndoCopyReason
+        let keepsNoUndoCopy = noUndoCopyReason != nil
         let previousContentSHA256 = keepsNoUndoCopy ? nil : try previousContent.map(storeBackup)
         let newContentSHA256: String? = keepsNoUndoCopy ? nil : try storeBackup(newContent)
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -179,7 +195,8 @@ nonisolated struct ElfChangeLog {
             origin: origin,
             influencedBy: influencedBy,
             revertsEntryIdentifier: nil,
-            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil
+            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil,
+            noUndoCopyReason: noUndoCopyReason
         ))
     }
 
@@ -207,7 +224,8 @@ nonisolated struct ElfChangeLog {
             origin: origin,
             influencedBy: influencedBy,
             revertsEntryIdentifier: nil,
-            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil
+            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil,
+            noUndoCopyReason: keepsNoUndoCopy ? .credentialsFile : nil
         ))
     }
 
@@ -365,9 +383,9 @@ nonisolated struct ElfChangeLog {
     // MARK: Pruning
 
     /// Keeps the newest 500 changes from the last 30 days, then drops the
-    /// oldest until the backups they need fit in 20 MB, and deletes
-    /// backups no change needs any more.
-    func prune(now: Date) throws {
+    /// oldest until the backups they need fit in 20 MB (a test's own cap),
+    /// and deletes backups no change needs any more.
+    func prune(now: Date, maximumBackupsByteCount: Int = Self.maximumBackupsByteCount) throws {
         var keptEntries = readStoredEntries()
             .filter { now.timeIntervalSince($0.date) <= Self.maximumEntryAge }
         if keptEntries.count > Self.maximumEntryCount {
@@ -389,7 +407,7 @@ nonisolated struct ElfChangeLog {
         // from the last day, so a fresh undo is always there.
         while let oldestEntry = keptEntries.first,
               now.timeIntervalSince(oldestEntry.date) > Self.minimumKeptAge,
-              neededBackupByteCount(keptEntries) > Self.maximumBackupsByteCount {
+              neededBackupByteCount(keptEntries) > maximumBackupsByteCount {
             keptEntries.removeFirst()
         }
 

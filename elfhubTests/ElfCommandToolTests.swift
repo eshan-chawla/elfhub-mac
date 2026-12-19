@@ -501,6 +501,28 @@ struct ElfCommandToolTests {
         #expect(errorText.contains("failed (exit code 1)"))
     }
 
+    /// Review fix 4: a command's output file keeps no Undo copy, so it never pushes the Elf's own changes out of Undo.
+    @Test func outputFilesKeepNoUndoCopyAndNeverEvictUndoHistory() async throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let changeLog = ElfChangeLog(home: fixture.juniper.home)
+        let ordinaryChange = try changeLog.recordWrite(path: "files/notes.md", newText: "short", origin: .hub, influencedBy: [])
+        try CommandPatternAllowList(home: fixture.juniper.home).add(patternText: "echo *")
+        let longWord = String(repeating: "x", count: 2_000)
+        let outcome = try await fixture.tool.run(argumentsJSON: arguments("echo \(longWord)"), context: fixture.approvalFixture.backgroundContext())
+        let outputChange = try #require(outcome.fileChanges.first)
+        #expect(!outputChange.isUndoable)
+        #expect(outputChange.noUndoCopyReason == .commandOutput)
+        #expect(outputChange.newContentSHA256 == nil)
+        #expect(ElfFileTools.chatNote(for: outputChange).hasSuffix(ElfFileTools.commandOutputNoteSuffix))
+        #expect(changeLog.backupsByteCount() < 100, "only the ordinary change's text is backed up")
+
+        // With a cap smaller than the output, the ordinary change keeps its Undo.
+        try changeLog.prune(now: Date().addingTimeInterval(2 * 24 * 3600), maximumBackupsByteCount: 100)
+        #expect(changeLog.entries().contains { $0.id == ordinaryChange.id })
+        #expect(throws: Never.self) { try changeLog.undo(entryIdentifier: ordinaryChange.id, force: false) }
+    }
+
     @Test func stopEndsTheWholeProcessGroup() async throws {
         let runner = CommandFixture.makeRunner(parentEnvironment: ["HOME": NSTemporaryDirectory(), "TMPDIR": NSTemporaryDirectory()])
         // By cancelling the turn's task (Stop, Esc).

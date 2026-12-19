@@ -530,7 +530,9 @@ final class RunCommandPerformer: ElfEffectPerforming {
                 path: outputFilePath,
                 newText: ElfCommandOutputFile.text(for: payload, runOutcome: runOutcome),
                 origin: payload.origin,
-                influencedBy: [.command]
+                influencedBy: [.command],
+                // Output can be megabytes: it never takes Undo history's space, nor is its text copied into backups.
+                noUndoCopyReason: .commandOutput
             )
             fileChanges.append(outputFileChange)
             outputFileNote = "its whole output is saved in \(outputFilePath) (read it with read_file)."

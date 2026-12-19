@@ -130,6 +130,8 @@ enum ElfFileTools {
 
     /// What a change's note ends with when no copy of its text was kept.
     static let notUndoableNoteSuffix = " — not undoable (credentials file)"
+    /// A command's output file keeps no copy for Undo (delete it in Finder if it isn't wanted).
+    static let commandOutputNoteSuffix = " — a command's output, kept without an Undo copy"
 
     /// One line per changed file, for the chat.
     static func chatNote(for fileChange: ElfChangeLogEntry) -> String {
@@ -140,7 +142,8 @@ enum ElfFileTools {
         case .rename: note = "moved \(fileChange.path) to \(fileChange.renamedToPath ?? "")"
         case .revert: note = "undid a change to \(fileChange.path)"
         }
-        return fileChange.isUndoable ? note : note + notUndoableNoteSuffix
+        guard !fileChange.isUndoable else { return note }
+        return note + (fileChange.noUndoCopyReason == .commandOutput ? commandOutputNoteSuffix : notUndoableNoteSuffix)
     }
 }
 
