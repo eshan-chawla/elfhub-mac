@@ -283,6 +283,75 @@ struct ProtectedSavePlacesTests {
         #expect(changedCombos.combos.isEmpty)
     }
 
+    /// A Save dialog whose folder can't be read may be saving anywhere, a protected place included: its commit is the
+    /// user's step, before any card or key.
+    @Test func aCommitWhoseDestinationCantBeReadIsTheUsersStep() async {
+        let askedEffects = RecordedScreenStepEffects()
+        let postedKeyCombos = RecordedKeyCombos()
+        let performance = await pressReturn(coordinator(
+            saveDialogDestination: SaveDialogDestination(applicationName: "TextEdit", fileName: "notes.txt", folderPath: nil, folderName: nil),
+            cardAnswer: .allowed(approvalProvenance: .userClickedConfirm),
+            askedEffects: askedEffects,
+            postedKeyCombos: postedKeyCombos
+        ))
+        #expect(performance.outcome == .handedToUser(reason: SaveDialogRules.unreadableDestinationReason))
+        #expect(askedEffects.effects.isEmpty)
+        #expect(postedKeyCombos.combos.isEmpty)
+        // A protected name alone still asks on the card, folder or not.
+        #expect(SaveDialogDestination(applicationName: "TextEdit", fileName: ".zshrc", folderPath: nil, folderName: nil).protectedPlace != nil)
+        #expect(!SaveDialogDestination(applicationName: "TextEdit", fileName: "notes.txt", folderPath: nil, folderName: nil).isReadable)
+        // "hooks" alone may be a repository's git hooks: that can't be told without the path.
+        #expect(!SaveDialogDestination(applicationName: "TextEdit", fileName: "pre-commit", folderPath: nil, folderName: "hooks").isReadable)
+        #expect(SaveDialogDestination(applicationName: "TextEdit", fileName: "config", folderPath: nil, folderName: ".git").protectedPlace != nil)
+    }
+
+    /// Space presses the focused button and a click on any button (Save, Replace) may commit: each reads the
+    /// destination first. A click in the name field or the file list doesn't.
+    @Test func spaceAndAnyButtonMayCommitASaveDialog() {
+        func resolved(_ action: CompanionScreenAction, role: String? = nil, isDefaultButton: Bool = false) -> ResolvedScreenAction {
+            let facts = role.map {
+                AccessibilityElementFacts(
+                    frameInCoreGraphicsGlobalCoordinates: nil, role: $0, subrole: nil, title: "Replace",
+                    isSecureTextField: false, isDefaultButton: isDefaultButton, owningApplicationBundleIdentifier: "com.apple.TextEdit"
+                )
+            }
+            return TerminalCommandApprovalTests.resolved(action, targetElementFacts: facts)
+        }
+        let click = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 10, y: 10), label: nil, screenNumber: nil)
+        #expect(SaveDialogRules.mayCommitASaveDialog(resolved(.key(comboString: "space"))))
+        #expect(SaveDialogRules.mayCommitASaveDialog(resolved(.key(comboString: "return"))))
+        #expect(SaveDialogRules.mayCommitASaveDialog(resolved(click, role: "AXButton")))
+        #expect(SaveDialogRules.mayCommitASaveDialog(resolved(click, role: "AXButton", isDefaultButton: true)))
+        #expect(SaveDialogRules.mayCommitASaveDialog(resolved(.pressElement(identifier: "4", title: "Save"), role: "AXButton")))
+        #expect(!SaveDialogRules.mayCommitASaveDialog(resolved(click, role: "AXTextField")))
+        #expect(!SaveDialogRules.mayCommitASaveDialog(resolved(click, role: "AXRow")))
+        #expect(!SaveDialogRules.mayCommitASaveDialog(resolved(.type(text: "notes"))))
+    }
+
+    /// The "Where" menu's label is in the Mac's language, so the folder is found without it: a menu's or the
+    /// window's file address first, then the one menu there is, or the menu that names a protected folder.
+    @Test func theFolderIsFoundInAnyLanguage() {
+        let wherePopUp = SaveDialogPopUp(value: "Dokumente", labels: ["Wo:"], fileURL: nil)
+        let formatPopUp = SaveDialogPopUp(value: "RTF-Dokument", labels: ["Dateiformat:"], fileURL: nil)
+        // The window's document address names the folder.
+        let fromTheDocument = SaveDialogFolder.read(popUps: [wherePopUp, formatPopUp], windowDocumentURL: URL(fileURLWithPath: "/Users/someone/.ssh", isDirectory: true))
+        #expect(fromTheDocument.folderPath == "/Users/someone/.ssh")
+        // A menu with a file address.
+        let addressedPopUp = SaveDialogPopUp(value: "LaunchAgents", labels: [], fileURL: URL(fileURLWithPath: "/Users/someone/Library/LaunchAgents", isDirectory: true))
+        let fromAMenu = SaveDialogFolder.read(popUps: [formatPopUp, addressedPopUp], windowDocumentURL: nil)
+        #expect(fromAMenu.folderPath == "/Users/someone/Library/LaunchAgents")
+        #expect(fromAMenu.folderName == "LaunchAgents")
+        // The one menu there is.
+        #expect(SaveDialogFolder.read(popUps: [wherePopUp], windowDocumentURL: nil).folderName == "Dokumente")
+        // A menu naming a protected folder, whatever the labels say.
+        #expect(SaveDialogFolder.read(popUps: [formatPopUp, SaveDialogPopUp(value: ".ssh", labels: ["Où :"], fileURL: nil)], windowDocumentURL: nil).folderName == ".ssh")
+        // English "Where" still works.
+        #expect(SaveDialogFolder.read(popUps: [formatPopUp, SaveDialogPopUp(value: "Desktop", labels: ["Where:"], fileURL: nil)], windowDocumentURL: nil).folderName == "Desktop")
+        // Two menus, neither labelled in a known way nor naming a protected folder: the folder can't be told.
+        let unknown = SaveDialogFolder.read(popUps: [wherePopUp, formatPopUp], windowDocumentURL: nil)
+        #expect(unknown.folderName == nil && unknown.folderPath == nil)
+    }
+
     @Test func anOrdinarySaveDialogDoesntAsk() async {
         let askedEffects = RecordedScreenStepEffects()
         let postedKeyCombos = RecordedKeyCombos()

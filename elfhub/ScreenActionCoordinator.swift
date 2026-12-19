@@ -1206,10 +1206,10 @@ final class ScreenActionCoordinator: ObservableObject {
             }
             if currentSave != allowedSave { return (SaveDialogRules.changedDestinationReason, false) }
         } else if SaveDialogRules.mayCommitASaveDialog(resolvedAction),
-                  let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction),
-                  destination.protectedPlace != nil {
+                  let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction) {
             // A save into a protected place with no card behind it.
-            return (SaveDialogRules.noCardReason, false)
+            if destination.protectedPlace != nil { return (SaveDialogRules.noCardReason, false) }
+            if !destination.isReadable { return (SaveDialogRules.unreadableDestinationReason, true) }
         }
         return nil
     }
@@ -1221,6 +1221,8 @@ final class ScreenActionCoordinator: ObservableObject {
     enum ScreenStepEffectCheck: Equatable {
         case none
         case unreadableTerminalLine
+        /// A Save dialog's commit whose folder can't be read.
+        case unreadableSaveDestination
         case asksOnTheCard(ScreenStepEffect)
     }
 
@@ -1236,9 +1238,11 @@ final class ScreenActionCoordinator: ObservableObject {
             }
         }
         if SaveDialogRules.mayCommitASaveDialog(resolvedAction),
-           let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction),
-           let protectedPlace = destination.protectedPlace {
-            return .asksOnTheCard(.protectedSave(ProtectedSave.dialogSave(destination, protectedPlace: protectedPlace)))
+           let destination = await saveDialogDestinationReader.destination(forStep: resolvedAction) {
+            if let protectedPlace = destination.protectedPlace {
+                return .asksOnTheCard(.protectedSave(ProtectedSave.dialogSave(destination, protectedPlace: protectedPlace)))
+            }
+            if !destination.isReadable { return .unreadableSaveDestination }
         }
         return .none
     }
@@ -1822,6 +1826,9 @@ final class ScreenActionCoordinator: ObservableObject {
         case .unreadableTerminalLine:
             recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
             return performance(.handedToUser(reason: TerminalCommandRules.unreadableLineReason))
+        case .unreadableSaveDestination:
+            recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
+            return performance(.handedToUser(reason: SaveDialogRules.unreadableDestinationReason))
         case let .asksOnTheCard(screenStepEffect):
             guard let askOnTheApprovalCardBeforeAStep else {
                 recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
@@ -1886,6 +1893,9 @@ final class ScreenActionCoordinator: ObservableObject {
                     recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
                     if effectNow == .unreadableTerminalLine {
                         return performance(.handedToUser(reason: TerminalCommandRules.unreadableLineReason))
+                    }
+                    if effectNow == .unreadableSaveDestination {
+                        return performance(.handedToUser(reason: SaveDialogRules.unreadableDestinationReason))
                     }
                     let changedReason: String
                     switch screenStepEffect {

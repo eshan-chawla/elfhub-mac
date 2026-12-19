@@ -108,7 +108,14 @@ nonisolated enum ProtectedSavePlaces {
             return protectedPair.description
         }
         if foldedFolderName == "etc" { return "system settings in /etc" }
+        if foldedFileName == "config", foldedFolderName == ".git" { return "a repository's git settings (they can run commands)" }
         return nil
+    }
+
+    /// Folder names that are a protected place only inside another folder
+    /// ("hooks" in .git): with the name alone it can't be told.
+    static func folderNameIsAmbiguousWithoutItsPath(_ folderName: String) -> Bool {
+        folderName.lowercased() == "hooks"
     }
 }
 
@@ -299,6 +306,15 @@ nonisolated struct SaveDialogDestination: Codable, Equatable, Sendable {
         return URL(fileURLWithPath: folderPath, isDirectory: true).appendingPathComponent(fileName).path
     }
 
+    /// Whether elfhub can tell where this saves: the folder's path or name
+    /// is known (and a name alone isn't one that may be protected only
+    /// inside another folder, as "hooks" in .git is).
+    var isReadable: Bool {
+        if folderPath != nil { return true }
+        guard let folderName, !folderName.isEmpty else { return false }
+        return !ProtectedSavePlaces.folderNameIsAmbiguousWithoutItsPath(folderName)
+    }
+
     /// The protected place this save would write into, or nil.
     var protectedPlace: String? {
         if let fullPath, let protectedPlace = ProtectedSavePlaces.protectedPlace(forPath: fullPath) {
@@ -313,17 +329,24 @@ nonisolated struct SaveDialogDestination: Codable, Equatable, Sendable {
 }
 
 nonisolated enum SaveDialogRules {
-    /// Steps that may press a Save dialog's Save: Return (any keys held), or
-    /// a click or press on a window's default button.
+    /// Steps that may press a Save dialog's Save (or its Replace): Return
+    /// (any keys held), Space (it presses the focused button), or a click or
+    /// press on any button.
     static func mayCommitASaveDialog(_ resolvedAction: ResolvedScreenAction) -> Bool {
         if TerminalCommandRules.pressesReturn(resolvedAction.action) { return true }
         switch resolvedAction.action.withoutModifierKeys {
+        case let .key(comboString):
+            return ConsentPolicy.canonicalKeyCombo(comboString).split(separator: "+").last == "space"
         case .click, .doubleClick, .pressElement:
-            return resolvedAction.targetElementFacts?.isDefaultButton == true
+            guard let targetElementFacts = resolvedAction.targetElementFacts else { return false }
+            return targetElementFacts.isDefaultButton || targetElementFacts.role == kAXButtonRole as String
         default:
             return false
         }
     }
+
+    /// A Save dialog's commit whose folder can't be read: it may be saving anywhere.
+    static let unreadableDestinationReason = "I can't read where this Save dialog saves — your step"
 
     /// A Save dialog's Save into a protected place with no card behind it.
     static let noCardReason = "a save into that place goes ahead only after the user allowed it on its card, so it wasn't saved."
@@ -381,10 +404,9 @@ final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
         }
         guard let stepElement else { return nil }
         AXUIElementSetMessagingTimeout(stepElement, messagingTimeoutInSeconds)
-        var windowValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(stepElement, kAXWindowAttribute as CFString, &windowValue) == .success,
-              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
-        let dialogWindow = windowValue as! AXUIElement
+        // The nearest sheet or window holding the step's element: a Save
+        // sheet's name field is searched in the sheet, not its document window.
+        guard let dialogWindow = nearestSheetOrWindow(of: stepElement) else { return nil }
         var applicationName = frontmostName ?? "the app"
         var owningProcessIdentifier: pid_t = 0
         if AXUIElementGetPid(stepElement, &owningProcessIdentifier) == .success,
@@ -393,8 +415,7 @@ final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
             applicationName = owningName
         }
         var nameFieldText: String?
-        var folderName: String?
-        var folderPath: String?
+        var popUps: [SaveDialogPopUp] = []
         var visitedElementCount = 0
         func visit(_ element: AXUIElement, depth: Int) {
             guard depth < 12, visitedElementCount < 600 else { return }
@@ -404,16 +425,9 @@ final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
             if identifier == saveAsNameFieldIdentifier, nameFieldText == nil {
                 nameFieldText = stringAttribute(element, kAXValueAttribute as String) ?? ""
             }
-            if role == kAXPopUpButtonRole as String, folderName == nil {
-                // The "Where" menu: its value is the folder's name, its URL (when given) the folder.
-                if let urlValue = urlAttribute(element, kAXURLAttribute as String), urlValue.isFileURL {
-                    folderPath = urlValue.path
-                    folderName = stringAttribute(element, kAXValueAttribute as String)
-                } else if let popUpValue = stringAttribute(element, kAXValueAttribute as String), !popUpValue.isEmpty,
-                          (stringAttribute(element, kAXDescriptionAttribute as String) ?? "").lowercased().contains("where")
-                            || (stringAttribute(element, kAXTitleAttribute as String) ?? "").lowercased().contains("where") {
-                    folderName = popUpValue
-                }
+            if role == kAXPopUpButtonRole as String, let popUpValue = stringAttribute(element, kAXValueAttribute as String) {
+                let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute].compactMap { stringAttribute(element, $0 as String) }
+                popUps.append(SaveDialogPopUp(value: popUpValue, labels: labels, fileURL: urlAttribute(element, kAXURLAttribute as String)))
             }
             var childrenValue: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue) == .success,
@@ -423,7 +437,24 @@ final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
         visit(dialogWindow, depth: 0)
         // Only a Save dialog has the name field.
         guard nameFieldText != nil else { return nil }
-        return SaveDialogDestination(applicationName: applicationName, fileName: nameFieldText, folderPath: folderPath, folderName: folderName)
+        let folder = SaveDialogFolder.read(popUps: popUps, windowDocumentURL: urlAttribute(dialogWindow, kAXDocumentAttribute as String))
+        return SaveDialogDestination(applicationName: applicationName, fileName: nameFieldText, folderPath: folder.folderPath, folderName: folder.folderName)
+    }
+
+    nonisolated private static func nearestSheetOrWindow(of element: AXUIElement) -> AXUIElement? {
+        var currentElement = element
+        for _ in 0..<40 {
+            let role = stringAttribute(currentElement, kAXRoleAttribute as String)
+            if role == kAXSheetRole as String || role == kAXWindowRole as String { return currentElement }
+            var parentValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(currentElement, kAXParentAttribute as CFString, &parentValue) == .success,
+                  let parentValue, CFGetTypeID(parentValue) == AXUIElementGetTypeID() else { break }
+            currentElement = parentValue as! AXUIElement
+        }
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        return (windowValue as! AXUIElement)
     }
 
     nonisolated private static func stringAttribute(_ element: AXUIElement, _ attributeName: String) -> String? {
@@ -438,5 +469,44 @@ final class LiveSaveDialogDestinationReader: SaveDialogDestinationReading {
         if let urlValue = attributeValue as? URL { return urlValue }
         if let addressValue = attributeValue as? String { return URL(string: addressValue) }
         return nil
+    }
+}
+
+/// A pop-up menu in a Save dialog, as Accessibility describes it.
+nonisolated struct SaveDialogPopUp: Equatable, Sendable {
+    /// What it shows (the "Where" menu: the folder's name).
+    let value: String
+    /// Its description, title and help, in the Mac's language.
+    let labels: [String]
+    /// Its file address, when it gives one (the "Where" menu may).
+    let fileURL: URL?
+}
+
+/// Which folder a Save dialog saves into, in any language: a menu's file
+/// address, else the window's document address, else the menu labelled
+/// "Where" (English), the one menu there is, or a menu naming a protected
+/// folder. Nil for both when it can't be told.
+nonisolated enum SaveDialogFolder {
+    static func read(popUps: [SaveDialogPopUp], windowDocumentURL: URL?) -> (folderPath: String?, folderName: String?) {
+        if let addressedPopUp = popUps.first(where: { $0.fileURL?.isFileURL == true }), let folderURL = addressedPopUp.fileURL {
+            return (folderURL.path, addressedPopUp.value.isEmpty ? folderURL.lastPathComponent : addressedPopUp.value)
+        }
+        if let windowDocumentURL, windowDocumentURL.isFileURL {
+            // The window's document is the folder shown, or a file in it.
+            var isDirectory: ObjCBool = false
+            let pointsAtAFolder = windowDocumentURL.hasDirectoryPath
+                || (FileManager.default.fileExists(atPath: windowDocumentURL.path, isDirectory: &isDirectory) && isDirectory.boolValue)
+            let folderURL = pointsAtAFolder ? windowDocumentURL : windowDocumentURL.deletingLastPathComponent()
+            return (folderURL.path, folderURL.lastPathComponent)
+        }
+        let namedPopUps = popUps.filter { !$0.value.isEmpty }
+        if let wherePopUp = namedPopUps.first(where: { popUp in popUp.labels.contains { $0.lowercased().contains("where") } }) {
+            return (nil, wherePopUp.value)
+        }
+        if namedPopUps.count == 1 { return (nil, namedPopUps[0].value) }
+        if let protectedPopUp = namedPopUps.first(where: { ProtectedSavePlaces.protectedPlace(forFileName: nil, folderName: $0.value) != nil }) {
+            return (nil, protectedPopUp.value)
+        }
+        return (nil, nil)
     }
 }
