@@ -2,14 +2,17 @@
 //  ElfEffectApproval.swift
 //  elfhub
 //
-//  The one approval card for effects that aren't screen steps: a calendar
-//  change, a connector tool call, a shell command and its folder, a line
-//  typed into a terminal, a save into a place that runs code later. Screen
-//  steps keep their own gate (ScreenActionCoordinator → ConsentPolicy); this
-//  is its own judge beside it, because the two decide different things —
-//  ConsentPolicy reads a real on-screen target and lets the user's words
-//  authorize a send, while an effect here always asks unless the user
-//  chose "Always allow" for it.
+//  The one approval card for effects: a calendar change, a connector tool
+//  call, a shell command and its folder, an Elf's save into a place that
+//  runs code or unlocks things later — and two screen steps' own effects,
+//  the line a Return would run in a terminal and a Save dialog's save into
+//  such a place (A2), which ScreenActionCoordinator asks about here on top
+//  of the screen's own gate (ScreenActionCoordinator → ConsentPolicy). This
+//  is its own judge beside that gate, because the two decide different
+//  things — ConsentPolicy reads a real on-screen target and lets the user's
+//  words authorize a send, while an effect here always asks unless the
+//  user chose "Always allow" for it (never offered for a screen step's
+//  effect: a screen step has always seen the screen).
 //
 //  Rules (ElfEffectApprovalPolicy, pure so they're easy to audit):
 //   - The card shows what will happen in plain words and the exact payload,
@@ -24,13 +27,14 @@
 //     the card comes back and offers no Always allow there, so text read
 //     somewhere can't talk its way past the user.
 //   - A background run that needs a yes parks on the card and waits for the
-//     user (ElfTaskScheduler); it never times out into running.
+//     user (ElfTaskScheduler); it never times out into running. A screen
+//     step's card never parks: it waits in the foreground and times out
+//     like the screen's own card.
 //   - A card is answered only by a click or typed text — never by the
 //     model, and never by a spoken sentence (ElfEffectApprovalAnswerSource),
-//     except a kind that names its own verb (a terminal line's "run", a
-//     protected save's "save"): there a spoken yes that says that verb
-//     answers Allow (once, never Always allow), as the screen's own card is
-//     answered (A2).
+//     except a kind that names its own verb (only a terminal line's "run"):
+//     there a spoken yes that says that verb answers Allow once, even with a
+//     newer card of another kind up, and a spoken no declines (A2).
 //
 
 import Foundation
