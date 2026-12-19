@@ -3534,7 +3534,9 @@
     applies the tracking, from `DS.Typography.frauncesTracking(size:)`), only at the three `DS.Typography.DisplaySize` sizes and always
     through `dsDisplayHeading(size:)`: the welcome's title (40), a main view's title (30: a page's title in
     `MainAppPage`, an onboarding step's `OnboardingStepHeading`, the tutorial's, and the name on a large-avatar Elf page) and an empty
-    chat's heading (24, "What can <name> help with?"). Below 24 pt `fraunces(size:)` falls back to SF Pro semibold. Nothing sits above a
+    chat's heading (24, "What can <name> help with?"). Below 24 pt `fraunces(size:)` falls back to SF Pro semibold. Fraunces draws Latin
+    only: when the app's language is written in another script (`DS.Typography.displayHeadingsUseFraunces`, from the language's likely
+    script: Hindi is Deva), the same headings are SF Pro semibold with no tracking. Nothing sits above a
     heading — no eyebrow, number or small capitals — and a heading is one colour.
   - **Shape and depth**: `DS.Spacing` is the 4 pt grid (4, 8, 12, 16, 20, 24, 32). `DS.CornerRadius`, always drawn `.continuous`: 6
     (`small`: tooltips, keycaps), 8 (`medium` or `control`: buttons, fields, rows, Elf avatars), 12 (`large` or `card`: cards), 16
@@ -3643,7 +3645,13 @@
     fills).
 - **Strings and languages**: every user-facing string is in a String Catalog, source language English: `elfhub/Localizable.xcstrings`
   for the app and `elfhub/InfoPlist.xcstrings` for the macOS permission prompts (word for word the Info.plist's, checked by
-  `StringCatalogTests`). SwiftUI literals (`Text("…")`, `Button("…")`, `.help("…")` …) are keys as they stand; a `String` built in code
+  `StringCatalogTests`). Shipped translations: Spanish (`es`) and Hindi (`hi`, sentences end with the danda "।"), both in
+  `knownRegions`; their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
+  <language> <file.json>…` merges a translator's JSON (value, plural forms or a substitution per key) into a catalog, refusing renamed
+  keys, a shape that doesn't match the English's variation and differing specifiers. `StringCatalogTests` holds every language in
+  `shippedTranslationLanguages` to: every translatable key translated, the key's arguments, complete plural forms, the app bundle
+  carrying it, and no quoted matched word; `SettingsTextLengthTests` measures every catalog language, Settings literals and the row
+  details built in code alike. SwiftUI literals (`Text("…")`, `Button("…")`, `.help("…")` …) are keys as they stand; a `String` built in code
   that reaches the user (Settings rows' `title:`/`detail:`/`info:`, alerts, the status pill, cards, notifications, spoken announcements,
   errors shown to the user, App Intents answers) is `String(localized: "…", comment: "…")`, the comment saying where it shows. A number
   is interpolated as an `Int` (`%lld`) and the catalog carries its English `one`/`other` plural variants. Kept out on purpose, so nothing
@@ -3660,7 +3668,11 @@
   parked across a language change is refused with "The app's language changed since this was asked — ask again." Saved values are
   stable and worded when shown: `ElfEffectAlwaysAllowLabel` (a key and its values; a label saved as text before shows as written),
   `ChatConversation.isUntitled` (the untitled title is saved in English, shown as `displayTitle`), `SavedKitActivity.wordedTitle`,
-  `MacDataUndoAction.shownPlainWords`. The Morning brief's instruction and saved name are plain English literals. Translated on purpose
+  `MacDataUndoAction.shownPlainWords`, a command card's reasons (`ElfCommandAskReason`: a stable code with the parts of the line it
+  names, stored in the parked payload; the card shows one translated sentence per reason, the model and pattern errors read
+  `englishText`; reasons saved as English text before the codes decode as `.written` and a list of only those reads in the card's
+  earlier wording, so the gate's comparison still holds; a kit check's finding and a protected place's name stay English inside a
+  translated sentence). The Morning brief's instruction and saved name are plain English literals. Translated on purpose
   though a model may read them: an Elf's fixed replies kept in history (`ElfAgentLoop.repeatedToolFailureFallbackReply`,
   `skippedFinalStepsNote`, `ScreenWorkForTurn.macWentToSleepReply`), `ServicesQuote.cutNote`, push-to-talk key names in tour text,
   `LanguageModelProviderError.errorDescription` (an error report's title follows the UI language). GitHub error-report bodies stay English for the

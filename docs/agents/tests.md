@@ -191,7 +191,8 @@ One entry per test file, with what it covers.
   rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
-  load, Fraunces axes and display sizes, the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar
+  load, Fraunces axes and display sizes, Fraunces only for Latin-script languages (Hindi and other scripts get the system font; Fraunces
+  has the Spanish letters and no Devanagari), the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar
   color, the usage chart's validated colours, a press scaling only when motion is allowed, the white focus ring only on blue or night
   buttons, field height and border and ring colours, a multi-line field growing with its lines and a one-line one staying 32 pt, a label 6
   pt above its field, a search field with its magnifier still 32 pt, a `DSTextField` named for VoiceOver by its label or by the name given
@@ -1110,6 +1111,9 @@ One entry per test file, with what it covers.
   refused; hidden characters shown; no Always allow offered and no stored pattern skips the card; a spoken yes must say "run" and
   answers the terminal card behind a newer one, the pill says "Say “yes, run”", a spoken no declines; an unanswered card times out;
   a background task's screen work asks on the card without parking)
+- `ElfCommandAskReasonTests` (every reason survives being stored and is stored as its code with its English beside; an unknown code
+  reads as its English; the English is what the reasons said before the codes; the reader and flags give codes; the card shows one
+  sentence per reason; a payload saved with English reasons decodes and reads in the card's earlier wording)
 - `ElfCommandToolTests` (A3: plain lines and every shell metacharacter class; patterns matched on words, never text — "git status; rm
   -rf ~" never matches "git status"; patterns that would allow anything refused; the kits' findings and the always-ask tools never
   allow-listable; the folder confined against links and `..`, read-only grants refused; paths outside and protected places always ask
@@ -1141,7 +1145,8 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in);
+  temporary refresh errors, sign-out, loopback listener (a return before it knows the state refused without ending the sign-in; its
+  browser pages HTML-escape their translated text);
   the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
   the plan briefly unavailable and never a refused key, no retry on the limit, model list)
@@ -1617,7 +1622,8 @@ other events, the visibility helper only in tabs
   line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
   service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines; every measured
   Settings text is in the string catalog, and each translation there keeps to its English text's limit — a specifier counts like an
-  interpolation, every plural variant is measured)
+  interpolation, every plural variant is measured; the shipped languages translate every measured text; the row details built in code
+  are found in the catalog and kept to 14 words in every language)
 - `StringCatalogTests` (the string catalog check, with the helper `StringCatalogScanner` — not a test — which reads the catalogs and finds
   SwiftUI text literals, `String(localized:)` and `LocalizedStringResource` keys in the app's sources through `SettingsTextScanner`'s
   tokenizer: the scanner's own cases (plain strings, `+`-joined and `verbatim:` texts and `.keyboardShortcut` are not keys; specifiers
@@ -1626,8 +1632,10 @@ other events, the visibility helper only in tabs
   changed type fails; no entry is stale by those same compiler keys; no key starts or ends with a space; every entry has a comment;
   every translation and plural variant takes its key's arguments; English plural variants reach the built app (one/other, and a count
   through its substitution); no translatable text quotes, or says to say or type, a word a matcher compares (stop words, spoken and
-  typed answers, the resume word, spoken verbs), and the hints name the matchers' own constants; the permission prompts are in
-  `InfoPlist.xcstrings` word for word)
+  typed answers, the resume word, spoken verbs), and no translation quotes one; the hints name the matchers' own constants; the
+  permission prompts are in `InfoPlist.xcstrings` word for word; every shipped language (`shippedTranslationLanguages`: es, hi) has
+  every translatable key in both catalogs, complete plural forms (one and other) wherever the English varies, an .lproj in the built
+  app, and its plural forms read right at runtime)
 - `StringCatalogScanner` (a helper, not a test: reads `Localizable.xcstrings` and `InfoPlist.xcstrings`, finds localized literals in the
   app's sources, normalizes format specifiers and lists a format string's conversions; used by `StringCatalogTests` and
   `SettingsTextLengthTests`)

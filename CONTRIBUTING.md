@@ -34,6 +34,29 @@ Every pull request runs them (`.github/workflows/unit-tests.yml`).
 - Building in Xcode adds new keys to the catalog. From a terminal, run the unit tests once, then `swift scripts/strings/update-string-catalog.swift`. `StringCatalogTests` fails on a missing key, a stale entry, an entry without a comment or a translation whose arguments don't match.
 - Leave room for longer languages: let text wrap, or cut it to one line only with the whole text in `.help(…)`. To see the app with every string doubled, tick `-NSDoubleLocalizedStrings YES` under the elfhub scheme's Run › Arguments.
 
+## Add a language
+
+elfhub ships in English, Spanish (`es`) and Hindi (`hi`). To add a language, or to fix a translation:
+
+1. **Start from a glossary.** [`docs/translations/es.md`](docs/translations/es.md) and [`hi.md`](docs/translations/hi.md) are the terms each translation follows (Settings page names, Apple's own names for macOS places, button verbs, register). Write one for your language first, so every string uses the same words, and put it in `docs/translations/`.
+2. **Translate into JSON**, one object of catalog key → translation. A plain string is `{"value": "…"}`. A key whose English has plural variants needs your language's forms, `{"plural": {"one": "…", "other": "…"}}`, every number specifier kept in each form. A key with several arguments whose count varies through a substitution is `{"value": "%1$lld de %#@steps@", "substitutions": {"steps": {"one": "%arg paso", "other": "%arg pasos"}}}`. Each entry's comment in the catalog says where the text shows; positional specifiers (`%2$@`) let you reorder arguments.
+3. **Merge it**: `swift scripts/strings/apply-translations.swift <language> <file.json>…` (add `--catalog elfhub/InfoPlist.xcstrings` for the six permission prompts). It refuses a key that isn't in the catalog, a shape that doesn't match how the English varies and specifiers that differ, and lists the keys still untranslated.
+4. **Add the language** to `knownRegions` in the project and to `StringCatalogTests.shippedTranslationLanguages`, then run the unit tests.
+
+What must stay English, never translated:
+
+- Product, service and model names, file names (`soul.md`, `user.md`), paths, code, key names, URLs.
+- Words the app listens for (stop words, "go", "allow", "yes, run", "continue"): they come into the text as an argument from the app. Keep the `%@`; `StringCatalogTests` fails a translation that quotes one of them.
+- Entries marked "Don't translate" in the catalog.
+
+What the tests hold every language to:
+
+- `StringCatalogTests`: every translatable key translated, the same arguments as the English, complete plural forms, no quoted matched word.
+- `SettingsTextLengthTests`: a Settings row detail at most 14 words, a page subtitle or caption at most 80 characters, as in English. Shorten the wording; the full explanation lives in the ⓘ.
+- To see layout with long text, tick `-NSDoubleLocalizedStrings YES` (or pick Double-Length Pseudolanguage under the scheme's Options › App Language); to see your language, pick it there.
+
+Fonts: Fraunces, the display font, draws Latin only. In a language written in another script (Hindi's Devanagari), display headings switch to the system font by themselves (`DS.Typography.displayHeadingsUseFraunces`), so nothing is needed for a new script. A language that writes sentences with its own full stop (Hindi's "।") uses it in the translation, never inside a number, version, file name or address.
+
 ## Licence of contributions
 
 By opening a pull request you agree your contribution is licensed under AGPL-3.0, the project's licence. The app icon and brand artwork are not open for modification, see [`brand/LICENSE.md`](brand/LICENSE.md).

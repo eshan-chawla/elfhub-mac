@@ -1058,6 +1058,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
+- **`ElfCommandAskReason.swift`** (~455 lines) — `ElfCommandAskReason`: why a command runs through zsh or always asks, as a stable
+  code with the parts of the line it names (stored as {code, values, english} in a parked payload; a plain string decodes as `.written`);
+  `englishText` for the model and pattern errors, `shownShellSentence` / `shownAlwaysAsksSentence` (one translated card line each), and
+  `shownShellLines` / `shownAlwaysAsksLines`, which keep a pre-code card's earlier wording.
 - **`ElfCommandLine.swift`** (~500 lines) — The command tool's reading (A3): `ElfCommandLine.read` (plain words or why it needs a
   shell), `ElfCommandStaticFlags` (the kits' shell findings, security/osascript/launchctl/shutdown, programs that run other commands,
   options that run code — find -exec, git -c, python -c, awk's system, sed's e/w —, `open`, the network, script interpreters),
@@ -1767,7 +1771,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
   warning for sends and deletes, Go ahead ↩ / Cancel Esc, Return only after 0.6 s).
-- **`DesignSystem.swift`** (~1660 lines) — The brand as code (guide v3): dynamic light/dark `DS.Colors` (the cool-slate neutrals and their
+- **`DesignSystem.swift`** (~1715 lines) — The brand as code (guide v3): dynamic light/dark `DS.Colors` (the cool-slate neutrals and their
   washes, Igloo Blue's roles — `accent`, `accentText`, `accentSubtle`, `focusRing`, `controlTint` — the welcome's ground, night and its text
   and hairline, status, the six side-Elf avatar fills, Annotation Orange with the overlay's pen, label, note and ink colours, the usage
   chart's `chartSeries1`–`4` and `chartSeriesOther`, the reply chart cards' `replyChartSingleSeries` and non-blue
