@@ -500,6 +500,23 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
 
     // MARK: The user's words
 
+    /// A hands-free turn's words may be the room's: like after outside
+    /// content, only outright words make or change a schedule.
+    @Test func aHandsFreeTurnCountsOnlyOutrightWords() {
+        #expect(ScheduleTool.onlyOutrightWordsCount(
+            isForMainElf: true, turnInfluences: [], chatHasReadOutsideContent: false, wordsWereHeardHandsFree: true
+        ))
+        #expect(!ScheduleTool.onlyOutrightWordsCount(
+            isForMainElf: true, turnInfluences: [], chatHasReadOutsideContent: false, wordsWereHeardHandsFree: false
+        ))
+        #expect(ScheduleTool.onlyOutrightWordsCount(
+            isForMainElf: false, turnInfluences: [], chatHasReadOutsideContent: false, wordsWereHeardHandsFree: false
+        ))
+        #expect(ScheduleTool.onlyOutrightWordsCount(
+            isForMainElf: true, turnInfluences: [.web], chatHasReadOutsideContent: false, wordsWereHeardHandsFree: false
+        ))
+    }
+
     @Test func theUsersWordsThatAskForASchedule() {
         func allowsCreating(_ utterance: String, afterOutsideContent: Bool = true) -> Bool {
             ElfScheduleRequest.userWordsAllowCreating(isWatch: false, userUtterance: utterance, turnReadOutsideContent: afterOutsideContent)

@@ -3859,7 +3859,8 @@ final class CompanionManager: ObservableObject {
         var recordedVoiceExchange = textChatViewModel.beginExchange(
             userText: transcript,
             inputSource: .spoken,
-            speakingElfIdentifier: speakingElf?.id
+            speakingElfIdentifier: speakingElf?.id,
+            wasHeardHandsFree: cameFromHandsFree
         )
         let userInkStrokes = pendingUserInkStrokes
         pendingUserInkStrokes = []

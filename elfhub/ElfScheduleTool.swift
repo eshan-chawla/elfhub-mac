@@ -478,9 +478,12 @@ struct ScheduleTool: ElfTool {
         guard let action = arguments.string("action").flatMap({ ElfScheduleToolAction(rawValue: $0.lowercased()) }) else {
             return .failure("action is create, list, pause, resume, delete or run_now.")
         }
-        // A file, a page or an Elf's report read in this turn or an earlier one of the chat could
-        // be steering the Elf, and a side Elf's prompt always holds someone else's text (an imported soul and skills).
-        let onlyOutrightWordsCount = !isForMainElf || !context.influencedBy.isEmpty || context.chatHasReadOutsideContent
+        let onlyOutrightWordsCount = Self.onlyOutrightWordsCount(
+            isForMainElf: isForMainElf,
+            turnInfluences: context.influencedBy,
+            chatHasReadOutsideContent: context.chatHasReadOutsideContent,
+            wordsWereHeardHandsFree: context.wordsWereHeardHandsFree
+        )
         switch action {
         case .create:
             guard ElfScheduleRequest.userWordsAllowCreating(
@@ -504,6 +507,20 @@ struct ScheduleTool: ElfTool {
             ) else { return .failure(Self.notAskedRefusal) }
             return await change(changedSchedule, action: action)
         }
+    }
+
+    /// Pure: whether only outright words make or change a schedule: a file,
+    /// a page or an Elf's report read in this turn or an earlier one of the
+    /// chat could be steering the Elf, a side Elf's prompt always holds
+    /// someone else's text (an imported soul and skills), and words heard
+    /// hands-free may be the room's.
+    static func onlyOutrightWordsCount(
+        isForMainElf: Bool,
+        turnInfluences: Set<ElfChangeLogEntry.Influence>,
+        chatHasReadOutsideContent: Bool,
+        wordsWereHeardHandsFree: Bool
+    ) -> Bool {
+        !isForMainElf || !turnInfluences.isEmpty || chatHasReadOutsideContent || wordsWereHeardHandsFree
     }
 
     private static let notAskedRefusal = "only the user can ask for a reminder or schedule, in their own words. if one would help, offer it."

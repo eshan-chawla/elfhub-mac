@@ -103,6 +103,12 @@ final class ElfToolContext {
     /// scheduled run's request_screen); the user answers those by key, click
     /// or typing.
     var userWordsMayAuthorizeScreenEffects = true
+    /// A hands-free turn (the only kind whose words may not authorize screen
+    /// effects): like a turn after outside content, only outright words make
+    /// or change a schedule, and `remember` keeps only the user's own words.
+    var wordsWereHeardHandsFree: Bool {
+        !userWordsMayAuthorizeScreenEffects
+    }
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

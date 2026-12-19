@@ -761,7 +761,8 @@ final class TextChatViewModel: ObservableObject {
         speakingElfIdentifier: String? = nil,
         questionDate: Date = Date(),
         quotesOutsideText: Bool = false,
-        attachments: [ChatAttachment] = []
+        attachments: [ChatAttachment] = [],
+        wasHeardHandsFree: Bool = false
     ) -> RecordedExchange {
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
@@ -784,6 +785,7 @@ final class TextChatViewModel: ObservableObject {
                 speakingElfIdentifier: speakingElfIdentifier,
                 quotesOutsideText: quotesOutsideText,
                 attachments: attachments,
+                wasHeardHandsFree: wasHeardHandsFree,
                 to: &activeConversation
             )
         case let .elfThread(elfIdentifier):
@@ -795,6 +797,7 @@ final class TextChatViewModel: ObservableObject {
                 speakingElfIdentifier: speakingElfIdentifier,
                 quotesOutsideText: quotesOutsideText,
                 attachments: attachments,
+                wasHeardHandsFree: wasHeardHandsFree,
                 to: &elfThread
             )
         case .mainChat:
@@ -812,6 +815,7 @@ final class TextChatViewModel: ObservableObject {
                 speakingElfIdentifier: nil,
                 quotesOutsideText: quotesOutsideText,
                 attachments: attachments,
+                wasHeardHandsFree: wasHeardHandsFree,
                 to: &mainChat
             )
             lastMainConversationIdentifier = mainChat.id
@@ -825,6 +829,7 @@ final class TextChatViewModel: ObservableObject {
         speakingElfIdentifier: String?,
         quotesOutsideText: Bool,
         attachments: [ChatAttachment],
+        wasHeardHandsFree: Bool,
         to conversation: inout ChatConversation
     ) -> RecordedExchange {
         let exchangeIdentifiers = conversation.appendExchange(
@@ -832,7 +837,8 @@ final class TextChatViewModel: ObservableObject {
             inputSource: inputSource,
             speakingElfIdentifier: speakingElfIdentifier,
             quotesOutsideText: quotesOutsideText,
-            attachments: attachments
+            attachments: attachments,
+            wasHeardHandsFree: wasHeardHandsFree
         )
         chatConversationStore.save(conversation)
         return RecordedExchange(
@@ -1214,6 +1220,8 @@ final class TextChatViewModel: ObservableObject {
         updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
             // The same files go with the question again (they're kept with the chat already).
             let originalAttachments = conversation.messages.first { $0.id == recordedExchange.userMessageIdentifier }?.attachments ?? []
+            // Heard hands-free the first time, still heard hands-free.
+            let originalWasHeardHandsFree = conversation.messages.first { $0.id == recordedExchange.userMessageIdentifier }?.wasHeardHandsFree ?? false
             let exchangeIdentifiers = conversation.appendExchange(
                 userText: userText,
                 inputSource: inputSource,
@@ -1223,7 +1231,8 @@ final class TextChatViewModel: ObservableObject {
                     var attachmentWithoutNote = attachment
                     attachmentWithoutNote.deliveryNote = nil
                     return attachmentWithoutNote
-                }
+                },
+                wasHeardHandsFree: originalWasHeardHandsFree
             )
             restartedExchange = RecordedExchange(
                 conversationIdentifier: recordedExchange.conversationIdentifier,

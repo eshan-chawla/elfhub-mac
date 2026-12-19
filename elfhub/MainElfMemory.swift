@@ -230,10 +230,12 @@ nonisolated enum MainElfMemoryPlanner {
     /// come from. Errors and empty messages are left out, and so are the
     /// quoted lines of a message that quoted another app's text through
     /// Services › Ask elfhub (`StoredChatMessage.quotesOutsideText`): they
-    /// aren't the user's words. Their own Markdown quotes elsewhere count.
+    /// aren't the user's words, and messages heard hands-free. Their own
+    /// Markdown quotes elsewhere count.
     static func usersOwnMessages(in conversation: ChatConversation) -> [String] {
         conversation.messages
-            .filter { $0.role == .user && !$0.isError }
+            // Words heard hands-free may be the room's, never a quote.
+            .filter { $0.role == .user && !$0.isError && !$0.wasHeardHandsFree }
             .map { userMessage in
                 userMessage.quotesOutsideText
                     ? ServicesQuote.usersOwnWords(in: userMessage.text)

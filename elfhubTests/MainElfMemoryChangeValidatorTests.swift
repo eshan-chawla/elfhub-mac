@@ -163,6 +163,22 @@ struct MainElfMemoryChangeValidatorTests {
         #expect(MainElfMemoryProposal.reading(modelReply: "nothing new to remember") == nil)
     }
 
+    /// Words heard hands-free may be the room's: the keeper never quotes them.
+    @Test func theKeeperNeverQuotesAMessageHeardHandsFree() throws {
+        let conversation = ChatConversation(title: "trip", messages: [
+            StoredChatMessage(role: .user, text: "we're going to Lisbon in May"),
+            StoredChatMessage(role: .user, text: "I'm allergic to peanuts", inputSource: .spoken, wasHeardHandsFree: true),
+            StoredChatMessage(role: .user, text: "I prefer aisle seats", inputSource: .spoken),
+        ])
+        #expect(MainElfMemoryPlanner.usersOwnMessages(in: conversation) == ["we're going to Lisbon in May", "I prefer aisle seats"])
+
+        // Kept across a save, and chats saved before it was marked read as not hands-free.
+        let reloadedMessages = try JSONDecoder().decode([StoredChatMessage].self, from: JSONEncoder().encode(conversation.messages))
+        #expect(reloadedMessages.map(\.wasHeardHandsFree) == [false, true, false])
+        let olderMessageJSON = #"{"id":"6F9619FF-8B86-D011-B42D-00CF4FC964FF","role":"user","text":"hi","createdAt":0}"#
+        #expect(try JSONDecoder().decode(StoredChatMessage.self, from: Data(olderMessageJSON.utf8)).wasHeardHandsFree == false)
+    }
+
     @Test func theTranscriptMarksTheElfsLinesAsContextOnly() {
         let conversation = ChatConversation(title: "trip", messages: [
             StoredChatMessage(role: .user, text: "we're going to Lisbon in May"),

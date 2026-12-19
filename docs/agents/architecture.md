@@ -1941,7 +1941,14 @@
   consent gate no words of the user's (`CompanionTurnPipeline.userWordsForScreenConsent`, `userWordsMayAuthorizeScreenEffects: false`), so
   "send it" or "delete those" always brings the card, answered only by key or click; such a turn is never handed to a background task, and
   its tools (`ElfToolContext.userWordsMayAuthorizeScreenEffects`) can't answer a task's or a scheduled run's request_screen, nor a
-  question parked with an unused yes to the screen (`TaskRequest.wordsMayAnswer`): those are answered by key, click or typing. **Others'
+  question parked with an unused yes to the screen (`TaskRequest.wordsMayAnswer`): those are answered by key, click or typing. Its words
+  are treated as words after outside content (`ElfToolContext.wordsWereHeardHandsFree`): only outright words make or change a schedule
+  (`ScheduleTool.onlyOutrightWordsCount`), `remember` keeps only a line made of the user's own words, and the memory keeper never quotes
+  a message heard hands-free (`StoredChatMessage.wasHeardHandsFree`, kept across a fallback restart; task hand-offs and answers are
+  unchanged). A hands-free transcript never goes to a running screen agent by a push-to-talk press's flag
+  (`CompanionManager.transcriptGoesToTheScreenAgent`), and a take that ended with no words clears that flag. A saved lesson replaying is
+  reply speech too (`CompanionManager.isReplySpeechPlaying`): the echo threshold applies, speech over it stops it
+  (`stopReplySpeechForHandsFreeSpeech`), and its start and end count as the Elf speaking. **Others'
   turns at the microphone**: a push-to-talk press and a Dictate take pause the mode (closing its microphone, throwing away a sentence
   under way), and so does a run on the screen; it resumes when they're done (`refreshHandsFreeMicrophonePause`, deciding through
   `CompanionManager.handsFreeMicrophoneIsNeededElsewhere`, which also counts a push-to-talk start still pending; a press refused at its
