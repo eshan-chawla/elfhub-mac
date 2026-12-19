@@ -253,6 +253,15 @@ nonisolated enum ElfCommandStaticFlags {
         return reasons
     }
 
+    /// Programs that run a script file they're handed (python3 build.py, node x.js, bash x.sh).
+    private static let otherScriptInterpreterNames: Set<String> = [
+        "sh", "bash", "zsh", "ksh", "dash", "fish", "csh", "tcsh", "swift", "tsx", "ts-node", "pwsh", "tclsh", "wish", "expect",
+    ]
+
+    static func isScriptInterpreter(_ executableName: String) -> Bool {
+        interpreterFamily(ofExecutableNamed: executableName) != nil || otherScriptInterpreterNames.contains(executableName)
+    }
+
     /// The name an interpreter is known by in `interpreterInlineCodeOptions`
     /// (python3, python3.12 → python), or nil.
     static func interpreterFamily(ofExecutableNamed executableName: String) -> String? {

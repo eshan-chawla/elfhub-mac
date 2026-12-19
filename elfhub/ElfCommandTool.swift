@@ -162,7 +162,31 @@ enum ElfCommandFolders {
         return .success(resolvedFolderPath)
     }
 
-    static func isInside(_ path: String, folderPath: String) -> Bool {
+    /// The files a script interpreter (python3, node, bash…) is handed on the
+    /// line: each word that isn't an option and names a file that is there,
+    /// links followed. Empty for any other program.
+    nonisolated static func scriptPaths(words: [String], workingFolderPath: String) -> [String] {
+        guard let executableWord = words.first,
+              ElfCommandStaticFlags.isScriptInterpreter((executableWord as NSString).lastPathComponent) else { return [] }
+        var scriptPaths: [String] = []
+        for word in words.dropFirst() where !word.hasPrefix("-") && !word.isEmpty {
+            let candidateURL: URL
+            if word.hasPrefix("/") {
+                candidateURL = URL(fileURLWithPath: word)
+            } else if word.hasPrefix("~") {
+                candidateURL = URL(fileURLWithPath: (word as NSString).expandingTildeInPath)
+            } else {
+                candidateURL = URL(fileURLWithPath: workingFolderPath).appendingPathComponent(word)
+            }
+            let resolvedPath = ElfHome.resolvedPath(of: candidateURL)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolvedPath, isDirectory: &isDirectory), !isDirectory.boolValue else { continue }
+            if !scriptPaths.contains(resolvedPath) { scriptPaths.append(resolvedPath) }
+        }
+        return scriptPaths
+    }
+
+    nonisolated static func isInside(_ path: String, folderPath: String) -> Bool {
         let foldedPath = ElfHome.foldedAsTheDiskCompares(path)
         let foldedFolderPath = ElfHome.foldedAsTheDiskCompares(folderPath)
         return foldedPath == foldedFolderPath || foldedPath.hasPrefix(foldedFolderPath.hasSuffix("/") ? foldedFolderPath : foldedFolderPath + "/")
@@ -296,6 +320,18 @@ enum ElfCommandRequestBuilder {
             if ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: workingFolderPath)
                 || ElfCommandFolders.isInside(resolvedExecutablePath, folderPath: ElfCommandFolders.filesFolderPath(of: elf)) {
                 alwaysAsksReasons.append("runs a program from a folder an Elf can change")
+            }
+            // Files an Elf wrote after reading outside content, where it runs or in what it runs, aren't the user's to
+            // run unattended (an allowed `npm test` would run a web page's package.json).
+            let scriptPaths = ElfCommandFolders.scriptPaths(words: words, workingFolderPath: workingFolderPath)
+            let steeredPlaces = ElfCommandOutsideInfluence.uncheckedPlaces(
+                home: elf.home,
+                folderPaths: [workingFolderPath, (resolvedExecutablePath as NSString).deletingLastPathComponent]
+                    + scriptPaths.map { ($0 as NSString).deletingLastPathComponent },
+                exactFilePaths: [resolvedExecutablePath] + scriptPaths
+            )
+            if !steeredPlaces.isEmpty {
+                alwaysAsksReasons.append(ElfCommandOutsideInfluence.reason(forPlaces: steeredPlaces))
             }
             return .success(ElfCommandRequest(
                 commandLine: commandLine,
@@ -465,6 +501,17 @@ final class RunCommandPerformer: ElfEffectPerforming {
     func perform(_ payload: ElfCommandRequest, approvedRequest: ElfEffectApprovalRequest, elf: Elf) async -> ElfEffectPerformanceResult {
         let arguments = payload.plainWords.map { Array($0.dropFirst()) }
             ?? ElfCommandRunner.shellArgumentsBeforeTheLine + [payload.commandLine]
+        // What a command writes isn't in the change list: after outside content, its whole folder counts as steered
+        // until the user checked it (recorded before it starts, so a crash mid-run still leaves the mark).
+        if approvedRequest.hasReadOutsideContent {
+            do {
+                try ElfCommandInfluencedFolders(home: elf.home).record(
+                    folderPath: payload.workingFolderPath, influencedBy: approvedRequest.outsideContentReadThisTurn
+                )
+            } catch {
+                return ElfEffectPerformanceResult(happened: false, resultText: "it didn't run: elfhub couldn't note its folder (\(error.localizedDescription)).")
+            }
+        }
         let runOutcome = await runner.run(
             executablePath: payload.executablePath,
             arguments: arguments,

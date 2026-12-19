@@ -1097,6 +1097,8 @@ struct ElfChangesSection: View {
     @ObservedObject var elfEditor: ElfEditor
 
     @State private var changeLogEntries: [ElfChangeLogEntry] = []
+    /// Steered changes and folders the user hasn't checked yet (`ElfCommandOutsideInfluence`).
+    @State private var uncheckedSteeredPlaces: [ElfCommandOutsideInfluence.SteeredPlace] = []
     @State private var entryAwaitingForcedUndo: ElfChangeLogEntry?
     @State private var undoErrorMessage: String?
 
@@ -1114,6 +1116,23 @@ struct ElfChangesSection: View {
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
+            }
+            if !uncheckedSteeredPlaces.isEmpty {
+                // Its allowed commands ask in these folders until the user looked (A3 review fix 3).
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(DS.Typography.interface(size: 10))
+                        .foregroundColor(DS.Colors.warning)
+                    Text("Changed after it read something from outside, so allowed commands there ask first.")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(uncheckedSteeredPlaces.map(\.shownPath).joined(separator: "\n"))
+                    Spacer()
+                    Button("I checked them") { markSteeredChangesChecked() }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .pointerCursor()
+                }
             }
             ForEach(changeLogEntries) { changeLogEntry in
                 ElfChangeRow(
@@ -1149,6 +1168,13 @@ struct ElfChangesSection: View {
 
     private func reloadEntries() {
         changeLogEntries = Array(ElfChangeLog(home: elfEditor.home).entries().prefix(Self.listedEntryLimit))
+        uncheckedSteeredPlaces = ElfCommandOutsideInfluence.uncheckedPlaces(home: elfEditor.home)
+    }
+
+    private func markSteeredChangesChecked() {
+        // Only what was listed: anything steered since still asks.
+        try? ElfOutsideInfluenceReview(home: elfEditor.home).markChecked(uncheckedSteeredPlaces.map(\.identifier))
+        reloadEntries()
     }
 
     private func undo(_ changeLogEntry: ElfChangeLogEntry, force: Bool) {
