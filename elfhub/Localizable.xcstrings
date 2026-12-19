@@ -1,0 +1,2351 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+      "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift.",
+      "shouldTranslate" : false
+    },
+    "·" : {
+      "comment" : "Shown by ElfImportPreviewSheet in ElfHubViews.swift.",
+      "shouldTranslate" : false
+    },
+    "“%@”" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "“%@”, its saved screenshots and its lessons are removed from this Mac. It can't be undone." : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "%@" : {
+      "comment" : "Shown by ShortcutElfEntity in ElfhubAppIntents.swift.",
+      "shouldTranslate" : false
+    },
+    "%@ — %@" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ — %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ — %@ (%@)" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ — %2$@ (%3$@)"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ · " : {
+      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift.",
+      "shouldTranslate" : false
+    },
+    "%@ · %@" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ · %@%@" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@%3$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ (%@)" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ (Esc or ⌘[)" : {
+      "comment" : "Shown by SidebarBackButton in MainAppView.swift."
+    },
+    "%@ (on this Mac)" : {
+      "comment" : "Shown by CleanupModelSelection in DictationSettingsViews.swift."
+    },
+    "%@ a month" : {
+      "comment" : "Shown by SpendLimitEditorSheet in UsageAndLimitsViews.swift."
+    },
+    "%@ and its folder go to the Trash, and its background tasks stop. You can put the folder back in Elfs to restore it." : {
+      "comment" : "Shown by ElfDeleteSection in ElfHubViews.swift."
+    },
+    "%@ in all" : {
+      "comment" : "Shown by UsageSpendChartReadout in UsageAndLimitsViews.swift."
+    },
+    "%@ is one of ElevenLabs' Default voices, which stop working on 31 December 2026." : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "%@ key" : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "%@ requests" : {
+      "comment" : "Shown by UsageKindOfWorkRowView in UsageAndLimitsViews.swift."
+    },
+    "%@ tokens" : {
+      "comment" : "Shown by UsageKindOfWorkRowView in UsageAndLimitsViews.swift."
+    },
+    "%@ wants to" : {
+      "comment" : "Shown by ScreenActionApprovalPopupView in ScreenActionApprovalPanel.swift."
+    },
+    "%@, %@" : {
+      "comment" : "Shown by ChatAttachmentChip in ChatAttachmentViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@, an Elf" : {
+      "comment" : "Shown by ElfAvatar in ElfAvatar.swift."
+    },
+    "%@: “%@”" : {
+      "comment" : "Shown by MacDataRecentChangesList in MacDataSettingsViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: “%2$@”"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "comment" : "Shown by ReplyCardPlanView in ReplyCardViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@." : {
+      "comment" : "Shown by TextStyle in NotepadViews.swift.",
+      "shouldTranslate" : false
+    },
+    "%lld" : {
+      "comment" : "Shown by SidebarTaskCountBadge in ElfHubViews.swift.",
+      "shouldTranslate" : false
+    },
+    "%lld (default)" : {
+      "comment" : "Shown by ComputerUseStepLimitSettingsRow in MainAppSettingsViews.swift."
+    },
+    "%lld / %lld" : {
+      "comment" : "Shown by ElfMarkdownFileSection in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%lld percent" : {
+      "comment" : "Shown by UsageLimitMeterBar in UsageAndLimitsViews.swift."
+    },
+    "%lld saved" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "%lld steps on screen" : {
+      "comment" : "Shown by ReplyScreenStepsAndStopView in TextChatView.swift."
+    },
+    "%lld task%@ in the background" : {
+      "comment" : "Shown by SidebarTaskCountBadge in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld task%2$@ in the background"
+          }
+        }
+      }
+    },
+    "%lld." : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift.",
+      "shouldTranslate" : false
+    },
+    "%lld%%" : {
+      "comment" : "Shown by NaturalVoiceDownloadStatusRow in OnboardingComponents.swift.",
+      "shouldTranslate" : false
+    },
+    "•" : {
+      "comment" : "Shown by TextStyle in NotepadViews.swift.",
+      "shouldTranslate" : false
+    },
+    "1 request" : {
+      "comment" : "Shown by UsageKindOfWorkRowView in UsageAndLimitsViews.swift."
+    },
+    "About elfhub" : {
+      "comment" : "Shown by elfhubApp in elfhubApp.swift."
+    },
+    "Add" : {
+      "comment" : "Shown by AddSpeechEndpointSheet in AddSpeechEndpointSheet.swift."
+    },
+    "Add %@" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Add a fallback" : {
+      "comment" : "Shown by ListedFallback in LanguageModelFallbackListSection.swift."
+    },
+    "Add a fallback under Language model to keep answering meanwhile." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Add a key to use this service." : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "Add a model you already have manually…" : {
+      "comment" : "Shown by ProviderSettingsView in ProviderSettingsView.swift."
+    },
+    "Add a schedule for %@" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Add a variable" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Add a website" : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "Add an Elf" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Add another %@ key…" : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "Add custom endpoint" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Add folder…" : {
+      "comment" : "Shown by ElfFolderGrantsSection in ElfHubViews.swift."
+    },
+    "Add kit" : {
+      "comment" : "Shown by KitImportPreviewSheet in KitsSettingsView.swift."
+    },
+    "Add model" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Add more Elfs (optional)" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Add snippet" : {
+      "comment" : "Shown by DictationSnippetsRow in DictationSettingsViews.swift."
+    },
+    "Add the %@ kit?" : {
+      "comment" : "Shown by KitImportPreviewSheet in KitsSettingsView.swift."
+    },
+    "Add words" : {
+      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift."
+    },
+    "Add your SearXNG server's address to use it." : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "Add…" : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "Address" : {
+      "comment" : "Shown by AddLanguageModelAddressField in AddLanguageModelSheet.swift."
+    },
+    "Advanced" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "After" : {
+      "comment" : "Shown by BeforeAfterPicker in ChatScreenshotViews.swift."
+    },
+    "After every check" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "All chats" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Allow" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "Allow access" : {
+      "comment" : "Shown by MacDataGroupSwitchRow in MacDataSettingsViews.swift."
+    },
+    "Allow changes" : {
+      "comment" : "Shown by ElfFolderGrantsSection in ElfHubViews.swift."
+    },
+    "Allow everything" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Allow the web and these folders in the same task (off: a page it reads can't steer it into your files)" : {
+      "comment" : "Shown by ElfFolderGrantsSection in ElfHubViews.swift."
+    },
+    "Allow this app in screenshots" : {
+      "comment" : "Shown by ScreenCaptureBlocklistEditor in ScreenCapturePrivacyBlocklist.swift."
+    },
+    "Allow this now and from now on; take it back on the Elf's page" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "Allowed command" : {
+      "comment" : "Shown by ElfAllowedCommandField in ElfHubViews.swift."
+    },
+    "Always allow" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "Always Esc" : {
+      "comment" : "Shown by EscapeShortcutInfoRow in ModelLayerComponents.swift."
+    },
+    "Always included: its config, soul.md, skills and files" : {
+      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    },
+    "An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills on its page." : {
+      "comment" : "Shown by NewElfSheet in ElfHubViews.swift."
+    },
+    "An Elf's soul, its skills and the notes about you (your main Elf's, shared by every Elf) go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor." : {
+      "comment" : "Shown by ElfSettingsContent in ElfHubViews.swift."
+    },
+    "Another Hugging Face model" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Answer" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Answer by replying in the chat." : {
+      "comment" : "Shown by ReplyCardQuestionView in ReplyCardViews.swift."
+    },
+    "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Any other Ollama model" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "API format" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "API key" : {
+      "comment" : "Shown by AddLanguageModelKeyField in AddLanguageModelSheet.swift."
+    },
+    "App levels" : {
+      "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift."
+    },
+    "Apple voices installed on this Mac. Premium and Enhanced voices sound the most natural — press play to hear one." : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Apple's voice speaks until it's ready. You can carry on." : {
+      "comment" : "Shown by NaturalVoiceDownloadStatusRow in OnboardingComponents.swift."
+    },
+    "Apps left out of screenshots" : {
+      "comment" : "Shown by ScreenCaptureBlocklistEditor in ScreenCapturePrivacyBlocklist.swift."
+    },
+    "Ask an Elf" : {
+      "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift."
+    },
+    "Ask macOS for access now" : {
+      "comment" : "Shown by MacDataGroupSwitchRow in MacDataSettingsViews.swift."
+    },
+    "Ask on the card again from now on" : {
+      "comment" : "Shown by ElfAlwaysAllowedSection in ElfEffectApprovalCardView.swift."
+    },
+    "Ask this Elf to carry on from where this task ended" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Asked with push-to-talk" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Asks %@ what's left on your account, with this provider's keys" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Attach files" : {
+      "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift."
+    },
+    "Attach images or documents (up to %lld), or drop or paste them here" : {
+      "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift."
+    },
+    "Automatic" : {
+      "comment" : "Shown by SpeechRecognitionLanguagePicker in ModelLayerComponents.swift."
+    },
+    "Automatic — %@" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Back" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Back to recent chats (Esc)" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Back to that chat" : {
+      "comment" : "Shown by QuietChatRestartNoticeBanner in TextChatView.swift."
+    },
+    "Before" : {
+      "comment" : "Shown by BeforeAfterPicker in ChatScreenshotViews.swift."
+    },
+    "Before acting" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Browse" : {
+      "comment" : "Shown by OfficialKitsSection in OfficialKitsSettingsView.swift."
+    },
+    "Browser extension" : {
+      "comment" : "Shown by BrowserExtensionSettingsRow in BrowserExtensionSettingsRow.swift."
+    },
+    "Browsing…" : {
+      "comment" : "Shown by OfficialKitsSection in OfficialKitsSettingsView.swift."
+    },
+    "By name (or the main Elf)" : {
+      "comment" : "Shown by ChatComposerElfPicker in TextChatView.swift."
+    },
+    "Cancel" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Carry on the paused screen work where it stopped" : {
+      "comment" : "Shown by ScreenAgentRunCard in ScreenAgentRunViews.swift."
+    },
+    "Change" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Change how it hears" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Change picture…" : {
+      "comment" : "Shown by ElfAvatarPictureButtons in ElfAvatar.swift."
+    },
+    "Change these anytime in Settings › Privacy and permissions." : {
+      "comment" : "Shown by OnboardingDataOnThisMacCard in MainAppOnboardingViews.swift."
+    },
+    "Changed after it read something from outside, so allowed commands there ask first." : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "Changed since you allowed it" : {
+      "comment" : "Shown by ConnectorToolListView in ConnectorSettingsViews.swift."
+    },
+    "Chat title" : {
+      "comment" : "Shown by ConversationListRow in TextChatView.swift."
+    },
+    "ChatGPT plan ready — not in use" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Chats" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Check" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Check again" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Check balance" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Check balance again" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Check for updates…" : {
+      "comment" : "Shown by AppUpdatesSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Check key" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Check now" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Check your model in Settings › Models." : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Checking…" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Choose a voice" : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Choose picture…" : {
+      "comment" : "Shown by ElfAvatarPictureButtons in ElfAvatar.swift."
+    },
+    "Choose…" : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "Clean up with" : {
+      "comment" : "Shown by CleanupModelSelection in DictationSettingsViews.swift."
+    },
+    "Clear search" : {
+      "comment" : "Shown by ChatListSearchField in TextChatView.swift."
+    },
+    "Click here, hold %@ and say something." : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Client ID" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Client secret" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Close" : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Close the notepad (it stays saved in the chat)" : {
+      "comment" : "Shown by FloatingNotepadView in NotepadViews.swift."
+    },
+    "Close this card (it stays in the chat)" : {
+      "comment" : "Shown by FloatingScreenCardView in ScreenCardPanelManager.swift."
+    },
+    "Close tour" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "collapsed" : {
+      "comment" : "Shown by SettingsMoreDisclosure in SettingsListComponents.swift."
+    },
+    "Collapsed" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Command" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Command on this Mac" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Confirm this action" : {
+      "comment" : "Shown by ScreenActionApprovalPopupView in ScreenActionApprovalPanel.swift."
+    },
+    "Continue" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Continue with ChatGPT" : {
+      "comment" : "Shown by ContinueWithChatGPTButton in ChatGPTPlanViews.swift."
+    },
+    "Continue…" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Copied" : {
+      "comment" : "Shown by LastDictationRow in DictationSettingsViews.swift."
+    },
+    "Copy" : {
+      "comment" : "Shown by LastDictationRow in DictationSettingsViews.swift."
+    },
+    "Copy as Markdown" : {
+      "comment" : "Shown by NotepadCopyButton in NotepadViews.swift."
+    },
+    "Copy path again" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Copy the notepad" : {
+      "comment" : "Shown by NotepadCopyButton in NotepadViews.swift."
+    },
+    "Copy the notepad as plain text — the arrow also has Copy as Markdown" : {
+      "comment" : "Shown by NotepadCopyButton in NotepadViews.swift."
+    },
+    "Copy the words of your last dictation" : {
+      "comment" : "Shown by LastDictationRow in DictationSettingsViews.swift."
+    },
+    "Copy this card as text" : {
+      "comment" : "Shown by ScreenCardCopyButton in ScreenCardPanelManager.swift."
+    },
+    "Couldn't add that Elf" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Couldn't add that kit" : {
+      "comment" : "Shown by MainAppView in MainAppView.swift."
+    },
+    "Couldn't import that Elf" : {
+      "comment" : "Shown by MainAppView in MainAppView.swift."
+    },
+    "Count from what's readable" : {
+      "comment" : "Shown by UsageUnreadableBanner in UsageAndLimitsViews.swift."
+    },
+    "Create" : {
+      "comment" : "Shown by NewElfSheet in ElfHubViews.swift."
+    },
+    "Dangerously allow everything?" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Day" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Delete" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Delete “%@”?" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Delete %@" : {
+      "comment" : "Shown by ElfDeleteSection in ElfHubViews.swift."
+    },
+    "Delete %@ from this Mac?" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Delete %@?" : {
+      "comment" : "Shown by ElfDeleteSection in ElfHubViews.swift."
+    },
+    "Delete %@…" : {
+      "comment" : "Shown by ElfDeleteSection in ElfHubViews.swift."
+    },
+    "Delete all chats" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete all chats…" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete all run traces?" : {
+      "comment" : "Shown by RunTraceStorageSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete all saved chats?" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete all traces" : {
+      "comment" : "Shown by RunTraceStorageSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete all traces…" : {
+      "comment" : "Shown by RunTraceStorageSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete chat" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Delete chat…" : {
+      "comment" : "Shown by ConversationListRow in TextChatView.swift."
+    },
+    "Delete from this Mac" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Delete log" : {
+      "comment" : "Shown by ComputerUseAuditLogSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete log…" : {
+      "comment" : "Shown by ComputerUseAuditLogSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete model" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Delete saved screenshots?" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete saved screenshots…" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete screenshots" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete the action log?" : {
+      "comment" : "Shown by ComputerUseAuditLogSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Delete this chat?" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Delete this download" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Delete this download?" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Delete this run trace?" : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "Delete this skill?" : {
+      "comment" : "Shown by ElfSkillEditorSheet in ElfHubViews.swift."
+    },
+    "Delete this task and its record" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Delete trace" : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "Delete…" : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "Demo %lld of %lld" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Demo %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Details" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Dictate" : {
+      "comment" : "Shown by DictationShortcutPicker in DictationSettingsViews.swift."
+    },
+    "Dictate with Scribe v3" : {
+      "comment" : "Shown by ElevenLabsScribeModelPicker in ModelLayerComponents.swift."
+    },
+    "Dictation uses your voice, and you chose to type only. Turn on voice in the step before to use it, or later in Settings › Controls." : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Dismiss" : {
+      "comment" : "Shown by ElfPageOfferedAddressBar in ElfPageWindow.swift."
+    },
+    "Do exactly this, once" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "Don't allow" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "Done" : {
+      "comment" : "Shown by ChatAttachmentPreviewSheet in ChatAttachmentViews.swift."
+    },
+    "Done without asking unless it read something from outside." : {
+      "comment" : "Shown by ElfAlwaysAllowedSection in ElfEffectApprovalCardView.swift."
+    },
+    "Download" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Download %@ and add it" : {
+      "comment" : "Shown by OfficialKitRow in OfficialKitsSettingsView.swift."
+    },
+    "Download a natural voice" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Download and choose a voice model in Settings › Models first." : {
+      "comment" : "Shown by ElfOnDeviceModelVoicePicker in ElfHubViews.swift."
+    },
+    "Download and use" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Download now" : {
+      "comment" : "Shown by AppleSpeechModelStatusRow in ModelLayerComponents.swift."
+    },
+    "Download version %@ and put it in place of yours" : {
+      "comment" : "Shown by OfficialKitRow in OfficialKitsSettingsView.swift."
+    },
+    "Downloaded a voice in System Settings? It shows up here once it's installed." : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Downloading the natural voice…" : {
+      "comment" : "Shown by NaturalVoiceDownloadStatusRow in OnboardingComponents.swift."
+    },
+    "Each morning a brief from today's calendar, due reminders, open tasks and connectors that only read, on its own page. It changes nothing and sends nothing." : {
+      "comment" : "Shown by ElfMorningBriefSheet in ElfScheduleAddSheet.swift."
+    },
+    "Edit" : {
+      "comment" : "Shown by DictationSnippetsRow in DictationSettingsViews.swift."
+    },
+    "Edit schedule" : {
+      "comment" : "Shown by ElfScheduleEditSheet in ElfScheduleViews.swift."
+    },
+    "Edit skill" : {
+      "comment" : "Shown by ElfSkillEditorSheet in ElfHubViews.swift."
+    },
+    "Elf" : {
+      "comment" : "Shown by ShortcutElfEntity in ElfhubAppIntents.swift."
+    },
+    "elfhub" : {
+      "comment" : "Shown by BrandLockup in AboutWindow.swift."
+    },
+    "elfhub checks it right after adding it: automatic checks, then a review by your language model. None of its commands runs unless it passes. The check is a first filter, not a guarantee, so only add kits from people you trust: once it passes, your Elfs run its commands without asking." : {
+      "comment" : "Shown by KitImportPreviewSheet in KitsSettingsView.swift."
+    },
+    "elfhub gives an Elf, an AI agent, a home on your Mac." : {
+      "comment" : "Shown by AboutView in AboutWindow.swift."
+    },
+    "elfhub hit an error" : {
+      "comment" : "Shown by ErrorReportView in ErrorReportPanel.swift."
+    },
+    "elfhub is answering with %@ for now and will try your ChatGPT plan again in about an hour." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "elfhub saves it as a .kit, then opens the registry's upload page on GitHub in your browser, where you drag the file in and propose it. Everything in it becomes public, so look through its commands (View code) for anything personal first. It's listed under Official kits once elfhub's maintainer has reviewed it and added it to the registry." : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "elfhub shows setup from the first screen until you press Finish. Your Elfs, models, voices, chats and settings stay as they are, and each screen opens with them filled in." : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+    },
+    "elfhub's answers now use your ChatGPT plan instead of an API key. You can review and limit what elfhub uses in ChatGPT's settings, under Usage." : {
+      "comment" : "Shown by ChatGPTPlanWelcomeSheet in ChatGPTPlanViews.swift."
+    },
+    "Elfs" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Elfs are AI agents. Add one with + for longer work your main Elf can hand off." : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Elfs ask before every call to a connector's tool." : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Elfs will be offered these tools; every call asks you first." : {
+      "comment" : "Shown by ConnectorPreviewCard in ConnectorSettingsViews.swift."
+    },
+    "Error" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Everything in %@'s folder on this Mac. Click a file to read it." : {
+      "comment" : "Shown by ElfFilesSection in ElfPagesViews.swift."
+    },
+    "expanded" : {
+      "comment" : "Shown by SettingsMoreDisclosure in SettingsListComponents.swift."
+    },
+    "Expanded" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Export Elf…" : {
+      "comment" : "Shown by ElfHomeAndExportSection in ElfHubViews.swift."
+    },
+    "Export…" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Filter" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Finish setup" : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Finish signing in in your browser…" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Firecrawl address" : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "For a language model…" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "For speech-to-text…" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "For the voice…" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Four short live demos with your own models: ask about the screen, one step, a dictation, a background task. They use a few tokens; skip any, or leave whenever you like." : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Get a key" : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "Get an API key" : {
+      "comment" : "Shown by ModelProviderEditorPanel in ModelProviderListComponents.swift."
+    },
+    "Get better voices" : {
+      "comment" : "Shown by TextToSpeechLayerSection in ModelLayerComponents.swift."
+    },
+    "Get Ollama" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Give your Elf a name. You'll call it by name, and it introduces itself with it." : {
+      "comment" : "Shown by NameYourElfCard in MainAppOnboardingViews.swift."
+    },
+    "Gives an Elf a task to work on in the background. Runs only while elfhub is open; the report shows in that Elf's chat." : {
+      "comment" : "Shown by StartAnElfTaskIntent in ElfhubAppIntents.swift."
+    },
+    "Go ahead" : {
+      "comment" : "Shown by MouseHandOffCardView in MouseHandOffCard.swift."
+    },
+    "Got it" : {
+      "comment" : "Shown by ChatGPTPlanWelcomeSheet in ChatGPTPlanViews.swift."
+    },
+    "Granted" : {
+      "comment" : "Shown by PermissionRow in CompanionPanelComponents.swift."
+    },
+    "Hands-free" : {
+      "comment" : "Shown by HandsFreeModeToggleRow in CompanionPanelView.swift."
+    },
+    "Hands-free is on" : {
+      "comment" : "Shown by CompanionStatusPillView in CompanionStatusPillView.swift."
+    },
+    "Hear this voice (uses a few ElevenLabs characters)" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Help fix it by opening a GitHub issue. Read and edit it first — nothing is sent until you press Submit on GitHub." : {
+      "comment" : "Shown by ErrorReportView in ErrorReportPanel.swift."
+    },
+    "Hide an app…" : {
+      "comment" : "Shown by ScreenCaptureBlocklistEditor in ScreenCapturePrivacyBlocklist.swift."
+    },
+    "Hide screenshot" : {
+      "comment" : "Shown by CollapsibleScreenshotRow in ChatScreenshotViews.swift."
+    },
+    "Hide the steps" : {
+      "comment" : "Shown by ReplyScreenStepsAndStopView in TextChatView.swift."
+    },
+    "Hide what the kit did" : {
+      "comment" : "Shown by KitActivityCard in KitActivity.swift."
+    },
+    "Hide what the screen agent did" : {
+      "comment" : "Shown by ScreenAgentRunCard in ScreenAgentRunViews.swift."
+    },
+    "Hide your chats" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Hide your other Elfs" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "hold, talk, release" : {
+      "comment" : "Shown by PushToTalkShortcutPicker in ModelLayerComponents.swift."
+    },
+    "How far Elfs may act in an app. Every other app is Full." : {
+      "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift."
+    },
+    "I checked them" : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "I trust this sign-in page" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Identity, how it answers, soul, notes about you, skills, folders and export" : {
+      "comment" : "Shown by ElfSettingsButton in ElfPagesViews.swift."
+    },
+    "Import" : {
+      "comment" : "Shown by ElfImportPreviewSheet in ElfHubViews.swift."
+    },
+    "Import .elf…" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Import %@?" : {
+      "comment" : "Shown by ElfImportPreviewSheet in ElfHubViews.swift."
+    },
+    "Import a kit…" : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Include chats with %@" : {
+      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    },
+    "Include Messages (this run may search and read your messages)" : {
+      "comment" : "Shown by IncludeMessagesCheckbox in MacDataSettingsViews.swift."
+    },
+    "Include the notes about you (user.md)" : {
+      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    },
+    "Input mode" : {
+      "comment" : "Shown by InputModePicker in CompanionPanelComponents.swift."
+    },
+    "Install" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Install by hand" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Instruction" : {
+      "comment" : "Shown by StartAnElfTaskIntent in ElfhubAppIntents.swift."
+    },
+    "It lists more tools; Elfs see the first %lld." : {
+      "comment" : "Shown by ConnectorToolListView in ConnectorSettingsViews.swift."
+    },
+    "It runs on your Mac with your access." : {
+      "comment" : "Shown by ConnectorPreviewCard in ConnectorSettingsViews.swift."
+    },
+    "It won't be done" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "It's the one in use, so elfhub goes back to Apple's on-device %@. You'd need to download it again." : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away, and the daily update won't add it back (Add under Official kits does)." : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away." : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Its JSON output must be switched on (search.formats: json in its settings)." : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "Its key stays in Settings › Providers and keys." : {
+      "comment" : "Shown by SpeechToTextLayerSection in ModelLayerComponents.swift."
+    },
+    "Its own files (files/): %lld %@" : {
+      "comment" : "Shown by ElfHomeAndExportSection in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Its own files (files/): %1$lld %2$@"
+          }
+        }
+      }
+    },
+    "Its result and record go. Files it saved stay in the Elf's folder." : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Its screenshot and voice are removed from this Mac. The reply stays." : {
+      "comment" : "Shown by SavedLessonReplayCard in SavedLessonViews.swift."
+    },
+    "Keep “%@”" : {
+      "comment" : "Shown by NameYourElfCard in MainAppOnboardingViews.swift."
+    },
+    "Keep as lesson" : {
+      "comment" : "Shown by KeepLessonRow in SavedLessonViews.swift."
+    },
+    "Keep asking" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Keeping…" : {
+      "comment" : "Shown by KeepLessonRow in SavedLessonViews.swift."
+    },
+    "Key" : {
+      "comment" : "Shown by DictationKeyBehaviorPicker in DictationSettingsViews.swift."
+    },
+    "Kind" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Kokoro, about %lld MB from Hugging Face, downloaded without an account. It runs on this Mac, so what your Elf says never leaves it to be spoken. Until it's ready, Apple's voice speaks." : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Label" : {
+      "comment" : "Shown by ReplyCardChartView in ReplyCardViews.swift."
+    },
+    "Language model" : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "Language you speak" : {
+      "comment" : "Shown by SpeechRecognitionLanguagePicker in ModelLayerComponents.swift."
+    },
+    "Last dictation" : {
+      "comment" : "Shown by LastDictationRow in DictationSettingsViews.swift."
+    },
+    "Last dictation (not typed)" : {
+      "comment" : "Shown by LastDictationRow in DictationSettingsViews.swift."
+    },
+    "Last run: %@" : {
+      "comment" : "Shown by ElfScheduleRow in ElfScheduleViews.swift."
+    },
+    "Last run's task" : {
+      "comment" : "Shown by ElfScheduleRow in ElfScheduleViews.swift."
+    },
+    "Leave empty for the main Elf." : {
+      "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift."
+    },
+    "Leave empty if the server needs none." : {
+      "comment" : "Shown by AddLanguageModelConnectStepFields in AddLanguageModelSheet.swift."
+    },
+    "Leave tour" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Lesson" : {
+      "comment" : "Shown by SavedLessonReplayCard in SavedLessonViews.swift."
+    },
+    "Let elfhub see this website" : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "let your Elfs click, type and scroll for you" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Let your Elfs click, type and scroll for you, step by step." : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Level for %@" : {
+      "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift."
+    },
+    "Limit %@ ·" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "Limit used" : {
+      "comment" : "Shown by UsageLimitMeterBar in UsageAndLimitsViews.swift."
+    },
+    "listening for a sentence; off after two quiet minutes" : {
+      "comment" : "Shown by HandsFreeModeToggleRow in CompanionPanelView.swift."
+    },
+    "Load the voices on your ElevenLabs account again" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Loading your models…" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Longer work %@ gave your other Elfs, newest first. It tells you when each is done." : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "macOS applies Screen Recording after elfhub restarts. Setup picks up where you left it." : {
+      "comment" : "Shown by PermissionRow in CompanionPanelComponents.swift."
+    },
+    "Made after the Elf read a file, a web page, a connector's answer or your Mac's data, which may have steered it. Check it's what you wanted." : {
+      "comment" : "Shown by ElfChangeRow in ElfHubViews.swift."
+    },
+    "Main" : {
+      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift."
+    },
+    "Makes the ChatGPT plan the model elfhub answers with" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Manage" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Manage keys in Providers and keys…" : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "Manage usage" : {
+      "comment" : "Shown by ChatGPTPlanWelcomeSheet in ChatGPTPlanViews.swift."
+    },
+    "Mark free" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "Message" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Model" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Model for screen work" : {
+      "comment" : "Shown by ScreenAgentModelSettingsRow in MainAppSettingsViews.swift."
+    },
+    "Model ID" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Model settings" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "More for %@" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "More information" : {
+      "comment" : "Shown by SettingsInfoButton in SettingsListComponents.swift."
+    },
+    "Morning brief…" : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "morning-brief.instruction" : {
+      "comment" : "The Morning brief's fixed instruction, read by the language model on each run",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Write today's morning brief on this schedule's page with update_result_page. Read today's events with find_calendar_events, the reminders due today or overdue with find_reminders, the open tasks with list_open_tasks and, when you're offered them, the connector tools that only read and find_messages (messages from the last day that may need an answer). Keep one short section per source with a short id (today, reminders, tasks, messages, and one per connector), replace last time's sections rather than adding new ones, and remove a section with nothing left in it. If a source can't be read, say so in one line. Read and write only this page: no files, no changes to the calendar, reminders or anything else, nothing sent, no screen. Then call finish_task with one sentence."
+          }
+        }
+      }
+    },
+    "morning-brief.title" : {
+      "comment" : "The Morning brief schedule's name on the Scheduled card",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Morning brief"
+          }
+        }
+      }
+    },
+    "Move to Trash" : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Name" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Narrow or redirect this task while it works" : {
+      "comment" : "Shown by ElfTaskTellControl in ElfResultPageViews.swift."
+    },
+    "needs accessibility permission" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Needs more memory than this Mac has to run comfortably." : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Needs the Accessibility permission (Privacy and permissions)." : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Never included: the notes about you (your main Elf's user.md)" : {
+      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    },
+    "New chat" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "New chats aren't added. Press Edit and remove notes you no longer need." : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "New Elf" : {
+      "comment" : "Shown by NewElfSheet in ElfHubViews.swift."
+    },
+    "New Elf…" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "New skill" : {
+      "comment" : "Shown by ElfSkillsSection in ElfHubViews.swift."
+    },
+    "Next" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Next: %@" : {
+      "comment" : "Shown by MouseHandOffCardView in MouseHandOffCard.swift."
+    },
+    "No changes yet. Files this Elf changes are listed here, each with Undo." : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "No chats match “%@”." : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "No commands yet. Elfs save commands here as they work or when you ask." : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "No earlier versions are kept." : {
+      "comment" : "Shown by ElfPageVersionsList in ElfPageWindow.swift."
+    },
+    "No files yet. Files this Elf writes show up here." : {
+      "comment" : "Shown by ElfFilesSection in ElfPagesViews.swift."
+    },
+    "No folders yet." : {
+      "comment" : "Shown by ElfFolderGrantsSection in ElfHubViews.swift."
+    },
+    "No keys yet. Add one here, or while adding a model, speech recognition or a voice." : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "No kits yet. Import a .kit file, or add an official kit below." : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "No model matches “%@”." : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "No monthly limit" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "No other Elfs yet. Add one, and %@ can hand it longer work." : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "No price" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "No saved chats yet. Chats you type or speak are saved here." : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "No skills yet. Press New skill to teach this Elf a task." : {
+      "comment" : "Shown by ElfSkillsSection in ElfHubViews.swift."
+    },
+    "No tasks yet." : {
+      "comment" : "Shown by ElfTasksSection in ElfHubViews.swift."
+    },
+    "No voices match “%@”." : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Not listed? Type its ID" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Not now" : {
+      "comment" : "Shown by ErrorReportView in ErrorReportPanel.swift."
+    },
+    "Not updated: %@" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Nothing handed out yet. Work your main Elf gives to other Elfs shows up here." : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Nothing on the page yet. It fills in as the task works." : {
+      "comment" : "Shown by ElfResultPageView in ElfResultPageViews.swift."
+    },
+    "Nothing scheduled." : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "Nothing uses this key yet." : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Notify me" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "off" : {
+      "comment" : "Shown by DictationShortcutPicker in DictationSettingsViews.swift."
+    },
+    "Off" : {
+      "comment" : "Shown by DictationShortcutPicker in DictationSettingsViews.swift."
+    },
+    "OK" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "On" : {
+      "comment" : "Shown by ElfScheduleRow in ElfScheduleViews.swift."
+    },
+    "One per line, for example:\nJuniper\nKubernetes" : {
+      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift."
+    },
+    "Only files in this Elf's folder or attached in this chat open here" : {
+      "comment" : "Shown by ReplyCardFileRow in ReplyCardViews.swift."
+    },
+    "Only import Elfs from people you trust: its soul and skills shape what it says and does." : {
+      "comment" : "Shown by ElfImportPreviewSheet in ElfHubViews.swift."
+    },
+    "Only pictures in this Elf's folder or attached in this chat show here" : {
+      "comment" : "Shown by ReplyCardImageView in ReplyCardViews.swift."
+    },
+    "Only this task or schedule reads Messages, and only while this is ticked" : {
+      "comment" : "Shown by IncludeMessagesCheckbox in MacDataSettingsViews.swift."
+    },
+    "Only when it changes" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Open" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Open %@ to reload or remove the extension" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Open an earlier version, read only" : {
+      "comment" : "Shown by ElfPageWindowView in ElfPageWindow.swift."
+    },
+    "Open at login…" : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "Open chat" : {
+      "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift."
+    },
+    "Open elfhub" : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Open in browser" : {
+      "comment" : "Shown by ElfPageOfferedAddressBar in ElfPageWindow.swift."
+    },
+    "Open Keyboard settings" : {
+      "comment" : "Shown by GlobeKeyWarningRow in DictationSettingsViews.swift."
+    },
+    "Open on GitHub" : {
+      "comment" : "Shown by ErrorReportView in ErrorReportPanel.swift."
+    },
+    "Open overview" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Open page" : {
+      "comment" : "Shown by ReplyCardFileRow in ReplyCardViews.swift."
+    },
+    "Open recent chat" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Open screenshot" : {
+      "comment" : "Shown by CollapsibleScreenshotRow in ChatScreenshotViews.swift."
+    },
+    "Open Settings › Models" : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "Open source under AGPL-3.0." : {
+      "comment" : "Shown by AboutView in AboutWindow.swift."
+    },
+    "Open System Settings" : {
+      "comment" : "Shown by MacDataGroupSwitchRow in MacDataSettingsViews.swift."
+    },
+    "Open the chat that went quiet, to carry on there" : {
+      "comment" : "Shown by QuietChatRestartNoticeBanner in TextChatView.swift."
+    },
+    "Open this address in your browser" : {
+      "comment" : "Shown by ReplyCardSourceRow in ReplyCardViews.swift."
+    },
+    "Open work" : {
+      "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift."
+    },
+    "OpenAI shuts down %@ on 26 February 2027, so speech recognition now uses %@." : {
+      "comment" : "Shown by RetiredTranscriptionModelNote in ModelLayerComponents.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OpenAI shuts down %1$@ on 26 February 2027, so speech recognition now uses %2$@."
+          }
+        }
+      }
+    },
+    "Opens %@ on its extensions page and copies the extension folder's path" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Opens ChatGPT's sign-in in your browser" : {
+      "comment" : "Shown by ContinueWithChatGPTButton in ChatGPTPlanViews.swift."
+    },
+    "Opens in your browser" : {
+      "comment" : "Shown by SupportOptionRow in SupportViews.swift."
+    },
+    "Opens inside elfhub, with no network" : {
+      "comment" : "Shown by ReplyCardFileRow in ReplyCardViews.swift."
+    },
+    "Opens ollama.com in your browser" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Opens Settings › %@" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Opens the provider's key page in your browser" : {
+      "comment" : "Shown by ModelProviderEditorPanel in ModelProviderListComponents.swift."
+    },
+    "Opens your mail app" : {
+      "comment" : "Shown by SupportOptionRow in SupportViews.swift."
+    },
+    "Or press Return in the popup, or just say “go”." : {
+      "comment" : "Shown by ScreenActionConsentCard in ScreenActionPanelControls.swift."
+    },
+    "Other voices" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Overview: your Elfs, handed-out work, memory and files" : {
+      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift."
+    },
+    "Page" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Paste a voice ID…" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Path of a text file" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Pause" : {
+      "comment" : "Shown by ComputerUseRunReplayView in ComputerUseRunReplayView.swift."
+    },
+    "Pauses by itself after 10 minutes." : {
+      "comment" : "Shown by UsersTurnCardView in MouseHandOffCard.swift."
+    },
+    "Pauses by itself after a minute." : {
+      "comment" : "Shown by MouseHandOffCardView in MouseHandOffCard.swift."
+    },
+    "Period" : {
+      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift."
+    },
+    "Permissions" : {
+      "comment" : "Shown by PermissionGroupView in CompanionPanelComponents.swift."
+    },
+    "Permissions needed" : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Phrases under 50 characters. Only typed when you dictate, never when you talk to an Elf." : {
+      "comment" : "Shown by DictationSnippetsRow in DictationSettingsViews.swift."
+    },
+    "Pick a model" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Pick your speech, language and voice models, confirm the shortcut and grant permissions in the elfhub window." : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Play" : {
+      "comment" : "Shown by ComputerUseRunReplayView in ComputerUseRunReplayView.swift."
+    },
+    "Premium and Enhanced voices download free in System Settings › Accessibility › Spoken Content" : {
+      "comment" : "Shown by TextToSpeechLayerSection in ModelLayerComponents.swift."
+    },
+    "Preview" : {
+      "comment" : "Shown by ChatAttachmentChip in ChatAttachmentViews.swift."
+    },
+    "Preview voice" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Provider" : {
+      "comment" : "Shown by Bucket in UsageAndLimitsViews.swift."
+    },
+    "Publish %@ to elfhub's registry?" : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Publish…" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Push to talk" : {
+      "comment" : "Shown by PushToTalkShortcutPicker in ModelLayerComponents.swift."
+    },
+    "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers and keys." : {
+      "comment" : "Shown by SpeechToTextLayerSection in ModelLayerComponents.swift."
+    },
+    "Put it back the way it was, if it hasn't changed since" : {
+      "comment" : "Shown by MacDataRecentChangesList in MacDataSettingsViews.swift."
+    },
+    "Put the file back the way it was" : {
+      "comment" : "Shown by ChatFileChangeRow in TextChatView.swift."
+    },
+    "Put the page back the way it was before its last change" : {
+      "comment" : "Shown by ElfResultPageView in ElfResultPageViews.swift."
+    },
+    "Read again" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Read only unless you allow changes; every change is kept in its Changes list so you can undo it. These stay on this Mac and are never exported." : {
+      "comment" : "Shown by ElfFolderGrantsSection in ElfHubViews.swift."
+    },
+    "Read the list of official kits from GitHub" : {
+      "comment" : "Shown by OfficialKitsSection in OfficialKitsSettingsView.swift."
+    },
+    "Read the registry now: add the official kits you don't have and update the ones you do" : {
+      "comment" : "Shown by OfficialKitsAutomaticUpdateRow in OfficialKitsSettingsView.swift."
+    },
+    "Reading your PATH…" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Reading…" : {
+      "comment" : "Shown by ChatAttachmentPlainTextPreviewView in ChatAttachmentViews.swift."
+    },
+    "Recent chats" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Recommended" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Recommended for this Mac" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Redo" : {
+      "comment" : "Shown by ElfChangeRow in ElfHubViews.swift."
+    },
+    "Redo onboarding" : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+    },
+    "Redo onboarding?" : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+    },
+    "Redo onboarding…" : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+    },
+    "Refresh" : {
+      "comment" : "Shown by ConnectorServerRow in ConnectorSettingsViews.swift."
+    },
+    "Refreshing…" : {
+      "comment" : "Shown by ConnectorServerRow in ConnectorSettingsViews.swift."
+    },
+    "Reload" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Reload elfhub's extension in your browser, so the version elfhub ships takes effect" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Reloading…" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Reminder" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Reminders and repeating work for %@. Press Add, or ask in your own words — “every weekday at 8, …”." : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "Remove" : {
+      "comment" : "Shown by BrowserExtensionSettingsRow in BrowserExtensionSettingsRow.swift."
+    },
+    "Remove %@" : {
+      "comment" : "Shown by ChatAttachmentChip in ChatAttachmentViews.swift."
+    },
+    "Remove %@?" : {
+      "comment" : "Shown by SpeechToTextLayerSection in ModelLayerComponents.swift."
+    },
+    "Remove key" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Remove lesson" : {
+      "comment" : "Shown by SavedLessonReplayCard in SavedLessonViews.swift."
+    },
+    "Remove limit" : {
+      "comment" : "Shown by SpendLimitEditorSheet in UsageAndLimitsViews.swift."
+    },
+    "Remove model" : {
+      "comment" : "Shown by ProviderSettingsView in ProviderSettingsView.swift."
+    },
+    "Remove picture" : {
+      "comment" : "Shown by ElfAvatarPictureButtons in ElfAvatar.swift."
+    },
+    "Remove price" : {
+      "comment" : "Shown by UsagePriceSheetButtons in LanguageModelUsageViews.swift."
+    },
+    "Remove the key from your Keychain" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Remove this lesson?" : {
+      "comment" : "Shown by SavedLessonReplayCard in SavedLessonViews.swift."
+    },
+    "Remove this snippet" : {
+      "comment" : "Shown by DictationSnippetsRow in DictationSettingsViews.swift."
+    },
+    "Remove your %@ key?" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Rename" : {
+      "comment" : "Shown by ConversationListRow in TextChatView.swift."
+    },
+    "Rename, replace or check the key" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Rename…" : {
+      "comment" : "Shown by ConversationListRow in TextChatView.swift."
+    },
+    "Repeat" : {
+      "comment" : "Shown by ElfScheduleEditSheet in ElfScheduleViews.swift."
+    },
+    "Replace the key" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Replay" : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "Replays" : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "Replays…" : {
+      "comment" : "Shown by RunTraceStorageSettingsSection in MainAppSettingsViews.swift."
+    },
+    "Reply length" : {
+      "comment" : "Shown by ElfBehaviourSection in ElfHubViews.swift."
+    },
+    "Replying…" : {
+      "comment" : "Shown by ConversationListRow in TextChatView.swift."
+    },
+    "Reset to defaults" : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "Reset usage" : {
+      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift."
+    },
+    "Reset usage?" : {
+      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift."
+    },
+    "Reset usage…" : {
+      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift."
+    },
+    "Resume" : {
+      "comment" : "Shown by ScreenAgentRunCard in ScreenAgentRunViews.swift."
+    },
+    "Resume the tour" : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+    },
+    "Revert" : {
+      "comment" : "Shown by ElfMarkdownFileSection in ElfHubViews.swift."
+    },
+    "Review and save again" : {
+      "comment" : "Shown by ConnectorServerRow in ConnectorSettingsViews.swift."
+    },
+    "Run a schedule now" : {
+      "comment" : "Shown by RunElfScheduleNowIntent in ElfhubAppIntents.swift."
+    },
+    "Run now" : {
+      "comment" : "Shown by ElfScheduleRow in ElfScheduleViews.swift."
+    },
+    "Runs exactly as shown:" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Runs one of your Elfs' schedules once, now, as it would run on time. Runs only while elfhub is open." : {
+      "comment" : "Shown by RunElfScheduleNowIntent in ElfhubAppIntents.swift."
+    },
+    "Runs while elfhub is open and your Mac is awake." : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
+    },
+    "Runs without asking from now on, unless the Elf read something from outside" : {
+      "comment" : "Shown by ElfAllowedCommandField in ElfHubViews.swift."
+    },
+    "Same as %@" : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "Same as the Elf (default)" : {
+      "comment" : "Shown by ScreenAgentModelSettingsRow in MainAppSettingsViews.swift."
+    },
+    "Save" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Save again" : {
+      "comment" : "Shown by ConnectorServerRow in ConnectorSettingsViews.swift."
+    },
+    "Save and open GitHub" : {
+      "comment" : "Shown by KitsSettingsContent in KitsSettingsView.swift."
+    },
+    "Save anyway" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "Save as PDF" : {
+      "comment" : "Shown by ElfPageWindowView in ElfPageWindow.swift."
+    },
+    "Save name" : {
+      "comment" : "Shown by NameYourElfCard in MainAppOnboardingViews.swift."
+    },
+    "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported." : {
+      "comment" : "Shown by ElfHomeAndExportSection in ElfHubViews.swift."
+    },
+    "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported." : {
+      "comment" : "Shown by ElfHomeAndExportSection in ElfHubViews.swift."
+    },
+    "Saved once in your Keychain (Settings › Providers and keys) and used for %@." : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "Saved once in your Keychain (Settings › Providers and keys)." : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift."
+    },
+    "Saving chats is off (Settings › Privacy and permissions)." : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Schedule" : {
+      "comment" : "Shown by ShortcutScheduleEntity in ElfhubAppIntents.swift."
+    },
+    "Screen coordinates" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Screen work (%lld)" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Screenshot" : {
+      "comment" : "Shown by ScreenshotViewerSheet in ChatScreenshotViews.swift."
+    },
+    "Screenshot — after" : {
+      "comment" : "Shown by ScreenshotViewerSheet in ChatScreenshotViews.swift."
+    },
+    "Screenshot — before" : {
+      "comment" : "Shown by ScreenshotViewerSheet in ChatScreenshotViews.swift."
+    },
+    "Screenshots use %@" : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Search chats" : {
+      "comment" : "Shown by MainAppView in MainAppView.swift."
+    },
+    "Search every chat with your main Elf" : {
+      "comment" : "Shown by MainAppView in MainAppView.swift."
+    },
+    "Search models, or paste a URL or key" : {
+      "comment" : "Shown by AddLanguageModelChooseStep in AddLanguageModelSheet.swift."
+    },
+    "Search voices or regions" : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Search with" : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "Search, or paste a URL or key" : {
+      "comment" : "Shown by AddLanguageModelChooseStep in AddLanguageModelSheet.swift."
+    },
+    "SearXNG address" : {
+      "comment" : "Shown by WebSearchSettingsCard in MainAppSettingsViews.swift."
+    },
+    "Secret" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "See %@ as it is now" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "sees screen" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Sees your screen" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Send" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Send this to the Elf; it carries on from where the task ended" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Send your answer; the task carries on" : {
+      "comment" : "Shown by ElfResultPageQuestionView in ElfResultPageViews.swift."
+    },
+    "Sends text to an Elf and returns its answer. Runs only while elfhub is open; the run shows in that Elf's chat." : {
+      "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift."
+    },
+    "Series" : {
+      "comment" : "Shown by ReplyCardChartView in ReplyCardViews.swift."
+    },
+    "Set an app's level…" : {
+      "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift."
+    },
+    "Set limit…" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Set total limit…" : {
+      "comment" : "Shown by UsageMonthHeaderView in UsageAndLimitsViews.swift."
+    },
+    "Set up for me" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Set up in Models" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Set up now." : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Set up your Elf" : {
+      "comment" : "Shown by WelcomeScreenView in WelcomeScreenView.swift."
+    },
+    "Setting up in %@: %@" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setting up in %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "comment" : "Shown by ElfSettingsButton in ElfPagesViews.swift."
+    },
+    "Settings › Models" : {
+      "comment" : "Shown by ModelSetupBanner in TextChatView.swift."
+    },
+    "Settings…" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Show downloaded models in Finder" : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Show every step" : {
+      "comment" : "Shown by ReplyScreenStepsAndStopView in TextChatView.swift."
+    },
+    "Show folder" : {
+      "comment" : "Shown by BrowserExtensionSettingsRow in BrowserExtensionSettingsRow.swift."
+    },
+    "Show in Finder" : {
+      "comment" : "Shown by ChatAttachmentChip in ChatAttachmentViews.swift."
+    },
+    "Show novelty voices" : {
+      "comment" : "Shown by SystemVoiceChooserSheet in SystemVoiceChooser.swift."
+    },
+    "Show only the ones I added" : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "Show screenshot" : {
+      "comment" : "Shown by CollapsibleScreenshotRow in ChatScreenshotViews.swift."
+    },
+    "Show the built-in list (%lld)" : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "Show what the kit did" : {
+      "comment" : "Shown by KitActivityCard in KitActivity.swift."
+    },
+    "Show what the screen agent did" : {
+      "comment" : "Shown by ScreenAgentRunCard in ScreenAgentRunViews.swift."
+    },
+    "Show your chats" : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Show your other Elfs" : {
+      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift."
+    },
+    "Sign in with your browser" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Sign out" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Signed in" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Signed in as %@" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Signed in%@, but we weren't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Signing out…" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "skills/" : {
+      "comment" : "Shown by ElfSkillsSection in ElfHubViews.swift."
+    },
+    "Skip" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Skipped" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Some permissions were revoked. Grant them in the elfhub window to keep using it." : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "Some use here has no price, so limits don't count it." : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "Speaks as %@, its own ElevenLabs voice, so it doesn't sound like %@. Pick ElevenLabs above to choose another." : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Speaks as %1$@, its own ElevenLabs voice, so it doesn't sound like %2$@. Pick ElevenLabs above to choose another."
+          }
+        }
+      }
+    },
+    "Spend" : {
+      "comment" : "Shown by Bucket in UsageAndLimitsViews.swift."
+    },
+    "Spend by day" : {
+      "comment" : "Shown by Bucket in UsageAndLimitsViews.swift."
+    },
+    "Spend by month" : {
+      "comment" : "Shown by Bucket in UsageAndLimitsViews.swift."
+    },
+    "Spoken snippets" : {
+      "comment" : "Shown by DictationSnippetsRow in DictationSettingsViews.swift."
+    },
+    "Start a new chat with your main Elf" : {
+      "comment" : "Shown by MainAppView in MainAppView.swift."
+    },
+    "Start a task" : {
+      "comment" : "Shown by StartAnElfTaskIntent in ElfhubAppIntents.swift."
+    },
+    "Start Ollama" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "Start over" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Start the tour" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Step %lld of %lld" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Step through what the screen agent did, with the screen before and after each step" : {
+      "comment" : "Shown by ScreenAgentSubtaskSection in ScreenAgentRunViews.swift."
+    },
+    "Steps per task" : {
+      "comment" : "Shown by ComputerUseStepLimitSettingsRow in MainAppSettingsViews.swift."
+    },
+    "Stop" : {
+      "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift."
+    },
+    "Stop allowing" : {
+      "comment" : "Shown by ElfAlwaysAllowedSection in ElfEffectApprovalCardView.swift."
+    },
+    "Stop and clear" : {
+      "comment" : "Shown by EscapeShortcutInfoRow in ModelLayerComponents.swift."
+    },
+    "Stop paid requests once this month's spend, all together, reaches an amount" : {
+      "comment" : "Shown by UsageMonthHeaderView in UsageAndLimitsViews.swift."
+    },
+    "Stop requests to %@ once this month's spend reaches an amount" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Stop the reply (Esc)" : {
+      "comment" : "Shown by TextChatView in TextChatView.swift."
+    },
+    "Stop this task" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "stops elfhub — listening, thinking, talking or acting — and clears the pointer and marks." : {
+      "comment" : "Shown by EscapeShortcutInfoRow in ModelLayerComponents.swift."
+    },
+    "Stuck, found a bug or have an idea? The Discord is the quickest way to an answer." : {
+      "comment" : "Shown by SupportSheet in SupportViews.swift."
+    },
+    "Suggest another" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Support" : {
+      "comment" : "Shown by SupportSheet in SupportViews.swift."
+    },
+    "Switch to %@" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Take actions" : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Take the tour" : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Takes typed when you let go of the Dictate key go to ElevenLabs once, as a recording, to its most accurate model. No live words while you speak. Talking to an Elf stays live." : {
+      "comment" : "Shown by ElevenLabsScribeModelPicker in ModelLayerComponents.swift."
+    },
+    "talk without holding a key" : {
+      "comment" : "Shown by HandsFreeModeToggleRow in CompanionPanelView.swift."
+    },
+    "Tell" : {
+      "comment" : "Shown by ElfTaskTellControl in ElfResultPageViews.swift."
+    },
+    "Tell it…" : {
+      "comment" : "Shown by ElfTaskTellControl in ElfResultPageViews.swift."
+    },
+    "Text" : {
+      "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift."
+    },
+    "text only" : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "That model isn't set up on this Mac any more, so %@'s is used." : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "That worked." : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "The Elf needs your mouse and keyboard for a moment" : {
+      "comment" : "Shown by MouseHandOffCardView in MouseHandOffCard.swift."
+    },
+    "The Elf reads this before its next step" : {
+      "comment" : "Shown by ElfTaskTellControl in ElfResultPageViews.swift."
+    },
+    "The natural voice didn't download." : {
+      "comment" : "Shown by NaturalVoiceDownloadStatusRow in OnboardingComponents.swift."
+    },
+    "The notes this Elf kept itself in an earlier version are now in its files, as %@." : {
+      "comment" : "Shown by SharedUserNotesNotice in ElfHubViews.swift."
+    },
+    "The page links to" : {
+      "comment" : "Shown by ElfPageOfferedAddressBar in ElfPageWindow.swift."
+    },
+    "The place for Elfs to live on your machine." : {
+      "comment" : "Shown by WelcomeScreenView in WelcomeScreenView.swift."
+    },
+    "The screenshot this lesson was drawn on" : {
+      "comment" : "Shown by SavedLessonReplayCard in SavedLessonViews.swift."
+    },
+    "The voice in Settings › Models" : {
+      "comment" : "Shown by ElfOnDeviceModelVoicePicker in ElfHubViews.swift."
+    },
+    "This Elf reads %@'s notes about you, the same ones every Elf shares. Only %@ writes them; see and edit them on %@'s page. They're never part of this Elf's export." : {
+      "comment" : "Shown by SharedUserNotesNotice in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This Elf reads %1$@'s notes about you, the same ones every Elf shares. Only %2$@ writes them; see and edit them on %3$@'s page. They're never part of this Elf's export."
+          }
+        }
+      }
+    },
+    "This file changed since then." : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "This file has no text to show." : {
+      "comment" : "Shown by ChatAttachmentPlainTextPreviewView in ChatAttachmentViews.swift."
+    },
+    "This file is no longer kept" : {
+      "comment" : "Shown by ChatAttachmentChip in ChatAttachmentViews.swift."
+    },
+    "This image can't be shown." : {
+      "comment" : "Shown by ChatAttachmentPreviewSheet in ChatAttachmentViews.swift."
+    },
+    "This Mac: %@. Models run on its GPU; nothing you say leaves it." : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "This model can't use tools, so %@'s background work will run on %@'s model." : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This model can't use tools, so %1$@'s background work will run on %2$@'s model."
+          }
+        }
+      }
+    },
+    "This month: %@" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "This removes every chat, saved screenshot and lesson from this Mac. It can't be undone." : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "This removes every recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone." : {
+      "comment" : "Shown by RunTraceStorageSettingsSection in MainAppSettingsViews.swift."
+    },
+    "This removes the record of actions elfhub took from this Mac. It can't be undone." : {
+      "comment" : "Shown by ComputerUseAuditLogSettingsSection in MainAppSettingsViews.swift."
+    },
+    "This removes the recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone." : {
+      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
+    },
+    "This server asks you to sign in. A client ID is only for some services." : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "This server is on your own network, so no one bills for it: its use counts $0 and is never limited" : {
+      "comment" : "Shown by UsageProviderCardView in UsageAndLimitsViews.swift."
+    },
+    "This would %@ something. Check it before you go ahead." : {
+      "comment" : "Shown by ScreenActionApprovalPopupView in ScreenActionApprovalPanel.swift."
+    },
+    "Tick" : {
+      "comment" : "Shown by ReplyCardTickBox in ReplyCardViews.swift."
+    },
+    "Tick %@" : {
+      "comment" : "Shown by ReplyCardTickBox in ReplyCardViews.swift."
+    },
+    "Time" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Title" : {
+      "comment" : "Shown by ErrorReportView in ErrorReportPanel.swift."
+    },
+    "To %@" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "to stop" : {
+      "comment" : "Shown by CompanionStatusPillView in CompanionStatusPillView.swift."
+    },
+    "Token" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Tour" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Try again" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Try it now" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Turn off: Elfs stop seeing %@" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Turn on" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Turn on: Elfs can use %@" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Type the model ID instead" : {
+      "comment" : "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."
+    },
+    "types what you say where you're typing, in any app" : {
+      "comment" : "Shown by DictationShortcutPicker in DictationSettingsViews.swift."
+    },
+    "Undo" : {
+      "comment" : "Shown by ElfChangeRow in ElfHubViews.swift."
+    },
+    "Undo anyway" : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "Undo last change" : {
+      "comment" : "Shown by ElfResultPageView in ElfResultPageViews.swift."
+    },
+    "Undoing puts back the earlier version. The newer one is kept here, so you can undo this too." : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "Undoing puts back the earlier version. The newer one is kept in the Elf's changes, so you can undo this too." : {
+      "comment" : "Shown by ChatFileChangeRow in TextChatView.swift."
+    },
+    "undone" : {
+      "comment" : "Shown by ElfChangeRow in ElfHubViews.swift."
+    },
+    "Undone" : {
+      "comment" : "Shown by MacDataRecentChangesList in MacDataSettingsViews.swift."
+    },
+    "Untick" : {
+      "comment" : "Shown by ReplyCardTickBox in ReplyCardViews.swift."
+    },
+    "Untick %@" : {
+      "comment" : "Shown by ReplyCardTickBox in ReplyCardViews.swift."
+    },
+    "Until you choose one, push-to-talk uses Apple's on-device speech recognition." : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Until you choose one, your Elf speaks with Apple's on-device voice." : {
+      "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Up to %lld, each under 50 characters. Saved on this Mac only." : {
+      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift."
+    },
+    "Update memory now" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Update now" : {
+      "comment" : "Shown by OfficialKitsAutomaticUpdateRow in OfficialKitsSettingsView.swift."
+    },
+    "Updating…" : {
+      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift."
+    },
+    "Usage limit reached" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Use" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Use a different account" : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "Use ChatGPT plan" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Used by %@." : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift."
+    },
+    "user.md" : {
+      "comment" : "Shown by SharedUserNotesNotice in ElfHubViews.swift."
+    },
+    "Uses the key you entered (%@)." : {
+      "comment" : "Shown by AddLanguageModelKeyField in AddLanguageModelSheet.swift."
+    },
+    "Uses tools" : {
+      "comment" : "Shown by AddLanguageModelPickModelStepFields in AddLanguageModelSheet.swift."
+    },
+    "Uses your %@ key (%@)" : {
+      "comment" : "Shown by AccountKeyPicker in ServiceAccountViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uses your %1$@ key (%2$@)"
+          }
+        }
+      }
+    },
+    "Uses your language model and voice from Settings › Models." : {
+      "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift."
+    },
+    "Using ChatGPT plan" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Value" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Variable" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Version" : {
+      "comment" : "Shown by BeforeAfterPicker in ChatScreenshotViews.swift."
+    },
+    "Versions" : {
+      "comment" : "Shown by ElfPageWindowView in ElfPageWindow.swift."
+    },
+    "View" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "View code" : {
+      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift."
+    },
+    "Voice" : {
+      "comment" : "Shown by AddSpeechEndpointPickModelStepFields in AddSpeechEndpointSheet.swift."
+    },
+    "Voice ID" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Waiting for this schedule's current run to finish" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Waiting for you to try it…" : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+    },
+    "Waiting for your browser…" : {
+      "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "Watch" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Web address" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "Welcome to elfhub." : {
+      "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift."
+    },
+    "What %@ worked on: tasks you or %@ gave it, the files in its folder, and every change it made." : {
+      "comment" : "Shown by ElfHubPage in ElfHubViews.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What %1$@ worked on: tasks you or %2$@ gave it, the files in its folder, and every change it made."
+          }
+        }
+      }
+    },
+    "What it covers" : {
+      "comment" : "Shown by ElfSkillEditorSheet in ElfHubViews.swift."
+    },
+    "What this Elf changed in its folder, newest first. Undo puts a file back the way it was." : {
+      "comment" : "Shown by ElfChangesSection in ElfHubViews.swift."
+    },
+    "What this Elf is for (optional)" : {
+      "comment" : "Shown by NewElfSheet in ElfHubViews.swift."
+    },
+    "What to do" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "What to do next" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "What to do when it changes (optional)" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "What to tell it" : {
+      "comment" : "Shown by ElfTaskTellControl in ElfResultPageViews.swift."
+    },
+    "What will run: %@" : {
+      "comment" : "Shown by ElfEffectApprovalCardView in ElfEffectApprovalCardView.swift."
+    },
+    "When" : {
+      "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift."
+    },
+    "When the plan can't answer, elfhub uses your fallbacks under Language model." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "When to type" : {
+      "comment" : "Shown by DictationTypingTimingPicker in DictationSettingsViews.swift."
+    },
+    "Windows from these apps are never included in screenshots elfhub sends to the AI." : {
+      "comment" : "Shown by ScreenCaptureBlocklistEditor in ScreenCapturePrivacyBlocklist.swift."
+    },
+    "Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them." : {
+      "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift."
+    },
+    "Words to recognize" : {
+      "comment" : "Shown by TranscriptionVocabularyRow in ModelLayerComponents.swift."
+    },
+    "Work this Elf does in the background, newest first. Ask it by name — “%@, research …” — or through your main Elf." : {
+      "comment" : "Shown by ElfTasksSection in ElfHubViews.swift."
+    },
+    "Work you handed to a background copy of this Elf. Ask it to look into something and it can carry on while you do other things." : {
+      "comment" : "Shown by ElfTasksSection in ElfHubViews.swift."
+    },
+    "Working knowledge your Elf learned — how things are done at work, your tools, your conventions. Shared in exports." : {
+      "comment" : "Shown by ElfSkillsSection in ElfHubViews.swift."
+    },
+    "Written from what the Elf read. Check before you rely on it." : {
+      "comment" : "Shown by ElfResultPageView in ElfResultPageViews.swift."
+    },
+    "You" : {
+      "comment" : "Shown by PersonAvatar in ElfAvatar.swift."
+    },
+    "You'd need to download it again to use it." : {
+      "comment" : "Shown by OnDeviceLanguageModelAssistantView in ModelLayerComponents.swift."
+    },
+    "You're using your ChatGPT plan" : {
+      "comment" : "Shown by ChatGPTPlanWelcomeSheet in ChatGPTPlanViews.swift."
+    },
+    "Your %@ key is ready for %@. Its tiles under Models say “key saved”." : {
+      "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your %1$@ key is ready for %2$@. Its tiles under Models say “key saved”."
+          }
+        }
+      }
+    },
+    "Your answer" : {
+      "comment" : "Shown by ElfTaskRow in ElfHubViews.swift."
+    },
+    "Your ChatGPT plan can't be used here" : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Your ChatGPT sign-in has expired. Continue with ChatGPT to keep using your plan." : {
+      "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."
+    },
+    "Your chats — typed or spoken — show up here." : {
+      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift."
+    },
+    "Your chats and their lessons stay; only the screenshots are removed from this Mac. It can't be undone." : {
+      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift."
+    },
+    "Your ElevenLabs voices" : {
+      "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift."
+    },
+    "Your Elf is an AI agent: it looks at your screen when you ask, points at what matters, and acts only when you say so." : {
+      "comment" : "Shown by WelcomeScreenView in WelcomeScreenView.swift."
+    },
+    "Your Elf switches to another model. Its key stays in Settings › Providers and keys." : {
+      "comment" : "Shown by ProviderSettingsView in ProviderSettingsView.swift."
+    },
+    "Your Elf switches to Apple's voices. Its key stays in Settings › Providers and keys." : {
+      "comment" : "Shown by TextToSpeechLayerSection in ModelLayerComponents.swift."
+    },
+    "Your Elfs will click, type, send and delete without asking first. Only use this while you're watching the screen: press Esc, or touch the mouse or keyboard, to stop at once. Text on the screen or a web page could trick an Elf into doing something you didn't ask for. Passwords, private apps and private websites stay your step. This lasts until elfhub quits." : {
+      "comment" : "Shown by ScreenActionModeControls in ScreenActionPanelControls.swift."
+    },
+    "Your language model needs setup" : {
+      "comment" : "Shown by ModelSetupBanner in TextChatView.swift."
+    },
+    "Your main Elf can hand longer work to these, or you can talk to them by name. You can add them later from the Elfs list too." : {
+      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift."
+    },
+    "Your recent chat with your main Elf" : {
+      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift."
+    }
+  },
+  "version" : "1.0"
+}

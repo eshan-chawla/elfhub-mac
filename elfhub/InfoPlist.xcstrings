@@ -1,0 +1,78 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCalendarsFullAccessUsageDescription" : {
+      "comment" : "macOS permission prompt when the user turns on Calendar in Settings.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub lets your Elfs find your events, and add, change or delete one only after you allow exactly that change. It asks only when you turn on Calendar in Settings."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription" : {
+      "comment" : "macOS permission prompt when the user turns on Contacts in Settings.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub lets your Elfs look up a person by name and read only what you ask about, such as a phone number. It asks only when you turn on Contacts in Settings."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "macOS permission prompt for the microphone (push-to-talk and dictation).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub uses your microphone so you can talk to it"
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription" : {
+      "comment" : "macOS permission prompt when the user turns on Reminders in Settings.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub lets your Elfs find your reminders, and add, complete, change or delete one only after you allow exactly that change. It asks only when you turn on Reminders in Settings."
+          }
+        }
+      }
+    },
+    "NSScreenCaptureUsageDescription" : {
+      "comment" : "macOS permission prompt for Screen Recording.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub needs screen recording access to see your screen and help you."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "comment" : "macOS permission prompt for Apple's speech recognition.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "elfhub uses speech recognition to transcribe your voice when you talk to it"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

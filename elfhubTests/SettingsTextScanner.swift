@@ -51,7 +51,7 @@ struct SettingsTextScanner {
     static let exemptFileNames: Set<String> = ["MainAppOnboardingViews.swift", "ElfHubViews.swift"]
 
     /// An interpolation `\(…)` is replaced by this character; it counts as one word of twelve characters.
-    private static let interpolationPlaceholder = "\u{FFFC}"
+    static let interpolationPlaceholder = "\u{FFFC}"
     private static let interpolationPlaceholderCharacterCost = 12
 
     // MARK: - Measuring
@@ -177,11 +177,21 @@ struct SettingsTextScanner {
     }
 
     /// Every literal is a text; literals joined only by `+` are one text (the line of its first literal).
+    /// A translator's note (`comment: "…"` of `String(localized:)`) is never shown, so it is not a text.
     private static func literalGroupsJoinedByPlus(in argumentTokens: [Token]) -> [(text: String, lineNumber: Int)] {
         var groups: [(text: String, lineNumber: Int)] = []
         var previousTokenWasLiteralFollowedByPlus = false
         var previousToken: Token?
+        var tokenBeforePreviousToken: Token?
         for token in argumentTokens {
+            defer {
+                tokenBeforePreviousToken = previousToken
+                previousToken = token
+            }
+            if case .literal = token, case .identifier("comment")? = tokenBeforePreviousToken, case .symbol(":")? = previousToken {
+                previousTokenWasLiteralFollowedByPlus = false
+                continue
+            }
             switch token {
             case .literal(let text, let lineNumber):
                 if previousTokenWasLiteralFollowedByPlus, !groups.isEmpty {
@@ -195,14 +205,14 @@ struct SettingsTextScanner {
             default:
                 previousTokenWasLiteralFollowedByPlus = false
             }
-            previousToken = token
         }
         return groups
     }
 
     // MARK: - Tokenizing
 
-    private enum Token {
+    /// Shared with `StringCatalogScanner`, which reads the same literals for the string catalog check.
+    enum Token {
         case identifier(String)
         case symbol(Unicode.Scalar)
         case literal(text: String, lineNumber: Int)
@@ -213,7 +223,7 @@ struct SettingsTextScanner {
     }
 
     /// Comments are dropped, string literals decoded, whitespace dropped; everything else stays as identifiers and single symbols.
-    private static func tokens(inSource source: String) -> [Token] {
+    static func tokens(inSource source: String) -> [Token] {
         let scalars = Array(source.unicodeScalars)
         var lineNumberAtIndex = [Int](repeating: 1, count: scalars.count + 1)
         var currentLineNumber = 1
