@@ -495,6 +495,12 @@ struct ChatGPTPlanAccountTests {
         #expect(LoopbackOAuthCallbackListener.callbackQueryItems(fromHTTPRequest: "POST /auth/callback HTTP/1.1\r\n\r\n", callbackPath: "/auth/callback") == nil)
     }
 
+    /// The browser pages carry translated text: it goes in as text, never as markup.
+    @Test func translatedTextOnTheBrowserPagesIsEscaped() {
+        #expect(LoopbackOAuthCallbackListener.htmlEscaped("Tom & Jerry <b>\"hi\"</b>") == "Tom &amp; Jerry &lt;b&gt;&quot;hi&quot;&lt;/b&gt;")
+        #expect(LoopbackOAuthCallbackListener.htmlEscaped("टैब बंद करें।") == "टैब बंद करें।")
+    }
+
     @Test func busyPreferredPortFallsBackToAnotherPortInsteadOfHanging() async throws {
         let occupyingListener = try await LoopbackOAuthCallbackListener.start(preferredPort: 0)
         defer { occupyingListener.stop() }

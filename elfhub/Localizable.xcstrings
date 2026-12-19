@@ -41450,7 +41450,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe una cantidad mayor que cero, como 20 o 12.50."
+            "value" : "Escribe una cantidad mayor que cero, como 20 o 12,50."
           }
         },
         "hi" : {
@@ -41484,7 +41484,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe una cantidad, como 2.50"
+            "value" : "Escribe una cantidad, como 2,50"
           }
         },
         "hi" : {
