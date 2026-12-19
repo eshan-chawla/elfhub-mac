@@ -203,7 +203,10 @@ struct GuidedTourTests {
 
         let noAccessibility = availabilities { $0.hasAccessibilityPermission = false }
         #expect(setUpPlace(noAccessibility[.oneConsentedStep]) == .privacy)
+        // Dictation types its words through Accessibility.
+        #expect(setUpPlace(noAccessibility[.dictation]) == .privacy)
         #expect(noAccessibility[.askAboutTheScreen] == .ready)
+        #expect(noAccessibility[.backgroundTask] == .ready)
 
         let typingOnly = availabilities { $0.isVoiceInputOn = false }
         #expect(setUpPlace(typingOnly[.dictation]) == .controls)

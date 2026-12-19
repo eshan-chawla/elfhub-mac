@@ -191,6 +191,13 @@ struct GuidedTourSetupFacts: Equatable {
             if !hasMicrophonePermission {
                 return (String(localized: "Needs microphone access.", comment: "Guided tour: why a demo can't run yet."), .privacy)
             }
+            // The Dictate key types the words through Accessibility.
+            if !hasAccessibilityPermission {
+                return (
+                    String(localized: "Needs Accessibility permission to type your words.", comment: "Guided tour: why a demo can't run yet."),
+                    .privacy
+                )
+            }
             if let speechToTextProblem { return (speechToTextProblem, .models) }
             if !isDictateKeySet {
                 return (String(localized: "Needs a Dictate key.", comment: "Guided tour: why a demo can't run yet."), .controls)
