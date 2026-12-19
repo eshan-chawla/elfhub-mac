@@ -84,6 +84,8 @@ final class CompanionManager: ObservableObject {
     /// stop nothing else (`GuidedTourEscapeFacts`).
     @Published private(set) var guidedTourEscapeFacts = GuidedTourEscapeFacts()
     private var guidedTourEscapeFactsCancellable: AnyCancellable?
+    /// Reopening the chat from before the tour, waiting for a reply to settle.
+    private var pendingTourReopenTask: Task<Void, Never>?
     /// "Stop" said out loud while a run acts (Settings › Tools and capabilities, off by default).
     private let spokenStopListener = SpokenStopListener()
     private var spokenStopListeningCancellable: AnyCancellable?
@@ -492,8 +494,18 @@ final class CompanionManager: ObservableObject {
                 stopTheToursWork: { [weak self] tourConversationIdentifier, tourTaskIdentifiers in
                     self?.stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: tourTaskIdentifiers)
                 },
-                reopenConversation: { [weak self] conversationIdentifier in
-                    self?.reopenConversationAfterTheTour(conversationIdentifier)
+                reopenConversation: { [weak self] conversationIdentifier, tourConversationIdentifier in
+                    self?.reopenConversationAfterTheTour(conversationIdentifier, tourConversationIdentifier: tourConversationIdentifier)
+                },
+                cancelReopeningTheEarlierChat: { [weak self] in
+                    self?.pendingTourReopenTask?.cancel()
+                    self?.pendingTourReopenTask = nil
+                },
+                conversationOfTheCurrentTurn: { [weak self] in
+                    self?.screenActionCoordinator.currentTurnConversationIdentifier
+                },
+                isDictationTakeActive: { [weak self] in
+                    self?.focusedFieldDictationController.isTakeActive ?? false
                 },
                 showStatusPillHint: { [weak self] hintText in
                     self?.companionEventBus.emit(.hintRequested(hintText))
@@ -2624,19 +2636,13 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Back to the chat that was open before the tour, once the stopped reply
-    /// has saved itself (a chat can't be switched while one streams).
-    private func reopenConversationAfterTheTour(_ conversationIdentifier: UUID?) {
-        Task { @MainActor [weak self] in
+    /// has saved itself (a chat can't be switched while one streams), while
+    /// the tour's chat is still on screen. A new tour cancels it.
+    private func reopenConversationAfterTheTour(_ conversationIdentifier: UUID?, tourConversationIdentifier: UUID?) {
+        pendingTourReopenTask?.cancel()
+        pendingTourReopenTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            for await isResponding in self.textChatViewModel.$isResponding.values where !isResponding {
-                break
-            }
-            if let conversationIdentifier,
-               self.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
-                self.textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
-            } else {
-                self.textChatViewModel.startNewConversation()
-            }
+            await self.textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: conversationIdentifier)
         }
     }
 

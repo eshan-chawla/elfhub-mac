@@ -175,13 +175,15 @@ struct GuidedTutorialPane: View {
                         Button("Try again") { guidedTutorialController.tryTheBackgroundTaskAgain() }
                             .dsSecondaryButtonStyle()
                     }
-                    Button("Next") { guidedTutorialController.goToNextDemo() }
-                        .dsPrimaryButtonStyle()
-                        .disabled(!isDone)
+                    wayOnButton(String(localized: "Next", comment: "Tour: moves on once the demo worked.")) {
+                        guidedTutorialController.goToNextDemo()
+                    }
+                    .disabled(!isDone)
                 } else {
                     // It can't run now, so skipping is the way on.
-                    Button("Skip") { guidedTutorialController.skipCurrentDemo() }
-                        .dsPrimaryButtonStyle()
+                    wayOnButton(String(localized: "Skip", comment: "Tour: passes over a demo that can't run now.")) {
+                        guidedTutorialController.skipCurrentDemo()
+                    }
                 }
             }
         }
@@ -289,25 +291,31 @@ struct GuidedTutorialPane: View {
     /// The dictation demo's field: elfhub's own text view, so a take goes the
     /// Dictate key's in-app way. Its text stays in memory only.
     private var dictationField: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: $guidedTutorialController.dictationFieldText)
-                .font(DS.Typography.interface(size: 14))
-                .foregroundColor(DS.Colors.textPrimary)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 90, maxHeight: 140)
-            if guidedTutorialController.dictationFieldText.isEmpty {
-                Text("Click here, hold \(guidedTutorialController.dictateKeyText()) and say something.")
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $guidedTutorialController.dictationFieldText)
                     .font(DS.Typography.interface(size: 14))
-                    .foregroundColor(DS.Colors.textTertiary)
-                    .padding(.leading, 5)
-                    .allowsHitTesting(false)
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 90, maxHeight: 140)
+                if guidedTutorialController.dictationFieldText.isEmpty {
+                    // An example of what to say, never the field's name.
+                    DS.fieldPrompt(GuidedTourText.dictationFieldExample)
+                        .font(DS.Typography.interface(size: 14))
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
             }
+            .padding(8)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                    .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+            )
+            Text("Click the field, hold \(guidedTutorialController.dictateKeyText()) and say something.")
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
-        )
     }
 
     private func demoStatusLine(isDone: Bool) -> some View {
@@ -352,6 +360,17 @@ struct GuidedTutorialPane: View {
         .buttonStyle(.plain)
         .help("Opens Settings › \(settingsCategory.displayTitle)")
         .pointerCursor()
+    }
+
+    /// Next, or Skip when the demo can't run: the card's way on. One primary
+    /// button per step, so it's secondary under a chat demo, whose Send is.
+    @ViewBuilder
+    private func wayOnButton(_ title: String, action: @escaping () -> Void) -> some View {
+        if GuidedTourCardLayout.wayOnIsPrimary(showsTheTourChat: showsTheTourChat) {
+            Button(title, action: action).dsPrimaryButtonStyle()
+        } else {
+            Button(title, action: action).dsSecondaryButtonStyle()
+        }
     }
 
     /// Leave tour, on every card before the last.

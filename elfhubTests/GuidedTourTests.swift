@@ -28,6 +28,10 @@ struct GuidedTourTests {
         /// Each leave's tour chat and the tasks it asked to cancel.
         var stopTheToursWorkRequests: [(tourConversationIdentifier: UUID, tourTaskIdentifiers: [UUID])] = []
         var reopenedConversationIdentifiers: [UUID?] = []
+        var reopenCancellationCount = 0
+        /// The chat of the newest turn; nil stands for the tour's own chat.
+        var conversationOfTheCurrentTurn: UUID? = nil
+        var isDictationTakeActive = false
         var statusPillHints: [String] = []
         /// As the app does while a reply streams: no chat can be opened.
         var refusesToOpenTheTourConversation = false
@@ -43,9 +47,14 @@ struct GuidedTourTests {
                 stopTheToursWork: { [unowned self] tourConversationIdentifier, tourTaskIdentifiers in
                     self.stopTheToursWorkRequests.append((tourConversationIdentifier, tourTaskIdentifiers))
                 },
-                reopenConversation: { [unowned self] conversationIdentifier in
+                reopenConversation: { [unowned self] conversationIdentifier, _ in
                     self.reopenedConversationIdentifiers.append(conversationIdentifier)
                 },
+                cancelReopeningTheEarlierChat: { [unowned self] in self.reopenCancellationCount += 1 },
+                conversationOfTheCurrentTurn: { [unowned self] in
+                    self.conversationOfTheCurrentTurn ?? self.newTourConversationIdentifier
+                },
+                isDictationTakeActive: { [unowned self] in self.isDictationTakeActive },
                 showStatusPillHint: { [unowned self] hint in self.statusPillHints.append(hint) }
             )
         }
@@ -70,7 +79,7 @@ struct GuidedTourTests {
         let controller: GuidedTutorialController
         let recordingHost: RecordingTourHost
         let companionEventBus: CompanionEventBus
-        let consentedStepPerformed: PassthroughSubject<Void, Never>
+        let consentedStepPerformed: PassthroughSubject<UUID?, Never>
         let taskSnapshots: CurrentValueSubject<[GuidedTourTaskSnapshot], Never>
         let progressStore: GuidedTourProgressStore
 
@@ -99,7 +108,7 @@ struct GuidedTourTests {
         let progressStore = suppliedProgressStore ?? makeProgressStore()
         let recordingHost = suppliedRecordingHost ?? RecordingTourHost()
         let companionEventBus = CompanionEventBus()
-        let consentedStepPerformed = PassthroughSubject<Void, Never>()
+        let consentedStepPerformed = PassthroughSubject<UUID?, Never>()
         let taskSnapshots = CurrentValueSubject<[GuidedTourTaskSnapshot], Never>([])
         let controller = GuidedTutorialController(
             companionEventBus: companionEventBus,
@@ -334,8 +343,13 @@ struct GuidedTourTests {
         tour.companionEventBus.emit(.computerUseRunStarted)
         #expect(!tour.controller.isCurrentDemoDone)
 
-        // ScreenActionCoordinator says a step went through after its gate.
-        tour.consentedStepPerformed.send()
+        // A step from another chat's turn, or background work's, isn't the tour's.
+        tour.consentedStepPerformed.send(UUID())
+        tour.consentedStepPerformed.send(nil)
+        #expect(!tour.controller.isCurrentDemoDone)
+
+        // ScreenActionCoordinator says the tour chat's step went through after its gate.
+        tour.consentedStepPerformed.send(tour.recordingHost.newTourConversationIdentifier)
         #expect(tour.controller.isCurrentDemoDone)
     }
 
@@ -364,22 +378,83 @@ struct GuidedTourTests {
         #expect(ConsentPolicy.authorizedEffects(fromUserUtterance: examplePhrase).isEmpty)
     }
 
-    @Test func theTourNeverSpeaksForTheUserOrAnswersACard() throws {
-        // The tour's own text may never become the user's words: its code
-        // has no way to send a message, fill the composer, start a turn or
-        // answer a consent or approval card.
-        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let forbiddenCalls = [
-            "respondToChatMessage", "sendDraft", ".draft", "beginTurn(", "armPendingConsent", "confirmPendingActions",
-            "recordApproval", "answerEffectApprovalCard", "handleFinalTranscript", "placeServicesQuoteInComposer",
-            "startTask(", "assignTask(",
-        ]
-        for fileName in ["GuidedTutorialController.swift", "GuidedTutorialPane.swift"] {
-            let sourceText = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/\(fileName)"), encoding: .utf8)
-            for forbiddenCall in forbiddenCalls {
-                #expect(!sourceText.contains(forbiddenCall), "\(fileName) calls \(forbiddenCall)")
-            }
+    @Test func goingThroughTheWholeTourNeverSpeaksForTheUserOrAnswersACard() async throws {
+        // The real chat and the real consent gate, driven through every demo,
+        // Next, Skip, Try it now and Leave tour: the tour's own words never
+        // become the user's — nothing is sent, the composer stays empty and
+        // a card waiting from another chat is neither answered nor withdrawn.
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        var typedTurnRequestCount = 0
+        textChatViewModel.typedTurnResponderForTests = { typedTurnRequest in
+            typedTurnRequestCount += 1
+            return try await Self.answerThatStreamsUntilStopped(typedTurnRequest)
         }
+        let preferencesSuiteName = "GuidedTourTests-preferences-\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: preferencesSuiteName)!
+        defer { preferences.removePersistentDomain(forName: preferencesSuiteName) }
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard(), preferences: preferences)
+        let otherChatTurnToken = screenActionCoordinator.beginTurn(conversationIdentifier: UUID())
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [Self.resolvedClick()],
+            screenCaptures: [],
+            userUtterance: "click export",
+            spokenIntroduction: nil
+        )
+        let waitingConsentIdentifier = try #require(screenActionCoordinator.pendingConsent?.id)
+
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfTaskScheduler = ElfTaskScheduler(
+            elfManager: ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently),
+            languageModelProviderForWorker: { _ in ScriptedLanguageModelProvider(scriptedResponses: []) }
+        )
+
+        var setupFacts = Self.everythingSetUp
+        setupFacts.isActionModeOn = false
+        let companionEventBus = CompanionEventBus()
+        let taskSnapshots = CurrentValueSubject<[GuidedTourTaskSnapshot], Never>([])
+        let controller = GuidedTutorialController(
+            companionEventBus: companionEventBus,
+            consentedStepPerformed: screenActionCoordinator.consentedStepPerformed.eraseToAnyPublisher(),
+            taskSnapshots: taskSnapshots.eraseToAnyPublisher(),
+            host: GuidedTourHost(
+                currentConversationIdentifier: { textChatViewModel.activeConversation.id },
+                openTourConversation: { savedTourConversationIdentifier in
+                    textChatViewModel.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier)
+                },
+                stopTheToursWork: { tourConversationIdentifier, tourTaskIdentifiers in
+                    GuidedTourWorkStopper(
+                        screenActionCoordinator: screenActionCoordinator,
+                        textChatViewModel: textChatViewModel,
+                        elfTaskScheduler: elfTaskScheduler
+                    ).stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: tourTaskIdentifiers)
+                },
+                conversationOfTheCurrentTurn: { screenActionCoordinator.currentTurnConversationIdentifier }
+            ),
+            progressStore: Self.makeProgressStore()
+        )
+        controller.setupFacts = { setupFacts }
+
+        controller.start()
+        controller.beginDemos()
+        controller.skipCurrentDemo()
+        setupFacts.isActionModeOn = true
+        controller.tryDemoAgain(.oneConsentedStep)
+        controller.skipCurrentDemo()
+        controller.dictationFieldText = "typed by hand"
+        controller.skipCurrentDemo()
+        controller.tryTheBackgroundTaskAgain()
+        controller.leaveTour()
+        controller.resume()
+        controller.leaveTour()
+
+        #expect(typedTurnRequestCount == 0)
+        #expect(!textChatViewModel.isResponding)
+        #expect(textChatViewModel.draft.isEmpty)
+        #expect(screenActionCoordinator.pendingConsent?.id == waitingConsentIdentifier)
+        #expect(screenActionCoordinator.isCurrentTurn(otherChatTurnToken))
+        screenActionCoordinator.cancelPendingActions(speakDenial: false)
     }
 
     // MARK: - Opening the tour's chat
@@ -833,6 +908,98 @@ struct GuidedTourTests {
         secondTour.controller.skipCurrentDemo()
         #expect(secondTour.controller.progress.outcomes[.backgroundTask] == .skipped)
         #expect(secondTour.controller.phase == .finished)
+    }
+
+    @Test func pointingFromAnotherChatsTurnDoesntCount() {
+        let tour = Self.makeTour()
+        tour.recordingHost.conversationOfTheCurrentTurn = UUID()
+        tour.controller.start()
+        tour.controller.beginDemos()
+        tour.companionEventBus.emit(.guidancePlaced(pointer: Self.pointerOnTheAppleMenu, annotations: []))
+        #expect(!tour.controller.isCurrentDemoDone)
+
+        tour.recordingHost.conversationOfTheCurrentTurn = tour.recordingHost.newTourConversationIdentifier
+        tour.companionEventBus.emit(.guidancePlaced(pointer: Self.pointerOnTheAppleMenu, annotations: []))
+        #expect(tour.controller.isCurrentDemoDone)
+    }
+
+    @Test func aTakeBegunBeforeTheDictationDemoDoesntCount() {
+        let tour = Self.makeTour()
+        tour.controller.start()
+        tour.controller.beginDemos()
+        tour.skipUntil(.oneConsentedStep)
+        // A take in another app is running as the dictation demo comes up.
+        tour.recordingHost.isDictationTakeActive = true
+        tour.controller.skipCurrentDemo()
+        #expect(tour.controller.currentDemo == .dictation)
+        tour.companionEventBus.emit(.dictationListening(handsFreeStopHint: "Tap fn to stop."))
+        tour.controller.dictationFieldText = "typed by hand"
+        tour.companionEventBus.emit(.dictationFinished(resultMessage: "Typed into Notes."))
+        #expect(!tour.controller.isCurrentDemoDone)
+
+        // The next take, begun during the demo, counts.
+        tour.recordingHost.isDictationTakeActive = false
+        tour.companionEventBus.emit(.dictationListening(handsFreeStopHint: nil))
+        tour.controller.dictationFieldText = "typed by hand, then spoken words"
+        tour.companionEventBus.emit(.dictationFinished(resultMessage: nil))
+        #expect(tour.controller.isCurrentDemoDone)
+    }
+
+    @Test func aNewTourDropsTheLastToursReopeningAndResumeShowsAtOnce() {
+        let tour = Self.makeTour()
+        #expect(!tour.controller.hasProgressToResume)
+        tour.controller.start()
+        #expect(tour.recordingHost.reopenCancellationCount == 1)
+        tour.controller.beginDemos()
+        // Published as soon as there is something to resume.
+        var publishedValues: [Bool] = []
+        let subscription = tour.controller.$hasProgressToResume.sink { publishedValues.append($0) }
+        tour.controller.leaveTour()
+        #expect(tour.controller.hasProgressToResume)
+        tour.controller.resume()
+        #expect(tour.recordingHost.reopenCancellationCount == 2)
+        tour.controller.leaveTour()
+        tour.controller.start()
+        #expect(tour.recordingHost.reopenCancellationCount == 3)
+        #expect(!tour.controller.hasProgressToResume)
+        #expect(publishedValues.last == false)
+        #expect(publishedValues.contains(true))
+        subscription.cancel()
+    }
+
+    @Test func theEarlierChatComesBackOnlyWhileTheTourChatIsStillOnScreen() async throws {
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        textChatViewModel.chatConversationStore.setSavingChatsEnabled(true)
+        let earlierConversation = ChatConversation(messages: [StoredChatMessage(role: .user, text: "plan my week")])
+        textChatViewModel.chatConversationStore.save(earlierConversation)
+        textChatViewModel.openConversation(withIdentifier: earlierConversation.id)
+
+        // Still in the tour's chat: the earlier chat comes back.
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversation.id)
+        #expect(textChatViewModel.activeConversation.id == earlierConversation.id)
+
+        // The user moved on to another chat: it stays.
+        let secondTourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        textChatViewModel.startNewConversation()
+        let chatTheUserMovedTo = textChatViewModel.activeConversation.id
+        #expect(chatTheUserMovedTo != secondTourConversationIdentifier)
+        await textChatViewModel.returnFromTheTourConversation(secondTourConversationIdentifier, to: earlierConversation.id)
+        #expect(textChatViewModel.activeConversation.id == chatTheUserMovedTo)
+    }
+
+    @Test func eachTourStepHasOnePrimaryButton() {
+        // Under a chat demo the chat's Send is the primary, so Next (or Skip)
+        // is secondary; the dictation demo, the introduction and the last
+        // card have no composer, so their way on is the primary.
+        for demo in GuidedTourDemo.allCases {
+            #expect(GuidedTourCardLayout.wayOnIsPrimary(showsTheTourChat: demo.usesTheTourChat) == !demo.usesTheTourChat)
+        }
+        #expect(GuidedTourCardLayout.wayOnIsPrimary(showsTheTourChat: false))
+        // The dictation field shows an example, never its name or the instruction.
+        #expect(!GuidedTourText.dictationFieldExample.lowercased().contains("click"))
+        #expect(!GuidedTourText.dictationFieldExample.lowercased().contains("field"))
     }
 
     // MARK: - Words and motion

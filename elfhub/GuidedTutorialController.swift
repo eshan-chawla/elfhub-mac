@@ -317,8 +317,17 @@ struct GuidedTourHost {
     /// screen-agent run and cards, and these tasks (`GuidedTourWorkStopper`).
     var stopTheToursWork: (_ tourConversationIdentifier: UUID, _ tourTaskIdentifiers: [UUID]) -> Void = { _, _ in }
     /// Reopens the chat that was open before the tour (a new one when it was
-    /// never saved), once a stopped reply has settled.
-    var reopenConversation: (_ conversationIdentifier: UUID?) -> Void = { _ in }
+    /// never saved), once a stopped reply has settled, and only while the
+    /// tour's chat is still the one on screen.
+    var reopenConversation: (_ conversationIdentifier: UUID?, _ tourConversationIdentifier: UUID?) -> Void = { _, _ in }
+    /// A new tour starting: a reopening still waiting from the last one is dropped.
+    var cancelReopeningTheEarlierChat: () -> Void = {}
+    /// The chat the newest turn was asked in (the screen action
+    /// coordinator's), so only the tour chat's turn completes a demo.
+    var conversationOfTheCurrentTurn: () -> UUID? = { nil }
+    /// A Dictate take is going on (one begun before the dictation demo
+    /// never counts for it).
+    var isDictationTakeActive: () -> Bool = { false }
     var showStatusPillHint: (String) -> Void = { _ in }
 }
 
@@ -373,6 +382,11 @@ enum GuidedTourText {
         localized: "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next.",
         comment: "Guided tour: introduction text."
     )
+    /// What the dictation field shows while it's empty: an example to say.
+    static let dictationFieldExample = String(
+        localized: "I'll be there around six, so start without me.",
+        comment: "Guided tour: example sentence shown in the empty dictation field."
+    )
     /// The background task demo's task didn't finish, and it gave no reason.
     static let taskDidNotFinish = String(
         localized: "The task stopped before it finished.",
@@ -398,6 +412,16 @@ struct GuidedTourEscapeFacts: Equatable {
 
     var leavesTheTour: Bool {
         !isReplyStreaming && !hasGuidanceOnScreen && !isTakeRecording && !isCardWaiting && !isScreenAgentRunning
+    }
+}
+
+/// The tour card's buttons.
+enum GuidedTourCardLayout {
+    /// One primary button per step: under a chat demo the chat's Send is
+    /// the primary, so the card's own way on (Next, or Skip when the demo
+    /// can't run) is secondary; elsewhere it's the primary.
+    static func wayOnIsPrimary(showsTheTourChat: Bool) -> Bool {
+        !showsTheTourChat
     }
 }
 
@@ -450,6 +474,9 @@ final class GuidedTutorialController: ObservableObject {
     /// A take ended without changing the field yet: its words may still be
     /// on their way into it.
     private var isWaitingForDictatedWords = false
+    /// A Dictate take began before the dictation demo came up: its events
+    /// are passed over until it finishes.
+    private var isIgnoringTheTakeFromBeforeTheDemo = false
     /// Each task's latest status, from the scheduler's list.
     private var latestTaskStatusByIdentifier: [UUID: ElfTaskStatus] = [:]
     /// Tasks that existed when the tour's chat opened: never the demo's own.
@@ -459,18 +486,21 @@ final class GuidedTutorialController: ObservableObject {
 
     init(
         companionEventBus: CompanionEventBus,
-        consentedStepPerformed: AnyPublisher<Void, Never>,
+        consentedStepPerformed: AnyPublisher<UUID?, Never>,
         taskSnapshots: AnyPublisher<[GuidedTourTaskSnapshot], Never>,
         host: GuidedTourHost,
         progressStore: GuidedTourProgressStore
     ) {
         self.host = host
         self.progressStore = progressStore
+        self.hasProgressToResume = progressStore.load() != nil
         companionEventBus.events
             .sink { [weak self] companionEvent in self?.handle(companionEvent) }
             .store(in: &subscriptions)
         consentedStepPerformed
-            .sink { [weak self] in self?.noteConsentedStepPerformed() }
+            .sink { [weak self] stepConversationIdentifier in
+                self?.noteConsentedStepPerformed(inConversationWithIdentifier: stepConversationIdentifier)
+            }
             .store(in: &subscriptions)
         taskSnapshots
             .sink { [weak self] taskSnapshots in self?.noteTaskSnapshots(taskSnapshots) }
@@ -498,9 +528,7 @@ final class GuidedTutorialController: ObservableObject {
     }
 
     /// A tour was left after its introduction and can be picked up again.
-    var hasProgressToResume: Bool {
-        progressStore.load() != nil
-    }
+    @Published private(set) var hasProgressToResume = false
 
     func availability(of demo: GuidedTourDemo) -> GuidedTourDemoAvailability {
         setupFacts().availability(of: demo)
@@ -515,7 +543,9 @@ final class GuidedTutorialController: ObservableObject {
         } else {
             conversationOpenBeforeTheTour = host.currentConversationIdentifier()
         }
-        progressStore.clear()
+        // The last tour's chat isn't reopened over this one.
+        host.cancelReopeningTheEarlierChat()
+        forgetSavedProgress()
         progress = GuidedTourProgress()
         isWaitingToOpenTheTourConversation = false
         tourConversationProblem = nil
@@ -529,6 +559,7 @@ final class GuidedTutorialController: ObservableObject {
             start()
             return
         }
+        host.cancelReopeningTheEarlierChat()
         if !isActive {
             conversationOpenBeforeTheTour = host.currentConversationIdentifier()
         }
@@ -544,6 +575,7 @@ final class GuidedTutorialController: ObservableObject {
             progress.outcomes[currentDemo] = .notSetUp
             moveToTheNextDemo()
         } else {
+            resetTheDemoSignals()
             saveProgress()
             showHintForTheCurrentDemo()
         }
@@ -621,7 +653,7 @@ final class GuidedTutorialController: ObservableObject {
         if progress.hasPassedIntroduction {
             saveProgress()
         } else {
-            progressStore.clear()
+            forgetSavedProgress()
         }
         isActive = false
     }
@@ -632,10 +664,10 @@ final class GuidedTutorialController: ObservableObject {
     func finishTour() {
         guard isActive else { return }
         if hasOpenedTheTourConversation {
-            host.reopenConversation(conversationOpenBeforeTheTour)
+            host.reopenConversation(conversationOpenBeforeTheTour, progress.tourConversationIdentifier)
         }
         forgetThisVisit()
-        progressStore.clear()
+        forgetSavedProgress()
         progress = GuidedTourProgress()
         isActive = false
     }
@@ -644,7 +676,7 @@ final class GuidedTutorialController: ObservableObject {
     private func stopTheToursWork() {
         if hasOpenedTheTourConversation, let tourConversationIdentifier = progress.tourConversationIdentifier {
             host.stopTheToursWork(tourConversationIdentifier, tourStartedTasksStillRunning())
-            host.reopenConversation(conversationOpenBeforeTheTour)
+            host.reopenConversation(conversationOpenBeforeTheTour, tourConversationIdentifier)
         }
         forgetThisVisit()
     }
@@ -671,10 +703,13 @@ final class GuidedTutorialController: ObservableObject {
         guard let currentDemo, !isCurrentDemoDone else { return }
         switch (companionEvent, currentDemo) {
         case let (.guidancePlaced(pointer, annotations, _), .askAboutTheScreen):
+            // Only the tour chat's turn pointing counts, not another chat's.
+            guard isTheTourChatsTurn(host.conversationOfTheCurrentTurn()) else { return }
             if pointer != nil || !annotations.isEmpty {
                 markTheCurrentDemoDone()
             }
         case (.dictationListening, .dictation):
+            if isIgnoringTheTakeFromBeforeTheDemo { return }
             // Sent again when a tap makes the take hands-free: the take's
             // start is the first one.
             if dictationFieldTextAtTakeStart == nil || isWaitingForDictatedWords {
@@ -682,6 +717,10 @@ final class GuidedTutorialController: ObservableObject {
                 isWaitingForDictatedWords = false
             }
         case (.dictationFinished, .dictation):
+            if isIgnoringTheTakeFromBeforeTheDemo {
+                isIgnoringTheTakeFromBeforeTheDemo = false
+                return
+            }
             guard dictationFieldTextAtTakeStart != nil else { return }
             if fieldChangedSinceTheTakeStarted(dictationFieldText) {
                 markTheCurrentDemoDone()
@@ -705,9 +744,15 @@ final class GuidedTutorialController: ObservableObject {
             && !fieldText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func noteConsentedStepPerformed() {
-        guard currentDemo == .oneConsentedStep, !isCurrentDemoDone else { return }
+    private func noteConsentedStepPerformed(inConversationWithIdentifier stepConversationIdentifier: UUID?) {
+        guard currentDemo == .oneConsentedStep, !isCurrentDemoDone,
+              isTheTourChatsTurn(stepConversationIdentifier) else { return }
         markTheCurrentDemoDone()
+    }
+
+    private func isTheTourChatsTurn(_ turnConversationIdentifier: UUID?) -> Bool {
+        guard hasOpenedTheTourConversation, let tourConversationIdentifier = progress.tourConversationIdentifier else { return false }
+        return turnConversationIdentifier == tourConversationIdentifier
     }
 
     private func noteTaskSnapshots(_ taskSnapshots: [GuidedTourTaskSnapshot]) {
@@ -759,6 +804,9 @@ final class GuidedTutorialController: ObservableObject {
         dictationFieldTextAtTakeStart = nil
         isWaitingForDictatedWords = false
         backgroundTaskFailure = nil
+        // A take already going when the dictation demo comes up began
+        // elsewhere: its events don't count.
+        isIgnoringTheTakeFromBeforeTheDemo = isActive && currentDemo == .dictation && host.isDictationTakeActive()
     }
 
     // MARK: Helpers
@@ -785,6 +833,12 @@ final class GuidedTutorialController: ObservableObject {
     private func saveProgress() {
         guard progress.hasPassedIntroduction else { return }
         progressStore.save(progress)
+        hasProgressToResume = true
+    }
+
+    private func forgetSavedProgress() {
+        progressStore.clear()
+        hasProgressToResume = false
     }
 
     private func showHintForTheCurrentDemo() {

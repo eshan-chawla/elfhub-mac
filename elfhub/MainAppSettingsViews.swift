@@ -209,19 +209,10 @@ private struct GeneralSettingsContent: View {
                         comment: "Settings: detail of “Tour”."
                     )
                 ) {
-                    // The pane's default secondary buttons, so they read as buttons.
-                    // A tour that was left picks up where it was; Start over forgets it.
-                    if companionManager.guidedTutorialController.hasProgressToResume {
-                        HStack(spacing: 8) {
-                            Button("Start over") { companionManager.startGuidedTutorial() }
-                                .pointerCursor()
-                            Button("Resume the tour") { companionManager.resumeGuidedTutorial() }
-                                .pointerCursor()
-                        }
-                    } else {
-                        Button("Take the tour") { companionManager.startGuidedTutorial() }
-                            .pointerCursor()
-                    }
+                    GuidedTourSettingsButtons(
+                        companionManager: companionManager,
+                        guidedTutorialController: companionManager.guidedTutorialController
+                    )
                 }
                 SettingsRowDivider()
                 SettingsLabeledRow(
@@ -1280,5 +1271,28 @@ struct MainElfMemorySettingsRow: View {
         )
         .disabled(!chatConversationStore.isSavingChatsEnabled)
         .opacity(chatConversationStore.isSavingChatsEnabled ? 1 : DS.Colors.disabledOpacity)
+    }
+}
+
+/// Settings › General › More › Tour's buttons. Watches the tour itself, so
+/// "Resume the tour" shows as soon as a tour is left.
+private struct GuidedTourSettingsButtons: View {
+    let companionManager: CompanionManager
+    @ObservedObject var guidedTutorialController: GuidedTutorialController
+
+    var body: some View {
+        // The pane's default secondary buttons, so they read as buttons.
+        // A tour that was left picks up where it was; Start over forgets it.
+        if guidedTutorialController.hasProgressToResume {
+            HStack(spacing: 8) {
+                Button("Start over") { companionManager.startGuidedTutorial() }
+                    .pointerCursor()
+                Button("Resume the tour") { companionManager.resumeGuidedTutorial() }
+                    .pointerCursor()
+            }
+        } else {
+            Button("Take the tour") { companionManager.startGuidedTutorial() }
+                .pointerCursor()
+        }
     }
 }

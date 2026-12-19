@@ -455,6 +455,25 @@ final class TextChatViewModel: ObservableObject {
         return activeConversation.id
     }
 
+    /// After the tour: back to the chat from before (a new one when it was
+    /// never saved or is gone), once a reply still streaming has saved
+    /// itself — and only while the tour's chat is still the one on screen,
+    /// so a chat the user moved to meanwhile stays.
+    func returnFromTheTourConversation(_ tourConversationIdentifier: UUID?, to earlierConversationIdentifier: UUID?) async {
+        for await isStillResponding in $isResponding.values where !isStillResponding {
+            break
+        }
+        guard !Task.isCancelled,
+              let tourConversationIdentifier,
+              activeConversation.id == tourConversationIdentifier else { return }
+        if let earlierConversationIdentifier,
+           chatConversationStore.conversation(withIdentifier: earlierConversationIdentifier) != nil {
+            openConversation(withIdentifier: earlierConversationIdentifier, isChosenByUser: false)
+        } else {
+            startNewConversation()
+        }
+    }
+
     func deleteConversation(withIdentifier conversationIdentifier: UUID) {
         guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
         chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)
