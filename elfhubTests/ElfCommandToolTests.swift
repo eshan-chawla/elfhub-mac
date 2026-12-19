@@ -220,6 +220,29 @@ struct ElfCommandToolTests {
         }
     }
 
+    /// Review fix 2: a path joined to an option or after =, :, @ counts too, and so does another computer's place.
+    @Test func pathsJoinedToOptionsOrValuesAlwaysAskOutsideTheFolder() throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let outsidePath = fixture.outsideFolder.path
+        let linesNamingAPathOutside = [
+            "sort -o\(outsidePath)/x in.txt", "sort -o../x in.txt", "sort --output=\(outsidePath)/x in.txt", "echo of=\(outsidePath)/x",
+            "echo DESTDIR=\(outsidePath)/x", "echo @\(outsidePath)/x", "echo file://\(outsidePath)/x", "echo name:\(outsidePath)/x",
+            "echo '~/x'", "echo a,\(outsidePath)/x", "echo --x=../y",
+        ]
+        for line in linesNamingAPathOutside {
+            #expect(try fixture.request(line).alwaysAsksReasons.contains("names a path outside its folder"), "\(line)")
+        }
+        #expect(try fixture.request("echo -o/etc/hosts").alwaysAsksReasons.contains("names system settings in /etc"))
+        for line in ["echo host:/x", "echo me@host:x", "echo 'host:~/x'", "echo host:"] {
+            #expect(try fixture.request(line).alwaysAsksReasons.contains("names a place on another computer (host:path)"), "\(line)")
+        }
+        // Inside its folder, or words that only look like options and values, don't ask.
+        for line in ["sort -o./out.txt in.txt", "echo key=value", "echo test:unit", "echo -v1.5", "echo a.b"] {
+            #expect(try fixture.request(line).alwaysAsksReasons.isEmpty, "\(line)")
+        }
+    }
+
     @Test func protectedPlacesAlwaysAsk() async throws {
         let fixture = try CommandFixture()
         defer { fixture.cleanUp() }

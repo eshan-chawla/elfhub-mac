@@ -169,9 +169,13 @@ enum ElfCommandFolders {
     }
 
     /// Why the folder or the words' paths make it always ask: it runs in a
-    /// protected place, or a word names a path (links and .. followed) in
-    /// one, in elfhub's own data, or outside its folder. A word counts as a
-    /// path when it has a / or is . or .., or names something that is there.
+    /// protected place, a word names a place on another computer
+    /// (host:/path, user@host:), or a path (links and .. followed) in a
+    /// protected place, in elfhub's own data, or outside its folder. A word
+    /// counts as a path when it has a / or is . or .., or names something
+    /// that is there; so does what follows =, :, @, a comma or an option's
+    /// letters when it starts with /, ~ or . (-o/x, --out=/x, of=/x, @/x,
+    /// file:///x).
     static func alwaysAsksReasons(words: [String], workingFolderPath: String) -> [String] {
         var reasons: [String] = []
         func note(_ reason: String) {
@@ -184,11 +188,20 @@ enum ElfCommandFolders {
         for (wordIndex, word) in words.enumerated() {
             // The executable counts only when it's given by its path.
             if wordIndex == 0 && !word.contains("/") { continue }
+            if wordIndex > 0 && namesAPlaceOnAnotherComputer(word) {
+                note("names a place on another computer (host:path)")
+            }
             for candidatePath in pathCandidates(in: word) {
                 let isPathLike = candidatePath.contains("/") || candidatePath == "." || candidatePath == ".."
-                let candidateURL = candidatePath.hasPrefix("/")
-                    ? URL(fileURLWithPath: candidatePath)
-                    : URL(fileURLWithPath: workingFolderPath).appendingPathComponent(candidatePath)
+                    || candidatePath.hasPrefix("~") || candidatePath.hasPrefix("..")
+                let candidateURL: URL
+                if candidatePath.hasPrefix("/") {
+                    candidateURL = URL(fileURLWithPath: candidatePath)
+                } else if candidatePath.hasPrefix("~") {
+                    candidateURL = URL(fileURLWithPath: (candidatePath as NSString).expandingTildeInPath)
+                } else {
+                    candidateURL = URL(fileURLWithPath: workingFolderPath).appendingPathComponent(candidatePath)
+                }
                 let isThere = (try? FileManager.default.attributesOfItem(atPath: candidateURL.path)) != nil
                 guard isPathLike || isThere else { continue }
                 let resolvedCandidatePath = ElfHome.resolvedPath(of: candidateURL)
@@ -207,12 +220,33 @@ enum ElfCommandFolders {
         return reasons
     }
 
-    /// The word itself, or for an option the value after its = (--file=x).
-    private static func pathCandidates(in word: String) -> [String] {
-        guard word.hasPrefix("-") else { return word.isEmpty ? [] : [word] }
-        guard let equalsIndex = word.firstIndex(of: "=") else { return [] }
-        let optionValue = String(word[word.index(after: equalsIndex)...])
-        return optionValue.isEmpty ? [] : [optionValue]
+    /// The paths a word may name: the word itself (when it isn't an
+    /// option), and every part of it that starts with /, ~ or . right
+    /// after =, :, @, a comma, or an option's letters (-o/x, -o../x,
+    /// --out=/x, of=/x, DESTDIR=/x, host:/x, @/x, file:///x).
+    static func pathCandidates(in word: String) -> [String] {
+        var candidates: [String] = []
+        if !word.hasPrefix("-") && !word.isEmpty { candidates.append(word) }
+        let characters = Array(word)
+        for characterIndex in characters.indices.dropFirst() {
+            let character = characters[characterIndex]
+            guard character == "/" || character == "~" || character == "." else { continue }
+            let previousCharacter = characters[characterIndex - 1]
+            let followsASeparator = previousCharacter == "=" || previousCharacter == ":" || previousCharacter == "@" || previousCharacter == ","
+            let textBefore = String(characters[..<characterIndex])
+            let followsAnOptionsLetters = textBefore.range(of: #"^--?[A-Za-z0-9][A-Za-z0-9-]*$"#, options: .regularExpression) != nil
+            guard followsASeparator || followsAnOptionsLetters else { continue }
+            let candidate = String(characters[characterIndex...])
+            if !candidates.contains(candidate) { candidates.append(candidate) }
+        }
+        return candidates
+    }
+
+    /// An scp- or rsync-style remote place: user@host: anything, or host: then a path (host:/x, host:~/x, host:../x).
+    static func namesAPlaceOnAnotherComputer(_ word: String) -> Bool {
+        guard !word.hasPrefix("-") else { return false }
+        if word.range(of: #"^[^\s/@:=]+@[A-Za-z0-9][A-Za-z0-9._-]*:(?!//)"#, options: .regularExpression) != nil { return true }
+        return word.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]*:(?!//)(?=[/~.]|$)"#, options: .regularExpression) != nil
     }
 
     /// A protected place the path is in, or is (a folder such as ~/.ssh itself).
