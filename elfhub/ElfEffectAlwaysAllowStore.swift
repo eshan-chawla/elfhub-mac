@@ -17,8 +17,8 @@ nonisolated struct ElfEffectAlwaysAllowEntry: Codable, Equatable, Identifiable, 
     /// The pattern the kind's own matcher reads (a calendar's identifier, an
     /// exact command), as the feature encoded it: never a free string compared as is.
     let encodedPattern: Data
-    /// What the Elf page lists ("Post messages to #general").
-    let label: String
+    /// What the Elf page lists ("Post messages to #general"), shown with `shownText`.
+    let label: ElfEffectAlwaysAllowLabel
     let allowedAt: Date
 
     var id: String { kind.rawValue + "\n" + encodedPattern.base64EncodedString() }

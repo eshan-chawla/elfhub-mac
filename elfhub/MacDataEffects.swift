@@ -250,10 +250,7 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
         guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInCalendarIdentifier: fields.calendarIdentifier),
-            label: String(
-                localized: "Add events to your “\(fields.calendarTitle)” calendar",
-                comment: "Always allow label on a calendar card; the calendar's name."
-            )
+            label: .addEventsToCalendar(calendarTitle: fields.calendarTitle)
         )
     }
 
@@ -362,10 +359,7 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
         guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInListIdentifier: fields.listIdentifier),
-            label: String(
-                localized: "Add reminders to your “\(fields.listTitle)” list",
-                comment: "Always allow label on a reminders card; the list's name."
-            )
+            label: .addRemindersToList(listTitle: fields.listTitle)
         )
     }
 

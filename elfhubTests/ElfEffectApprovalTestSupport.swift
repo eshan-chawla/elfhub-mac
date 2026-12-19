@@ -63,7 +63,7 @@ enum TestCommandEffect: ElfEffectKindDefinition {
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        ElfEffectAlwaysAllowProposal(pattern: AlwaysAllowPattern(exactCommand: payload.command), label: "Run “\(payload.command)”")
+        ElfEffectAlwaysAllowProposal(pattern: AlwaysAllowPattern(exactCommand: payload.command), label: .written("Run “\(payload.command)”"))
     }
 
     static func pattern(_ pattern: AlwaysAllowPattern, covers payload: Payload) -> Bool {

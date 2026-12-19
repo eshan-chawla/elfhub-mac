@@ -161,7 +161,7 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
     static func alwaysAllowOffer(for payload: ElfCommandRequest) -> ElfEffectAlwaysAllowProposal<CommandPattern>? {
         guard payload.mayBeCoveredByAPattern, let plainWords = payload.plainWords, let executableWord = plainWords.first else { return nil }
         let pattern = CommandPattern(executable: executableWord, fixedArguments: Array(plainWords.dropFirst()), allowsMoreArguments: false)
-        return ElfEffectAlwaysAllowProposal(pattern: pattern, label: pattern.label)
+        return ElfEffectAlwaysAllowProposal(pattern: pattern, label: pattern.alwaysAllowLabel)
     }
 
     static func pattern(_ pattern: CommandPattern, covers payload: ElfCommandRequest) -> Bool {

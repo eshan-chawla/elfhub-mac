@@ -107,8 +107,104 @@ extension ElfEffectKindDefinition {
 /// A feature's offer of "Always allow" before it's stored: the pattern and its label.
 nonisolated struct ElfEffectAlwaysAllowProposal<Pattern: Codable & Equatable & Sendable>: Equatable, Sendable {
     let pattern: Pattern
-    /// "Add events to your “Home” calendar", "Run “git status” in any folder".
-    let label: String
+    /// "Add events to your “Home” calendar", "Run “git status”: exactly these words".
+    let label: ElfEffectAlwaysAllowLabel
+}
+
+/// What an "Always allow" covers, in words. Saved as which label it is and its
+/// values, never as translated text, and put into words in the app's language
+/// each time it's shown (`shownText`): one saved in Spanish reads in Hindi
+/// after the language changes.
+nonisolated enum ElfEffectAlwaysAllowLabel: Codable, Equatable, Hashable, Sendable, ExpressibleByStringLiteral {
+    case addEventsToCalendar(calendarTitle: String)
+    case addRemindersToList(listTitle: String)
+    case useConnectorTool(toolName: String, serverName: String)
+    case runCommandPattern(patternText: String, allowsMoreArguments: Bool)
+    /// A label saved as text before labels were saved this way (in the language
+    /// of then), or a test kind's: shown as written.
+    case written(String)
+
+    init(stringLiteral value: String) {
+        self = .written(value)
+    }
+
+    /// The label in the app's language; the values (a calendar's name, a command) with their hidden characters shown.
+    var shownText: String {
+        switch self {
+        case let .addEventsToCalendar(calendarTitle):
+            let shownCalendarTitle = ElfEffectPayloadText.visibleOnOneLine(calendarTitle)
+            return String(
+                localized: "Add events to your “\(shownCalendarTitle)” calendar",
+                comment: "Always allow label on a calendar card; the calendar's name."
+            )
+        case let .addRemindersToList(listTitle):
+            let shownListTitle = ElfEffectPayloadText.visibleOnOneLine(listTitle)
+            return String(
+                localized: "Add reminders to your “\(shownListTitle)” list",
+                comment: "Always allow label on a reminders card; the list's name."
+            )
+        case let .useConnectorTool(toolName, serverName):
+            let shownToolName = ElfEffectPayloadText.visibleOnOneLine(toolName)
+            let shownServerName = ElfEffectPayloadText.visibleOnOneLine(serverName)
+            return String(
+                localized: "Use “\(shownToolName)” from \(shownServerName) with any arguments",
+                comment: "Connector tool approval card: the Always allow choice; names the tool and connector."
+            )
+        case let .runCommandPattern(patternText, allowsMoreArguments):
+            let shownPattern = ElfEffectPayloadText.visibleOnOneLine(patternText)
+            return allowsMoreArguments
+                ? String(
+                    localized: "Run “\(shownPattern)”: those words, then any plain words (no options)",
+                    comment: "Elf page and approval card: an allowed command pattern ending in *."
+                )
+                : String(
+                    localized: "Run “\(shownPattern)”: exactly these words",
+                    comment: "Elf page and approval card: an allowed command pattern of exact words."
+                )
+        case let .written(text):
+            return text
+        }
+    }
+
+    /// Saved as `{"label": "<which>", "values": [...]}`; a plain string (saved before) reads as `.written`.
+    private struct StoredLabel: Codable {
+        let label: String
+        let values: [String]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .addEventsToCalendar(calendarTitle):
+            try container.encode(StoredLabel(label: "addEventsToCalendar", values: [calendarTitle]))
+        case let .addRemindersToList(listTitle):
+            try container.encode(StoredLabel(label: "addRemindersToList", values: [listTitle]))
+        case let .useConnectorTool(toolName, serverName):
+            try container.encode(StoredLabel(label: "useConnectorTool", values: [toolName, serverName]))
+        case let .runCommandPattern(patternText, allowsMoreArguments):
+            try container.encode(StoredLabel(label: "runCommandPattern", values: [patternText, allowsMoreArguments ? "more" : "exact"]))
+        case let .written(text):
+            try container.encode(text)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let writtenText = try? container.decode(String.self) {
+            self = .written(writtenText)
+            return
+        }
+        let storedLabel = try container.decode(StoredLabel.self)
+        let values = storedLabel.values
+        switch (storedLabel.label, values.count) {
+        case ("addEventsToCalendar", 1): self = .addEventsToCalendar(calendarTitle: values[0])
+        case ("addRemindersToList", 1): self = .addRemindersToList(listTitle: values[0])
+        case ("useConnectorTool", 2): self = .useConnectorTool(toolName: values[0], serverName: values[1])
+        case ("runCommandPattern", 2): self = .runCommandPattern(patternText: values[0], allowsMoreArguments: values[1] == "more")
+        // A label a newer build added: its values, as written.
+        default: self = .written(values.joined(separator: " "))
+        }
+    }
 }
 
 /// One effect's structured payload as it's stored with its card: which kind,
@@ -142,10 +238,10 @@ nonisolated struct ElfEffectStructuredPayload: Codable, Equatable, Sendable {
 /// Elf page name what it covers.
 nonisolated struct ElfEffectAlwaysAllowOffer: Codable, Equatable, Hashable, Sendable {
     let encodedPattern: Data
-    /// "Post messages to #general", "Run “git status” in any folder".
-    let label: String
+    /// "Post messages to #general", "Run “git status”: exactly these words".
+    let label: ElfEffectAlwaysAllowLabel
 
-    init(encodedPattern: Data, label: String) {
+    init(encodedPattern: Data, label: ElfEffectAlwaysAllowLabel) {
         self.encodedPattern = encodedPattern
         self.label = label
     }
@@ -654,7 +750,7 @@ nonisolated struct ElfEffectApprovalCard: Identifiable, Equatable, Sendable {
     var alwaysAllowScopeText: String? {
         guard offersAlwaysAllow, let alwaysAllowOffer = request.alwaysAllowOffer else { return nil }
         return String(
-            localized: "Always allow covers: \(alwaysAllowOffer.label)",
+            localized: "Always allow covers: \(alwaysAllowOffer.label.shownText)",
             comment: "Approval card: what the Always allow button would cover."
         )
     }

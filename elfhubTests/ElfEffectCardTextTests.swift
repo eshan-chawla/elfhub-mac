@@ -163,4 +163,30 @@ struct ElfEffectCardTextTests {
         #expect(gate.refusal(for: parkedRequest(exactPayload: freshRequest.exactPayload, askedInLanguage: "hi")) == nil,
                 "an unchanged rendering runs, whatever language it was asked in")
     }
+
+    /// "Always allow" labels are saved as which label and its values, and put into words when shown, so a
+    /// label saved in one language reads in the next; one saved as text before still reads as written.
+    @Test func alwaysAllowLabelsAreSavedAsKeysAndShownInTheAppsLanguage() throws {
+        let labels: [ElfEffectAlwaysAllowLabel] = [
+            .addEventsToCalendar(calendarTitle: "Home"),
+            .addRemindersToList(listTitle: "Groceries"),
+            .useConnectorTool(toolName: "create_issue", serverName: "Linear"),
+            .runCommandPattern(patternText: "git status", allowsMoreArguments: false),
+            .runCommandPattern(patternText: "ls *", allowsMoreArguments: true),
+            .written("Post messages to the test log"),
+        ]
+        for label in labels {
+            let savedData = try JSONEncoder().encode(label)
+            #expect(try JSONDecoder().decode(ElfEffectAlwaysAllowLabel.self, from: savedData) == label)
+        }
+        let savedCalendarLabel = String(decoding: try JSONEncoder().encode(labels[0]), as: UTF8.self)
+        #expect(!savedCalendarLabel.contains("Add events"), "no words are saved, only the label and its values")
+        #expect(labels[0].shownText == "Add events to your “Home” calendar")
+        #expect(labels[3].shownText == "Run “git status”: exactly these words")
+        #expect(ElfEffectAlwaysAllowLabel.useConnectorTool(toolName: "a\u{200D}b", serverName: "Linear").shownText.contains("a⟨U+200D⟩b"))
+
+        let labelSavedAsText = try JSONDecoder().decode(ElfEffectAlwaysAllowLabel.self, from: Data(#""Añadir eventos a tu calendario “Casa”""#.utf8))
+        #expect(labelSavedAsText == .written("Añadir eventos a tu calendario “Casa”"))
+        #expect(labelSavedAsText.shownText == "Añadir eventos a tu calendario “Casa”")
+    }
 }

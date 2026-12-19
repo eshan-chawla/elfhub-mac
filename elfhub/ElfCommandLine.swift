@@ -413,18 +413,14 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
         ElfCommandLine.displayText(ofWords: [executable] + fixedArguments) + (allowsMoreArguments ? " *" : "")
     }
 
-    /// What the Elf page and the card call it.
+    /// What the Elf page and the card call it, saved as a label and its words (`ElfEffectAlwaysAllowLabel`).
+    var alwaysAllowLabel: ElfEffectAlwaysAllowLabel {
+        .runCommandPattern(patternText: displayText, allowsMoreArguments: allowsMoreArguments)
+    }
+
+    /// The same, in the app's language.
     var label: String {
-        let shownPattern = ElfEffectPayloadText.visibleOnOneLine(displayText)
-        return allowsMoreArguments
-            ? String(
-                localized: "Run “\(shownPattern)”: those words, then any plain words (no options)",
-                comment: "Elf page and approval card: an allowed command pattern ending in *."
-            )
-            : String(
-                localized: "Run “\(shownPattern)”: exactly these words",
-                comment: "Elf page and approval card: an allowed command pattern of exact words."
-            )
+        alwaysAllowLabel.shownText
     }
 
     /// Whether a plain line's words are this pattern: the same executable
@@ -508,7 +504,7 @@ nonisolated struct CommandPatternAllowList {
         let pattern = try CommandPattern.parse(patternText).get()
         try ElfEffectAlwaysAllowStore(home: home).allow(
             kind: RunCommandEffect.kind,
-            offer: try ElfEffectAlwaysAllowOffer(proposal: ElfEffectAlwaysAllowProposal(pattern: pattern, label: pattern.label))
+            offer: try ElfEffectAlwaysAllowOffer(proposal: ElfEffectAlwaysAllowProposal(pattern: pattern, label: pattern.alwaysAllowLabel))
         )
         return pattern
     }

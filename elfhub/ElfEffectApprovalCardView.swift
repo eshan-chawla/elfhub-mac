@@ -114,7 +114,7 @@ struct ElfAlwaysAllowedSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(alwaysAllowedEntries) { alwaysAllowedEntry in
                         HStack(spacing: 8) {
-                            Text(alwaysAllowedEntry.label)
+                            Text(alwaysAllowedEntry.label.shownText)
                                 .font(DS.Typography.interface(size: 12))
                                 .foregroundColor(DS.Colors.textSecondary)
                                 .lineLimit(2)

@@ -272,14 +272,9 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        let toolName = ElfEffectPayloadText.visibleOnOneLine(payload.toolName)
-        let serverName = ElfEffectPayloadText.visibleOnOneLine(payload.serverName)
-        return ElfEffectAlwaysAllowProposal(
+        ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(serverIdentifier: payload.serverIdentifier, toolName: payload.toolName, toolFingerprint: payload.toolFingerprint),
-            label: String(
-                localized: "Use “\(toolName)” from \(serverName) with any arguments",
-                comment: "Connector tool approval card: the Always allow choice; names the tool and connector."
-            )
+            label: .useConnectorTool(toolName: payload.toolName, serverName: payload.serverName)
         )
     }
 
