@@ -3630,6 +3630,23 @@
     named with its reason in the test. `BrandContrastTests` holds the text, label, sidebar-row, focus-ring and avatar pairs to 4.5 to 1 (3
     to 1 for icons and the ring) in light and dark; `BrandDesignSystemTests` pins the values (the palette, the Fraunces axes, the avatar
     fills).
+- **Strings and languages**: every user-facing string is in a String Catalog, source language English: `elfhub/Localizable.xcstrings`
+  for the app and `elfhub/InfoPlist.xcstrings` for the macOS permission prompts (word for word the Info.plist's, checked by
+  `StringCatalogTests`). SwiftUI literals (`Text("…")`, `Button("…")`, `.help("…")` …) are keys as they stand; a `String` built in code
+  that reaches the user (Settings rows' `title:`/`detail:`/`info:`, alerts, the status pill, cards, notifications, spoken announcements,
+  errors shown to the user, App Intents answers) is `String(localized: "…", comment: "…")`, the comment saying where it shows. A number
+  is interpolated as an `Int` (`%lld`) and the catalog carries its English `one`/`other` plural variants. Kept out on purpose, so nothing
+  is translated by accident: prompts, tool names and descriptions, tool results and notes for the model, log and action-log text, file
+  formats and file names, JSON and defaults keys, and every word list that is parsed (stop words, consent phrases, "yes, run",
+  commitment words); a `// Not localized:` comment marks the cases that look like UI. GitHub error-report bodies stay English for the
+  maintainer; App Shortcut phrases belong in an `AppShortcuts.xcstrings` of their own (none yet); the browser extension and kits are out
+  of scope. The compiler records every key with its exact format string (`SWIFT_EMIT_LOC_STRINGS = YES` writes a `.stringsdata` per
+  source file); `swift scripts/strings/update-string-catalog.swift` runs `xcstringstool sync` on the unit-test build's output, drops stale
+  untranslated entries, comments literals that have none ("Shown by <type> in <file>.") and can add English plural variants
+  (`--english-plurals`). Xcode does the sync itself when building in the IDE. Layouts take longer text: text wraps, or is cut to one line
+  only with the full text in a `.help` tooltip; `PseudoLanguageLayoutTests` lays out Settings rows and sections, a model layer's card,
+  the approval card and the status pill with each text stretched 1.4 times and checks each view grows instead of cutting it. The elfhub
+  scheme carries `-NSDoubleLocalizedStrings YES`, off, to run the whole app with every string doubled.
 - **Build configuration**: `Config/Shared.xcconfig` (committed) includes optional gitignored `Config/Local.xcconfig` for signing team and
   bundle id. **Apple silicon only** (`ARCHS = arm64`). Two third-party Swift packages: Sparkle 2.10.1 (exact version, for updates) and
   [mlx-audio-swift](https://github.com/Neywa-Labs/mlx-audio-swift) (MIT, pinned to a commit — it uses `unsafeFlags`, which SwiftPM only

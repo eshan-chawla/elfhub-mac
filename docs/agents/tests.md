@@ -1605,7 +1605,21 @@ other events, the visibility helper only in tabs
   `limitsByComponentAndLabel` still has a scanned text (a renamed component fails), and every long explanation in
   `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language
   line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
-  service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines)
+  service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines; every measured
+  Settings text is in the string catalog, and each translation there keeps to its English text's limit — a specifier counts like an
+  interpolation, every plural variant is measured)
+- `StringCatalogTests` (the string catalog check, with the helper `StringCatalogScanner` — not a test — which reads the catalogs and finds
+  SwiftUI text literals, `String(localized:)` and `LocalizedStringResource` keys in the app's sources through `SettingsTextScanner`'s
+  tokenizer: the scanner's own cases (plain strings, `+`-joined and `verbatim:` texts and `.keyboardShortcut` are not keys; specifiers
+  normalize like interpolations); every key used in the sources is in `Localizable.xcstrings`, no entry is stale, every entry has a
+  comment, every translation and plural variant takes its key's arguments, and the permission prompts are in `InfoPlist.xcstrings` word
+  for word)
+- `StringCatalogScanner` (a helper, not a test: reads `Localizable.xcstrings` and `InfoPlist.xcstrings`, finds localized literals in the
+  app's sources, normalizes format specifiers and lists a format string's conversions; used by `StringCatalogTests` and
+  `SettingsTextLengthTests`)
+- `PseudoLanguageLayoutTests` (with the helper `Pseudolocalization`, which stretches English 1.4 times with accents and keeps format
+  specifiers: Settings toggle and labeled rows' titles and details, a section's caption, `SettingsRowDetail`, a model layer card's
+  subtitle, the approval card's words and the status pill's hint each make their view taller at a fixed width instead of being cut)
 - `SettingsTextScanner` (a helper, not a test: the pure Swift-source reader `SettingsTextLengthTests` uses to find the Settings
   components' labelled string literals and decode them as Swift does)
 - `elfhubTests` (the Xcode template's placeholder test)

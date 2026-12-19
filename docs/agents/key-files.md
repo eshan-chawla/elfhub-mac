@@ -26,7 +26,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfhubAppIntents.swift`** (~145 lines) — the Shortcuts actions: `AskAnElfIntent`, `StartAnElfTaskIntent`,
   `RunElfScheduleNowIntent`, and the pickers `ShortcutElfEntity` / `ShortcutScheduleEntity` with their queries. Each only hands its
   values to `CompanionManager.shortcutActions`. No "Start dictation" (App Intents can't tell a hand run from an automation).
-- **`ElfhubShortcutActions.swift`** (~325 lines) — what the Shortcuts actions do: `ElfhubLaunchTime` (elfhub's own launch time, noted
+- **`ElfhubShortcutActions.swift`** (~385 lines) — what the Shortcuts actions do: `ElfhubLaunchTime` (elfhub's own launch time, noted
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
@@ -85,11 +85,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   off the main thread, shows the window, opens the link, copies a too-long report), `ErrorReportLogReader` (`OSLogStore`),
   `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now Esc / Open on GitHub ↩,
   ⌘Return while editing).
-- **`SupportViews.swift`** (~330 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
+- **`SupportViews.swift`** (~385 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
   template, email subject), `SupportLinks` (Discord invite — shown first, Recommended —, GitHub new issue per kind, the developers' email,
   website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
   email template) and `SupportSheet`. Every option opens in the user's browser or mail app; elfhub sends nothing.
-- **`ElfPagesViews.swift`** (~706 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
+- **`ElfPagesViews.swift`** (~840 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
   by the gear or from the sidebar; `ElfSettingsRequest`), `ElfFilesSection` + `ElfFilePreviewSheet` (everything in an Elf's folder by
   folder, newest first, files the Elf changed marked, read-only preview, Show in Finder), `MainElfCaptainPage` (the main Elf's page: your
   Elfs and what each is doing, work it handed out, its Scheduled card, its memory from user.md with Update memory now, files, changes),
@@ -107,7 +107,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sentence in the elf's name (`ElfVoicePreview`).
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
-- **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
+- **`MainAppSettingsViews.swift`** (~1285 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
   updates, with the tour and setup (Take the tour, or Resume the tour and Start over; Redo onboarding…) under More; Models (`ModelsSettingsContent`,
   ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`); Usage and limits (`UsageAndLimitsSettingsContent`,
   hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`); Tools and capabilities — acting on your screen (Take actions with
@@ -128,13 +128,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `SettingsInfoButton` (ⓘ with a popover holding a line's full explanation), `SettingsInfoLine` (a line plus its ⓘ), `SettingsRowDetail`
   (a custom row's grey detail) and `SettingsMoreDisclosure` (rare rows behind a "More" row, closed on every visit); `info:` on
   `SettingsSection`, `SettingsLabeledRow`, `SettingsToggleRow`, `ModelLayerCard` and `subtitleInfo:` on `MainAppPage`.
-- **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
+- **`CompanionPanelView.swift`** (~310 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
   status label), how to talk (and dictate), input mode, the Hands-free switch (`HandsFreeModeToggleRow`, following the session), screen actions, the last dictation with Copy, and a footer with Chat (the main
   window's chat) and Settings (Settings › General)
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1480 lines) — The three model-layer sections, each a list + "Add" grid (the language model's add and
+- **`ModelLayerComponents.swift`** (~1645 lines) — The three model-layer sections, each a list + "Add" grid (the language model's add and
   edit are the Add a model sheet; speech endpoints open `AddSpeechEndpointSheet` — the grid's endpoint tiles, "Custom URL…" beside each
   speech layer's add button and the endpoint row's pencil; the other speech and voice choices keep an inline editor; keys through
   `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
@@ -148,7 +148,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
   xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
   until the capability check says otherwise).
-- **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
+- **`OnDeviceModelAssistant.swift`** (~580 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
 - **`ChatConversationStore.swift`** (~1,170 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
@@ -184,7 +184,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
-- **`GuidedTutorialController.swift`** (~550 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
+- **`GuidedTutorialController.swift`** (~610 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
   a background task), `GuidedTourSetupFacts.availability` (not set up with a one-line reason and its Settings page, or at a spend limit),
   `GuidedTourProgress` and its UserDefaults store (resume), `GuidedTourHost` (the app's closures: open the tour's chat, stop in-flight
   work, cancel a task, reopen the earlier chat, the pill hint), and `GuidedTutorialController`, which moves only on the user's press and
@@ -358,7 +358,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`CaptureFirstAudioBuffer.swift`** (~100 lines) — Copies of the microphone's buffers while the speech service connects (locked, at
   most 30 s; `append` says when a buffer couldn't wait, and the first drop is logged), handed to the session in order when it attaches;
   afterwards buffers go straight through. The recording fallback keeps one for its stream.
-- **`BuddyTranscriptionProvider.swift`** (~495 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
+- **`BuddyTranscriptionProvider.swift`** (~545 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
   it; `TranscriptionSessionOptions`: commit text while speaking, a Dictate take; `canCommitTextWhileSpeaking`),
   `TranscriptionWebSocket` (the live sessions' socket: `URLSessionWebSocketTask`, or a test's fake), `TranscriptionDeadline` (when a
   live session stops waiting for its service to be ready, `streamOpenTimeoutSeconds` = 8, and for the last words after key-up; tests
@@ -370,7 +370,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   not ready in 8 s and closes its socket when it fails (not wrapped in the recording fallback: the take reports the error). Its
   connected time, from "Begin" to its cancel or failure, is counted under `.assemblyAIStream` (`speechModelIdentifier`, `u3-rt-pro`,
   also the socket address's model).
-- **`OpenAIAudioTranscriptionProvider.swift`** (~665 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+- **`OpenAIAudioTranscriptionProvider.swift`** (~745 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
   endpoint (OpenAI, Groq or local Whisper servers); key optional for local. `OpenAITranscriptionRequestBody` (pure): `gpt-transcribe`
   gets `languages[]`, `keywords[]` and a context prompt, Whisper-family servers `language` and a keyterm prompt; the wait for the answer
   grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded. OpenAI's own transcribe models answer with
@@ -438,7 +438,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   either; the promise answers every read until 3 s after ⌘V and only then is the clipboard put back (`ClipboardRestoreTiming`, pure);
   no borrowing while those 3 s are open; a generation per paste; the clipboard behind `PasteFallbackClipboard`
   (`SystemPasteFallbackClipboard`), ⌘V and the waits injected for tests.
-- **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
+- **`DictationSettingsViews.swift`** (~725 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
 - **`ClaudeAPI.swift`** (~960 lines) — Claude Messages client (direct with the user's key), SSE streaming, the waiting sub-task's cache keep-alive (`keepPromptCacheWarm(for:)`: the same body with `max_tokens` 0, not streamed, direct only), prompt-cache breakpoints, effort,
@@ -490,7 +490,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OpenAIResponsesLanguageModelProvider.swift`** (~500 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError` (a 403 naming no plan error is the plan briefly unavailable, never a refused
   key), `OpenAIResponsesStreamAccumulator`.
-- **`LanguageModelFallbackPolicy.swift`** (~330 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
+- **`LanguageModelFallbackPolicy.swift`** (~475 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
   active model; a side Elf on the ChatGPT plan keeps it while the fallback list has a ready model for it) and the switch notices:
   `LanguageModelFallbackSwitch`, `LanguageModelSwitchNotice` (banner sentence, pill line, fix button, `restartsTheReply`),
   `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once, under the model the turn started from,
@@ -511,10 +511,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelFallbackListSection.swift`** (~185 lines) — Settings › Models › Language model's "If it can't answer, use…": the
   numbered rows with Try earlier / Try later / Remove, the cloud tick under a cloud entry, "Add a fallback"; `LanguageModelFallbackListRows`
   (pure: a row's detail, when the tick shows, the Add menu's help).
-- **`ChatGPTPlanViews.swift`** (~430 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row; its
+- **`ChatGPTPlanViews.swift`** (~490 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row; its
   fallbacks are the shared list, one line points there), `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever
   the language model layer is), `ContinueWithChatGPTButton`, `ChatGPTPlanWelcomeSheet`.
-- **`ModelProviderLists.swift`** (~420 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
+- **`ModelProviderLists.swift`** (~490 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
   / cloud / this Mac), `LanguageModelAddChoice` (title, one-line summary and search aliases for the Add a model search; Ollama opens
   downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; `cooldownBadgeText`),
   `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
@@ -577,7 +577,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   filter over 8, "Not listed? Type its ID", a voice's name). Add / Save saves a typed key (a Keychain refusal shown, the sheet stays), the
   settings and the slot's account, and makes a new endpoint the layer's choice. Network only on Continue and, when editing, one silent
   listing on opening; Cancel and Esc stop the request before closing.
-- **`AddLanguageModelSheet.swift`** (~1160 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
+- **`AddLanguageModelSheet.swift`** (~1215 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
   header with Back / Cancel, footer, every request), a step per private view (its model row and labeled field are shared with
   `AddSpeechEndpointSheet`). Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
   or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
@@ -593,7 +593,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a new model the one in use, shows "Works
   · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway". Network only on Continue / Add model / Save
   and, when editing, one silent model-list fetch on opening; closing the sheet cancels any request.
-- **`ChatScreenshotViews.swift`** (~260 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
+- **`ChatScreenshotViews.swift`** (~315 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
   (plain-text and markdown copies, history text), `NotepadBlock` (markdown lines → headings, lists, quotes, code, rules).
@@ -659,7 +659,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
   time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
   `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~3,085 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~3,195 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
   a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
@@ -685,7 +685,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~895 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+- **`ElfHome.swift`** (~955 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`; `replyCardFile(forCardPath:)` (and `insideFolder:` for attachments) — whether a reply
   card's file may be reached now and whether it opens or is only shown in Finder (`ElfHomeReplyCardFile`); `elfPage(forPath:)` — an
   .html page that may open in elfhub's sandbox and what it may load (its folder, or only itself at the top of the Elf's folder).
@@ -810,7 +810,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `receivedWords` for consent; `messageTextForTheModel`, `stepNotDoneForTheUsersWordsText`, `noteText`, `reportNoteForTheElf`), and
   routing (`route`: a message that just says "stop" / "cancel" / "never mind" stops as Esc does, a card's own yes or no, else
   steering; typed words only from the turn's chat).
-- **`ScreenAgentRunViews.swift`** (~385 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
+- **`ScreenAgentRunViews.swift`** (~460 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
   model, a status badge, update, findings, the numbered step receipts (one line per action), how it ended and why ("Stopped at a limit" for
@@ -909,14 +909,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingArguments` and `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed
   en_US_POSIX wording), `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only
   addresses on hosts the user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~760 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
+- **`ElfScheduleViews.swift`** (~835 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
   schedules; footer with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete
   with confirmation, the last run's task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and
   lateness wording) and `ElfScheduleEditDraft` (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the
   Missed line with Dismiss and the notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
   `ElfScheduleAddSheet`, and on the main Elf's card "Morning brief…" opens `ElfMorningBriefSheet`, or the existing brief's Edit
   sheet; a schedule from a newer elfhub's template shows `templateNote`.
-- **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
+- **`ElfScheduleDraft.swift`** (~310 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
   `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
   target choices.
 - **`ElfScheduleAddSheet.swift`** (~310 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
@@ -928,7 +928,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   update_result_page, the Mac data tools that only read, connector tools whose server marks them read-only, `list_open_tasks`, and
   web_search / fetch_page only when its schedule allows the web — `existingBrief`, and `OpenTasksTool`, `list_open_tasks`, which
   carries the listed tasks' marks and hides the words of tasks that read Messages from a brief without the tick).
-- **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
+- **`ElfScheduleFiring.swift`** (~270 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
   a task: `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` /
   `.checkFailed` with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved),
   `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and notification, with " (it was due at 15:00)" when late).
@@ -1007,7 +1007,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   protocols, the in-memory stand-ins used by the unit-test host, and `MacDataDateFormats` (reads the model's dates, writes result times).
 - **`MacDataTools.swift`** (~700 lines) — `MacDataToolGroup`, `MacDataToolSwitches`, `MacDataAccessText`, `MacDataTools.tools` and
   the four tools (`find_calendar_events`, `change_calendar_event`, `find_reminders`, `change_reminder`), `MacDataResultText`.
-- **`MacDataEffects.swift`** (~510 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
+- **`MacDataEffects.swift`** (~615 lines) — `CalendarChangeEffect` / `ReminderChangeEffect` (payloads, card text, Always allow for one
   calendar or list), their performers, `MacDataChangeLog` and `MacDataUndoAction` (Undo while unchanged since).
 - **`EventKitMacDataSource.swift`** (~315 lines) — the real stores through EventKit (`EventKitMacDataSource` for events,
   `EventKitRemindersDataSource` for reminders): full-access requests, one occurrence per change, recurrence rules on create.
@@ -1027,11 +1027,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   redirects, own line splitter), `ConnectorRefusingExchanger` for the unit-test host.
 - **`ConnectorClient.swift`** (~190 lines) — `ConnectorClient`: tools/list with paging, tools/call, the 2026-07-28 request and the
   initialize fallback for older servers.
-- **`ConnectorStore.swift`** (~925 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
+- **`ConnectorStore.swift`** (~1025 lines) — `ConnectorServer`, `ConnectorStore` (Connectors.json, tokens in the Keychain),
   `ConnectorServices` (preview for the add card, add, refresh dropping changed tools' Always allow, remove, a client per server,
   browser sign-in on the add card and a server's row, sign out, Start over revoking lost connectors' sign-ins, a command saved
   again after review); an unreadable file kept aside and never written over; `ConnectorServer.addressProblem`.
-- **`ConnectorTools.swift`** (~320 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
+- **`ConnectorTools.swift`** (~380 lines) — `ConnectorToolNaming`, `ConnectorToolCallTool`, `ConnectorToolCallEffect` (the card and
   its Always allow), `ConnectorToolCallPerformer`.
 - **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
   arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
@@ -1041,11 +1041,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   record with a locked part per running elfhub, the next launch's cleanup), `ConnectorProcessOwner`, `ConnectorLeftoverGroup` (when a
   crashed elfhub's group may be killed), `ConnectorProcessInformation` (a process's start time, a group's members, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
   restart after a crash) and `ConnectorLocalRun` (a turn's or task's commands, stopped when it ends).
-- **`ConnectorSettingsViews.swift`** (~645 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
+- **`ConnectorSettingsViews.swift`** (~700 lines) — Settings › Tools and capabilities › Connectors: add form, the add card
   (`ConnectorPreviewCard`) with the tools before Add, server rows with their tools as plain text, Refresh and Remove, an unreadable
   Connectors.json's Read again / Start over, "Sign in with your browser" (with an optional pasted client ID and "I trust this
   sign-in page") and Sign out, and a pre-fingerprint command's "Review and save again".
-- **`ConnectorSignIn.swift`** (~1160 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
+- **`ConnectorSignIn.swift`** (~1230 lines) — a connector's browser sign-in (R8): `ConnectorAuthenticationChallenge` (WWW-Authenticate),
   `ConnectorSignInAddressRule`, `ConnectorSignInDiscovery`, the resource and authorization server metadata checks, client
   registration, PKCE, the authorization request and its return's checks, token requests and answers, `ConnectorSignInCredentials`,
   `ConnectorBearerTokenSource`, `ConnectorSignInNetworkBudget` and `ConnectorSignInService` (the flow, Keychain storage, request
@@ -1087,7 +1087,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `start_background_task` (`sideElfHandOffTool`: always itself, side foreground only, the same checks), `list_tasks`, `check_task` (both mark the turn file-influenced),
   `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words and carries the chat's mark), and
   `search_chats` (`ChatConversationSearch`).
-- **`ElfTaskReporting.swift`** (~420 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
+- **`ElfTaskReporting.swift`** (~480 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only; sessions
@@ -1125,7 +1125,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`isOfferedTheWeb`, `refusalToUseTheWeb`: a call outside a `.task` origin is refused) of Elfs whose `ElfConfiguration.Capabilities`
   allow the web (`isWebEnabled`: every Elf by default, main included; a saved off stays off). A task uses the web or the user's folders, unless the elf allows both
   (`ElfToolContext.beginUsing`).
-- **`WebSearchProvider.swift`** (~390 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
+- **`WebSearchProvider.swift`** (~455 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
   the default —, the model's own search, Firecrawl with a key or the user's own server, Brave, Tavily, Exa with a key in the Keychain — one
   per service, `WebSearchSettings.keychainAccountName` — or their SearXNG server), `WebSearchSettings` (Settings › Tools and capabilities;
   nil = off; `setup` → `WebSearchSetup`: the provider and whether the model's own search comes first, with DuckDuckGo standing in),
@@ -1144,7 +1144,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStarterTemplates.swift`** (~60 lines) — `ElfStarterTemplate` — the optional Researcher and Writer starter Elfs (name, emoji,
   description, starter soul plus role lines), offered in onboarding and the Elfs hub's "+" menu
   (`ElfManager.createElf(fromStarterTemplate:)`, `availableStarterTemplates`).
-- **`ElfExporter.swift`** (~190 lines) — `.elf` export (format 2): a manifest plus `elf/` — config (with the setup it was used with),
+- **`ElfExporter.swift`** (~270 lines) — `.elf` export (format 2): a manifest plus `elf/` — config (with the setup it was used with),
   soul.md, skills/, the whole files/ (but not `files/screen-recipes/`, `leftOutFolderPaths`: notes earlier versions wrote about this Mac's
   apps), user.md unless switched off — and, when switched on, `chats/<uuid>.json` with only that elf's
   exchanges (no screenshots); never keys, access.json, `.elfhub/` (changes, tasks, per-Mac settings), links, hidden files, or screen marks,
@@ -1164,7 +1164,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2,365 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
+- **`ElfHubViews.swift`** (~2,500 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
   (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this
@@ -1173,7 +1173,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   folder, export panel, delete for side Elfs) and `ElfCommittingTextField` (saves on Return or blur, not per keystroke).
 - **`OnDeviceComputeProfile.swift`** (~80 lines) — This Mac's chip and memory, and the `ComputeTier` on-device speech models are recommended
   by.
-- **`OnDeviceVoiceModelCatalog.swift`** (~290 lines) — Recommended Hugging Face speech-to-text and voice models (size, memory, best-fit
+- **`OnDeviceVoiceModelCatalog.swift`** (~360 lines) — Recommended Hugging Face speech-to-text and voice models (size, memory, best-fit
   tiers, license/credit, voices), `bestPick(for:kind:)`, pasted-repo parsing, voice names.
 - **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
   and voice per layer, repo check before downloading.
@@ -1185,7 +1185,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OnDeviceTranscriptionGuards.swift`** (~115 lines) — Pure: `OnDeviceTranscriptGuards` (`[BLANK_AUDIO]` is no words) and
   `PauseAwareAudioSplitter` (takes over 15 s cut at the quietest 100 ms in the 4 s before each limit, if clearly quieter than the audio
   there; ported from OpenWhispr's parakeetSegmentation.js, MIT).
-- **`OnDeviceVoiceModelViews.swift`** (~280 lines) — `OnDeviceVoiceModelSection`: the model list, downloads with progress, Use / Delete,
+- **`OnDeviceVoiceModelViews.swift`** (~360 lines) — `OnDeviceVoiceModelSection`: the model list, downloads with progress, Use / Delete,
   voice picker, pasted Hugging Face repos, reveal in Finder.
 - **`OnDeviceVoiceModelRuntime.swift`** (~200 lines) — Actor running the downloaded models with MLX (load once, sentence → WAV, PCM →
   transcript) and `OnDeviceVoiceAudioConversion`.
@@ -1198,6 +1198,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
+- **`Localizable.xcstrings`** — The app's string catalog (source language English): every user-facing string with a comment for
+  translators and English plural variants for counts. Synced from the compiler's output by `scripts/strings/update-string-catalog.swift`;
+  never hand-edit keys (translations and comments are fine).
+- **`InfoPlist.xcstrings`** — The macOS permission prompts (`NS…UsageDescription`), word for word as the Info.plist and build settings have
+  them (`StringCatalogTests` checks).
 - **`ScreenActionCoordinator.swift`** (~3,270 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
@@ -1299,7 +1304,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `visibilityHelper` answer), `README.md`.
 - **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask
   the extension to reload itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
-- **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
+- **`BrowserExtensionSetup.swift`** (~480 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
   `writeNativeHostManifests` (installed browsers only, plus the browser Install was pressed for; a file already holding the same
   bytes is left alone), `setUp(chosenBrowser:)`, `installedBrowsers(isApplicationInstalled:)`,
@@ -1307,7 +1312,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `connectedExtensionNeedsReload`, `loadingStepTexts(for:)`; `BrowserExtensionBrowserStatus` (one installed browser and whether
   it's connected); `BrowserExtensionSetupStatus` (what the Settings row says, and `bridgeProblemText` when the bridge couldn't
   start); `BrowserExtensionSettingsRowState` (the Install list's state and button actions, `browserWaitingToLoad`).
-- **`BrowserExtensionBrowserList.swift`** (~350 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
+- **`BrowserExtensionBrowserList.swift`** (~405 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
   Install (writes the files, copies the folder's path, opens the browser on its extensions page) or, where supported, "Set up for me"
   (runs the built-in `chrome/load-extension` kit command through `KitCommandRunner`) with its progress line, Stop and fallback reason, that
   browser's two load steps and Copy path again until it
@@ -1340,7 +1345,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~880 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+- **`KitCommandSaver.swift`** (~935 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
   and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
   (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
@@ -1354,10 +1359,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
-- **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+- **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
-- **`KitRegistry.swift`** (~405 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
+- **`KitRegistry.swift`** (~460 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
   (index.json), `KitRegistryProblem`, `KitRegistryLocation` (the elfhub-kits repo, its upload page), `KitRegistryDownloading` /
   `LiveKitRegistryDownloader`, `KitRegistryClient` (index, download checked against the entry's size and SHA-256),
   `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each added file's SHA-256), `KitOfficialInstallResult`,
@@ -1369,7 +1374,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
   what to add or update, leaving out deleted and same-named kits; notes on what an update kept) and `KitRegistryUpdater` (the hourly
   look, the check).
-- **`OfficialKitsSettingsView.swift`** (~275 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: "Keep official kits up to
+- **`OfficialKitsSettingsView.swift`** (~385 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: "Keep official kits up to
   date" with Update now and the last check, Browse, each kit with Add, Update or Added, how to publish) and `OfficialKitsText` (pure
   labels).
 - **`BuiltInKits.swift`** (~215 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
@@ -1387,7 +1392,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
   `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~740 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
+- **`KitCommandRunner.swift`** (~790 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
   Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, page code to
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason,
   stats, one action-log entry per run, `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` /
@@ -1580,7 +1585,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ComputerUseFeedbackSettings.swift`** (~25 lines) — `ComputerUseFeedbackSettings`: the two "quiet screen work" switches
   (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools and capabilities › Acting on
   your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
-- **`ComputerUseRunTrace.swift`** (~1010 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+- **`ComputerUseRunTrace.swift`** (~1060 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind — `.readPage` kept as "read the page (N elements)" or "page not read", never page text; click_element is a
   `.click` —, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
@@ -1640,7 +1645,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the
   speech senders record under; `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` /
   `voiceSkippedPillText`.
-- **`SpendLimitGate.swift`** (~460 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
+- **`SpendLimitGate.swift`** (~560 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
   adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
   while a ledger holds unreadable usage the user hasn't accepted — `hasUnreadableUsage` / `isMonthSpendUnknown`, the rule the Usage
   page reads too) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
@@ -1666,19 +1671,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`LanguageModelUsageFormatting`), `UsageAmountText` (the one reading of a typed amount, for limits and prices, and its preview), and
   the price sheets for a model without a price (`LanguageModelPriceEditorSheet` per million tokens; `SpeechServicePriceEditorSheet` per
   hour of audio or per million characters).
-- **`UsageAndLimitsViews.swift`** (~1580 lines) — Settings › Usage and limits: `UsageAndLimitsPage` (month header against the total
+- **`UsageAndLimitsViews.swift`** (~1705 lines) — Settings › Usage and limits: `UsageAndLimitsPage` (month header against the total
   limit, unreadable-usage banner, saving-suspended note, page-level period picker, Reset usage…, the page's words and its small
   decisions as statics: the editor's opening, Reset, which cards offer Check balance), `UsageSpendChart` (`buckets(from:calendar:)`,
   Swift Charts stacked bars in the chart colours with a rounded top cap, legend, hover readout), `UsageProviderCardView` (limit meter,
   Check balance on press, unpriced and no-token-count lines, Mark free, model rows with Set price…), "What used the models",
   `SpendLimitEditorSheet` (`limitDollars`, `limitErrorText`), `UsageLimitMeterState`.
-- **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
+- **`ServiceAccounts.swift`** (~980 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
 - **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
   the Add a key grid), `ServiceAccountRemovalFallback`.
-- **`ProvidersAndKeysSettingsView.swift`** (~690 lines) — Settings › Providers and keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
+- **`ProvidersAndKeysSettingsView.swift`** (~820 lines) — Settings › Providers and keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
   grouped one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the
   month's spend and limit line, and a reached total limit), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys
   with what uses them, its month spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow,
@@ -1714,7 +1719,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   waits for every commit, and one given at the grace deadline or after the socket broke says it is incomplete), wrapped in
   `RecordingFallbackTranscriptionSession` with gpt-transcribe behind it; the audio the socket is sent counts under
   `.openAILiveStream`, the recording's upload under gpt-transcribe.
-- **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
+- **`ProviderAccountBalance.swift`** (~520 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
   `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers and keys) and
@@ -1815,5 +1820,7 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   rebuilt.
 - **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`): `index` and `check` for the
   official kit registry repo; `registry-template/` holds that repo's first files.
+- **`scripts/strings/`** — `update-string-catalog.swift`: syncs `elfhub/Localizable.xcstrings` from the `.stringsdata` the unit-test build
+  writes, removes stale untranslated entries, comments uncommented literals and adds English plural variants (`--english-plurals`).
 - **`scripts/sparkle/`** — `make-appcast.swift`: writes the Sparkle `appcast.xml` for one release (run by `release.sh`).
 - **`scripts/release.sh`** — builds, signs, notarizes and staples the DMG, signs it for Sparkle and publishes the GitHub Release.
