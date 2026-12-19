@@ -635,12 +635,22 @@ struct GuidedTourTests {
         )
     }
 
-    @Test func escLeavesThroughTheSameStop() throws {
-        // Esc is the Leave tour button's shortcut on every card.
-        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let paneSource = try String(contentsOf: repositoryRootURL.appendingPathComponent("elfhub/GuidedTutorialPane.swift"), encoding: .utf8)
-        #expect(paneSource.contains(".keyboardShortcut(.cancelAction)"))
-        #expect(paneSource.contains("guidedTutorialController.leaveTour()"))
+    @Test func escLeavesTheTourOnlyWhenNothingElseWouldTakeIt() {
+        #expect(GuidedTourEscapeFacts().leavesTheTour)
+        let somethingElseForEsc: [GuidedTourEscapeFacts] = [
+            GuidedTourEscapeFacts(isReplyStreaming: true),
+            GuidedTourEscapeFacts(hasGuidanceOnScreen: true),
+            GuidedTourEscapeFacts(isTakeRecording: true),
+            GuidedTourEscapeFacts(isCardWaiting: true),
+            GuidedTourEscapeFacts(isScreenAgentRunning: true),
+        ]
+        for escapeFacts in somethingElseForEsc {
+            #expect(!escapeFacts.leavesTheTour, "\(escapeFacts)")
+        }
+        // The one-step demo says Esc stops the step and keeps the tour.
+        let oneStepInstruction = GuidedTourDemo.oneConsentedStep.instruction(pushToTalkShortcutText: "⌃⌥", dictateKeyText: "fn")
+        #expect(oneStepInstruction.contains("Esc stops the step"))
+        #expect(oneStepInstruction.contains("the tour stays open"))
     }
 
     // MARK: - Resuming

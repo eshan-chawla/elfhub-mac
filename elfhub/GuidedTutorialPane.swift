@@ -87,6 +87,8 @@ struct GuidedTutorialPane: View {
                 finishedCard
             }
         }
+        // Never seen or focused; only its keyboard shortcut is used.
+        .background { escapeLeavesTheTourShortcut }
     }
 
     // MARK: Cards
@@ -190,7 +192,6 @@ struct GuidedTutorialPane: View {
                 Spacer()
                 Button("Close tour") { guidedTutorialController.finishTour() }
                     .dsPrimaryButtonStyle()
-                    .keyboardShortcut(.cancelAction)
             }
         }
         .mainAppCard()
@@ -345,11 +346,28 @@ struct GuidedTutorialPane: View {
         .pointerCursor()
     }
 
-    /// Leave tour, on every card before the last; Esc does the same.
+    /// Leave tour, on every card before the last.
     private var leaveTourButton: some View {
         Button("Leave tour") { guidedTutorialController.leaveTour() }
             .dsSecondaryButtonStyle()
-            .keyboardShortcut(.cancelAction)
+    }
+
+    /// Esc leaves the tour (closes it on the last card) only when nothing
+    /// else would take it (`GuidedTourEscapeFacts`); otherwise this shortcut
+    /// is off and Esc stops the reply, run, take, card or marks as anywhere.
+    private var escapeLeavesTheTourShortcut: some View {
+        Button("") {
+            if guidedTutorialController.phase == .finished {
+                guidedTutorialController.finishTour()
+            } else {
+                guidedTutorialController.leaveTour()
+            }
+        }
+        .keyboardShortcut(.cancelAction)
+        .disabled(!companionManager.guidedTourEscapeFacts.leavesTheTour)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 
     private func cardTitle(_ titleText: String) -> some View {

@@ -70,7 +70,7 @@ enum GuidedTourDemo: String, CaseIterable, Codable, Identifiable {
             )
         case .oneConsentedStep:
             return String(
-                localized: "Say it or type it yourself. Your Elf shows where it will click, asks first when a step needs your yes, and Esc stops it.",
+                localized: "Say it or type it yourself. Your Elf shows where it will click and asks first when a step needs your yes. Esc stops the step; the tour stays open.",
                 comment: "Guided tour: instruction for the one-step action demo."
             )
         case .dictation:
@@ -343,6 +343,22 @@ enum GuidedTourText {
         localized: "Finish or stop the reply first.",
         comment: "Guided tour: shown when the tour can't open its chat because a reply is still streaming."
     )
+}
+
+/// What Esc would stop now. Esc leaves the tour only when it would stop
+/// nothing else: while a reply streams, guidance is on screen, a take
+/// records, a card waits or the screen agent runs, Esc is theirs (it stops
+/// them, as anywhere) and the tour stays open.
+struct GuidedTourEscapeFacts: Equatable {
+    var isReplyStreaming = false
+    var hasGuidanceOnScreen = false
+    var isTakeRecording = false
+    var isCardWaiting = false
+    var isScreenAgentRunning = false
+
+    var leavesTheTour: Bool {
+        !isReplyStreaming && !hasGuidanceOnScreen && !isTakeRecording && !isCardWaiting && !isScreenAgentRunning
+    }
 }
 
 /// Motion on the tour page.

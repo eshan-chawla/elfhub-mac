@@ -80,6 +80,10 @@ final class CompanionManager: ObservableObject {
     /// action) into the local unified log.
     private let turnLatencyTimeline = CompanionTurnLatencyTimeline()
     private var escapeStopActivationCancellable: AnyCancellable?
+    /// What Esc would stop now, so Esc leaves the tour only when it would
+    /// stop nothing else (`GuidedTourEscapeFacts`).
+    @Published private(set) var guidedTourEscapeFacts = GuidedTourEscapeFacts()
+    private var guidedTourEscapeFactsCancellable: AnyCancellable?
     /// "Stop" said out loud while a run acts (Settings › Tools and capabilities, off by default).
     private let spokenStopListener = SpokenStopListener()
     private var spokenStopListeningCancellable: AnyCancellable?
@@ -2775,6 +2779,38 @@ final class CompanionManager: ObservableObject {
                 } else {
                     self.escapeStopMonitor.stop()
                 }
+            }
+        bindGuidedTourEscapeFacts(hasVisibleGuidanceAndScreenCards: hasVisibleGuidancePublisher.eraseToAnyPublisher())
+    }
+
+    /// Keeps `guidedTourEscapeFacts` current from everything Esc stops or closes.
+    private func bindGuidedTourEscapeFacts(hasVisibleGuidanceAndScreenCards: AnyPublisher<(Bool, Bool), Never>) {
+        let screenWorkPublisher = screenActionCoordinator.$isComputerUseRunActive
+            .combineLatest(screenActionCoordinator.$isRunningActions)
+            .map { isComputerUseRunActive, isRunningActions in isComputerUseRunActive || isRunningActions }
+        let waitingCardPublisher = screenActionCoordinator.$pendingConsent.map { $0 != nil }
+            .combineLatest(
+                screenActionCoordinator.$pendingMouseHandOff.map { $0 != nil },
+                effectApprovalGate.$waitingCards.map { !$0.isEmpty }
+            )
+            .map { hasConsentCard, hasMouseCard, hasApprovalCard in hasConsentCard || hasMouseCard || hasApprovalCard }
+        guidedTourEscapeFactsCancellable = hasVisibleGuidanceAndScreenCards
+            .combineLatest($voiceState, textChatViewModel.$isResponding, focusedFieldDictationController.$isTakeActive)
+            .combineLatest(screenWorkPublisher, waitingCardPublisher)
+            .map { guidanceVoiceReplyAndTake, isScreenAgentRunning, hasWaitingCard in
+                let (guidanceAndScreenCards, voiceState, isTypedReplyStreaming, isDictateTakeActive) = guidanceVoiceReplyAndTake
+                let (hasVisibleGuidance, hasScreenCardsEscapeCloses) = guidanceAndScreenCards
+                return GuidedTourEscapeFacts(
+                    isReplyStreaming: isTypedReplyStreaming || voiceState == .processing || voiceState == .responding,
+                    hasGuidanceOnScreen: hasVisibleGuidance,
+                    isTakeRecording: isDictateTakeActive || voiceState == .listening,
+                    isCardWaiting: hasWaitingCard || hasScreenCardsEscapeCloses,
+                    isScreenAgentRunning: isScreenAgentRunning
+                )
+            }
+            .removeDuplicates()
+            .sink { [weak self] guidedTourEscapeFacts in
+                self?.guidedTourEscapeFacts = guidedTourEscapeFacts
             }
     }
 
