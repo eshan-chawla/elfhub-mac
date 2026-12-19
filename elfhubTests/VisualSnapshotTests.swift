@@ -476,7 +476,7 @@ struct VisualSnapshotTests {
                             DSTextField(label: "Name", example: "Juniper", text: $emptyText)
                             DSTextField(label: "Prominent", example: "Search chats", text: $fieldText, isProminent: true)
                             DSTextField(label: "With an error", example: "https://", text: $emptyText, errorMessage: "Use a full web address.")
-                            SecureField("Key", text: $secretText, prompt: DS.fieldPrompt(nil)).dsFieldChrome().frame(width: 180)
+                            SecureField("Key", text: $secretText, prompt: DS.noFieldPrompt).dsFieldChrome().frame(width: 180)
                         }
                         HStack(spacing: 8) {
                             ForEach([("Waiting", DSStatusTone.neutral), ("Running", .info), ("Done", .success),

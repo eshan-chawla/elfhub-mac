@@ -553,11 +553,12 @@ struct ProvidersAndKeysSettingsContent: View {
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 DSLabelledField(label: "Name") {
-                    TextField("Name", text: $nameInput, prompt: DS.fieldPrompt(kind.displayName))
+                    TextField("Name", text: $nameInput, prompt: DS.noFieldPrompt)
+                        .dsFieldExample(kind.displayName, isShown: nameInput.isEmpty)
                         .dsFieldChrome()
                 }
                 DSLabelledField(label: isAdding ? "Key" : "Replace the key") {
-                    SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.fieldPrompt(nil))
+                    SecureField(isAdding ? "Key" : "Replace the key", text: $keyInput, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
                 if let account {

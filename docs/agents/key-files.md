@@ -1283,8 +1283,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `DisplaySize`, `dsDisplayHeading(size:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono, registered on first use), `DS.Spacing`,
   `DS.CornerRadius`, `DS.ShadowLevel` and `OverlayShadowLevel`, `DS.Motion` (timings, `arrival`, Reduce Motion), `DSButtonStyle` kinds (the
   system focus ring on all, plus a white one on `inverted` and `invertedOutline`), `DSIconButtonStyle`, `DSTooltipLabel`, `DSStatusBadge`,
-  `DSKeycap`, `DSFactList`, `DSTextField` and `dsFieldChrome()` with `DSFieldLabel`, `DSLabelledField` and `DS.fieldPrompt`, `dsCard()`,
-  `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
+  `DSKeycap`, `DSFactList`, `DSTextField` and `dsFieldChrome()` with `DSFieldLabel`, `DSLabelledField`, `DS.noFieldPrompt` and
+  `dsFieldExample`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
   the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),
   `ElfAvatarPictureStore` (pictures read once and shared, so every avatar updates when one changes), `ElfAvatar` (the picture, else white

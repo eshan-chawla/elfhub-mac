@@ -399,7 +399,8 @@ private struct AddSpeechEndpointConnectStepFields: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             DSLabelledField(label: "Address") {
-                TextField("Address", text: addressInputBinding, prompt: DS.fieldPrompt(addressExample))
+                TextField("Address", text: addressInputBinding, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(addressExample, isShown: addressInputBinding.wrappedValue.isEmpty)
                     .dsFieldChrome()
                     .autocorrectionDisabled()
             }
@@ -456,7 +457,7 @@ private struct AddSpeechEndpointConnectStepFields: View {
             )
         } else {
             DSLabelledField(label: "API key") {
-                SecureField("API key", text: $draft.keyInput, prompt: DS.fieldPrompt(nil))
+                SecureField("API key", text: $draft.keyInput, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
         }
@@ -481,7 +482,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
 
             if draft.detectedModelIdentifiers.count > Self.modelCountThatShowsFilter {
                 DSLabelledField(label: "Filter") {
-                    TextField("Filter", text: $modelFilterText, prompt: DS.fieldPrompt(nil))
+                    TextField("Filter", text: $modelFilterText, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                         .autocorrectionDisabled()
                 }
@@ -495,7 +496,8 @@ private struct AddSpeechEndpointPickModelStepFields: View {
 
             if draft.layer == .voice {
                 DSLabelledField(label: "Voice") {
-                    TextField("Voice", text: $draft.voiceName, prompt: DS.fieldPrompt("alloy"))
+                    TextField("Voice", text: $draft.voiceName, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("alloy", isShown: draft.voiceName.isEmpty)
                         .dsFieldChrome()
                         .autocorrectionDisabled()
                 }
@@ -565,7 +567,7 @@ private struct AddSpeechEndpointPickModelStepFields: View {
     private var modelIdentifierEntry: some View {
         if draft.detectedModelIdentifiers.isEmpty || draft.isTypingModelIdentifier {
             DSLabelledField(label: "Model ID") {
-                TextField("Model ID", text: $draft.modelIdentifier, prompt: DS.fieldPrompt(nil))
+                TextField("Model ID", text: $draft.modelIdentifier, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
                     .autocorrectionDisabled()
             }

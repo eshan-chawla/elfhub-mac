@@ -389,7 +389,8 @@ struct SystemVoiceChooserSheet: View {
 
     private var filterControls: some View {
         HStack(spacing: 12) {
-            TextField("Search voices or regions", text: $searchText, prompt: DS.fieldPrompt("Search voices or regions"))
+            TextField("Search voices or regions", text: $searchText, prompt: DS.noFieldPrompt)
+                .dsFieldExample("Search voices or regions", isShown: searchText.isEmpty)
                 .accessibilityLabel("Search voices or regions")
                 .dsFieldChrome(hasSearchGlyph: true)
             Toggle("Show novelty voices", isOn: $showsNoveltyVoices)

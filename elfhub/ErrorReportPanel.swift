@@ -253,7 +253,7 @@ struct ErrorReportView: View {
             }
 
             DSLabelledField(label: "Title") {
-                TextField("Title", text: $titleText, prompt: DS.fieldPrompt(nil))
+                TextField("Title", text: $titleText, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
                     .onSubmit(openOnGitHubIfReady)
             }

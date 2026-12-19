@@ -68,7 +68,7 @@ struct AccountKeyPicker: View {
     private func newKeyFields(hasOtherAccounts: Bool) -> some View {
         let trimmedKeyInput = keyInputBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyFieldRow = HStack(spacing: 6) {
-            SecureField("\(kind.displayName) key", text: keyInputBinding, prompt: DS.fieldPrompt(nil))
+            SecureField("\(kind.displayName) key", text: keyInputBinding, prompt: DS.noFieldPrompt)
                 .dsFieldChrome()
                 .onSubmit(saveNewKey)
             Button("Save", action: saveNewKey)
@@ -89,7 +89,8 @@ struct AccountKeyPicker: View {
             // "… key" heading is no longer directly above it.
             if hasOtherAccounts {
                 DSLabelledField(label: "Name") {
-                    TextField("Name", text: $newAccountNameInput, prompt: DS.fieldPrompt("\(kind.displayName) · Work"))
+                    TextField("Name", text: $newAccountNameInput, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("\(kind.displayName) · Work", isShown: newAccountNameInput.isEmpty)
                         .dsFieldChrome()
                 }
                 DSLabelledField(label: "Key") {

@@ -824,7 +824,8 @@ struct OnDeviceLanguageModelAssistantView: View {
     private var customModelRow: some View {
         DSLabelledField(label: "Any other Ollama model") {
             HStack(spacing: 6) {
-                TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.fieldPrompt("llava:7b"))
+                TextField("Any other Ollama model", text: $customModelNameInput, prompt: DS.noFieldPrompt)
+                    .dsFieldExample("llava:7b", isShown: customModelNameInput.isEmpty)
                     .dsFieldChrome()
                 Button("Download") {
                     onDeviceModelAssistant.downloadLanguageModel(named: customModelNameInput)

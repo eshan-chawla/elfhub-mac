@@ -269,7 +269,8 @@ struct OnDeviceVoiceModelSection: View {
         VStack(alignment: .leading, spacing: 6) {
             DSLabelledField(label: "Another Hugging Face model") {
                 HStack(spacing: 8) {
-                    TextField("Another Hugging Face model", text: $pastedRepositoryText, prompt: DS.fieldPrompt("mlx-community/Kokoro-82M-bf16"))
+                    TextField("Another Hugging Face model", text: $pastedRepositoryText, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("mlx-community/Kokoro-82M-bf16", isShown: pastedRepositoryText.isEmpty)
                         .dsFieldChrome()
                         .onSubmit(checkPastedRepository)
                     Button(isCheckingRepository ? "Checking…" : "Check", action: checkPastedRepository)

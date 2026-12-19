@@ -249,7 +249,8 @@ private struct UsagePriceField: View {
                 .foregroundColor(DS.Colors.textSecondary)
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                TextField(title, text: $text, prompt: DS.fieldPrompt(example))
+                TextField(title, text: $text, prompt: DS.noFieldPrompt)
+                    .dsFieldExample(example, isShown: text.isEmpty)
                     .dsFieldChrome(hasError: isTextNotAnAmount)
                     .frame(width: 120)
                     .multilineTextAlignment(.trailing)

@@ -76,19 +76,19 @@ struct ElfScheduleAddSheet: View {
                 .pointerCursor()
             }
             DSLabelledField(label: "Name") {
-                TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
+                TextField("Name", text: $draft.title, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
             if draft.kind == .watch {
                 watchFields
                 DSLabelledField(label: "What to do when it changes (optional)") {
-                    TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                    TextField("What to do when it changes (optional)", text: $draft.watchInstruction, prompt: DS.noFieldPrompt, axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
             } else {
                 DSLabelledField(label: draft.kind == .reminder ? "Reminder" : "What to do") {
-                    TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                    TextField(draft.kind == .reminder ? "Reminder" : "What to do", text: $draft.text, prompt: DS.noFieldPrompt, axis: .vertical)
                         .lineLimit(2...5)
                         .dsFieldChrome(isMultiline: true)
                 }
@@ -131,12 +131,13 @@ struct ElfScheduleAddSheet: View {
             .pointerCursor()
             if draft.watchTargetChoice == .page {
                 DSLabelledField(label: "Web address") {
-                    TextField("Web address", text: $draft.watchPageAddress, prompt: DS.fieldPrompt("example.com/news"))
+                    TextField("Web address", text: $draft.watchPageAddress, prompt: DS.noFieldPrompt)
+                        .dsFieldExample("example.com/news", isShown: draft.watchPageAddress.isEmpty)
                         .dsFieldChrome()
                 }
             } else {
                 DSLabelledField(label: "Path of a text file in a folder you shared with \(elfName)") {
-                    TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.fieldPrompt(nil))
+                    TextField("Path of a text file", text: $draft.watchFilePath, prompt: DS.noFieldPrompt)
                         .dsFieldChrome()
                 }
             }

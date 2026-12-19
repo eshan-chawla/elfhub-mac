@@ -607,11 +607,11 @@ struct ElfScheduleEditSheet: View {
                 .foregroundColor(DS.Colors.textPrimary)
 
             DSLabelledField(label: "Name") {
-                TextField("Name", text: $draft.title, prompt: DS.fieldPrompt(nil))
+                TextField("Name", text: $draft.title, prompt: DS.noFieldPrompt)
                     .dsFieldChrome()
             }
             DSLabelledField(label: wordsFieldLabel) {
-                TextField(wordsFieldLabel, text: $draft.text, prompt: DS.fieldPrompt(nil), axis: .vertical)
+                TextField(wordsFieldLabel, text: $draft.text, prompt: DS.noFieldPrompt, axis: .vertical)
                     .lineLimit(2...5)
                     .dsFieldChrome(isMultiline: true)
             }
