@@ -117,17 +117,17 @@ enum LanguageModelSwitchNotice: Equatable {
             let wording = Self.wording(for: fallbackSwitch)
             let screenSentence = fallbackSwitch.fallbackCantSeeTheScreen
                 ? String(
-                    localized: " It can't see your screen.",
-                    comment: "Model switch banner: added when the fallback model can't see the screen. Keep the leading space."
+                    localized: "It can't see your screen.",
+                    comment: "Model switch banner: added when the fallback model can't see the screen."
                 )
                 : ""
             let fallbackModelName = fallbackSwitch.fallbackModelName
-            return String(
+            let switchSentence = String(
                 localized: "\(wording.messageCause) — answering with \(fallbackModelName).",
                 comment: "Model switch banner: why the chosen model couldn't answer, then the fallback model's name."
             )
-                + screenSentence
-                + wording.messageTail
+            // Whole sentences, joined here: no translated text carries the space between them.
+            return [switchSentence, screenSentence, wording.messageTail].filter { !$0.isEmpty }.joined(separator: " ")
         case .returnedToOriginal(let modelName, let isChatGPTPlan):
             return isChatGPTPlan
                 ? String(localized: "Back on your ChatGPT plan.", comment: "Model switch banner and pill: the ChatGPT plan answers again.")
@@ -218,7 +218,7 @@ enum LanguageModelSwitchNotice: Equatable {
         return fallbackSwitch.happenedMidTurn
     }
 
-    /// The three pieces a switch's sentences are made of, by its cause. `messageTail` starts with a space, or is empty.
+    /// The three pieces a switch's sentences are made of, by its cause. `messageTail` is a whole sentence, or empty.
     private static func wording(
         for fallbackSwitch: LanguageModelFallbackSwitch
     ) -> (messageCause: String, messageTail: String, pillCause: String) {
@@ -233,8 +233,8 @@ enum LanguageModelSwitchNotice: Equatable {
                         comment: "Model switch banner and pill: why the chosen model couldn't answer."
                     ),
                     String(
-                        localized: " elfhub will try ChatGPT again in about an hour.",
-                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                        localized: "elfhub will try ChatGPT again in about an hour.",
+                        comment: "Model switch banner: when the chosen model is tried again."
                     ),
                     String(
                         localized: "Your ChatGPT plan's limit is reached",
@@ -248,8 +248,8 @@ enum LanguageModelSwitchNotice: Equatable {
                         comment: "Model switch banner and pill: why the chosen model couldn't answer."
                     ),
                     String(
-                        localized: " elfhub will try ChatGPT again in about an hour.",
-                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                        localized: "elfhub will try ChatGPT again in about an hour.",
+                        comment: "Model switch banner: when the chosen model is tried again."
                     ),
                     String(
                         localized: "Your ChatGPT plan can't be used here",
@@ -263,8 +263,8 @@ enum LanguageModelSwitchNotice: Equatable {
                         comment: "Model switch banner and pill: why the chosen model couldn't answer."
                     ),
                     String(
-                        localized: " elfhub will try ChatGPT again in a few minutes.",
-                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                        localized: "elfhub will try ChatGPT again in a few minutes.",
+                        comment: "Model switch banner: when the chosen model is tried again."
                     ),
                     String(
                         localized: "Your ChatGPT plan isn't available",
@@ -278,8 +278,8 @@ enum LanguageModelSwitchNotice: Equatable {
                         comment: "Model switch banner and pill: why the chosen model couldn't answer."
                     ),
                     String(
-                        localized: " elfhub will use ChatGPT again after you sign in.",
-                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                        localized: "elfhub will use ChatGPT again after you sign in.",
+                        comment: "Model switch banner: when the chosen model is tried again."
                     ),
                     String(
                         localized: "Your ChatGPT sign-in needs attention",
@@ -294,8 +294,8 @@ enum LanguageModelSwitchNotice: Equatable {
                         comment: "Model switch banner and pill: why the chosen model couldn't answer."
                     ),
                     String(
-                        localized: " elfhub will try ChatGPT again on your next message.",
-                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                        localized: "elfhub will try ChatGPT again on your next message.",
+                        comment: "Model switch banner: when the chosen model is tried again."
                     ),
                     String(
                         localized: "Your ChatGPT plan couldn't answer",
@@ -310,8 +310,8 @@ enum LanguageModelSwitchNotice: Equatable {
                     comment: "Model switch banner and pill: why the chosen model couldn't answer."
                 ),
                 String(
-                    localized: " elfhub will try \(originalName) again in a few minutes.",
-                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    localized: "elfhub will try \(originalName) again in a few minutes.",
+                    comment: "Model switch banner: when the chosen model is tried again."
                 ),
                 String(
                     localized: "\(originalName) has had too many requests",
@@ -326,8 +326,8 @@ enum LanguageModelSwitchNotice: Equatable {
                     comment: "Model switch banner and pill: why the chosen model couldn't answer."
                 ),
                 String(
-                    localized: " elfhub will try \(originalName) again on your next message.",
-                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    localized: "elfhub will try \(originalName) again on your next message.",
+                    comment: "Model switch banner: when the chosen model is tried again."
                 ),
                 String(
                     localized: "This Mac seems to be offline",
@@ -341,8 +341,8 @@ enum LanguageModelSwitchNotice: Equatable {
                     comment: "Model switch banner and pill: why the chosen model couldn't answer."
                 ),
                 String(
-                    localized: " elfhub will try \(originalName) again in a few minutes.",
-                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    localized: "elfhub will try \(originalName) again in a few minutes.",
+                    comment: "Model switch banner: when the chosen model is tried again."
                 ),
                 String(
                     localized: "\(originalName) isn't answering",
@@ -356,8 +356,8 @@ enum LanguageModelSwitchNotice: Equatable {
                     comment: "Model switch banner and pill: why the chosen model couldn't answer."
                 ),
                 String(
-                    localized: " Fix the key in Settings › Providers and keys.",
-                    comment: "Model switch banner: what to do next. Keep the leading space."
+                    localized: "Fix the key in Settings › Providers and keys.",
+                    comment: "Model switch banner: what to do next."
                 ),
                 String(
                     localized: "\(originalName) didn't accept its key",
@@ -370,13 +370,13 @@ enum LanguageModelSwitchNotice: Equatable {
             switch spendLimitReachedError.stopReason {
             case .limitReached:
                 messageTail = String(
-                    localized: " elfhub will use \(originalName) again when you raise the limit or the month ends.",
-                    comment: "Model switch banner: when the chosen model is used again. Keep the leading space."
+                    localized: "elfhub will use \(originalName) again when you raise the limit or the month ends.",
+                    comment: "Model switch banner: when the chosen model is used again."
                 )
             case .monthSpendUnknown:
                 messageTail = String(
-                    localized: " Open Usage and limits to choose.",
-                    comment: "Model switch banner: what to do next. Keep the leading space."
+                    localized: "Open Usage and limits to choose.",
+                    comment: "Model switch banner: what to do next."
                 )
             }
             return (causeStartingWithACapital, messageTail, causeStartingWithACapital)

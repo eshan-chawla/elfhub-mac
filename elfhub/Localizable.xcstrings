@@ -5,36 +5,6 @@
       "comment" : "Shown by AppAccessLevelEditor in AppAccessLevels.swift.",
       "shouldTranslate" : false
     },
-    " elfhub will try %@ again in a few minutes." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " elfhub will try %@ again on your next message." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " elfhub will try ChatGPT again in a few minutes." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " elfhub will try ChatGPT again in about an hour." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " elfhub will try ChatGPT again on your next message." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " elfhub will use %@ again when you raise the limit or the month ends." : {
-      "comment" : "Model switch banner: when the chosen model is used again. Keep the leading space."
-    },
-    " elfhub will use ChatGPT again after you sign in." : {
-      "comment" : "Model switch banner: when the chosen model is tried again. Keep the leading space."
-    },
-    " Fix the key in Settings › Providers and keys." : {
-      "comment" : "Model switch banner: what to do next. Keep the leading space."
-    },
-    " It can't see your screen." : {
-      "comment" : "Model switch banner: added when the fallback model can't see the screen. Keep the leading space."
-    },
-    " Open Usage and limits to choose." : {
-      "comment" : "Model switch banner: what to do next. Keep the leading space."
-    },
     "… (open it in Finder for the rest)" : {
       "comment" : "Elf file preview: added after a long file's start."
     },
@@ -235,10 +205,6 @@
           }
         }
       }
-    },
-    "%@ · " : {
-      "comment" : "Shown by SpendLimitEditorOpening in UsageAndLimitsViews.swift.",
-      "shouldTranslate" : false
     },
     "%@ · %@" : {
       "comment" : "Scheduled card: last run's time, then how late it was.",
@@ -3424,6 +3390,27 @@
         }
       }
     },
+    "elfhub will try %@ again in a few minutes." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
+    "elfhub will try %@ again on your next message." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
+    "elfhub will try ChatGPT again in a few minutes." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
+    "elfhub will try ChatGPT again in about an hour." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
+    "elfhub will try ChatGPT again on your next message." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
+    "elfhub will use %@ again when you raise the limit or the month ends." : {
+      "comment" : "Model switch banner: when the chosen model is used again."
+    },
+    "elfhub will use ChatGPT again after you sign in." : {
+      "comment" : "Model switch banner: when the chosen model is tried again."
+    },
     "elfhub, hands-free on" : {
       "comment" : "Menu bar icon VoiceOver name while hands-free listens."
     },
@@ -3680,6 +3667,9 @@
           }
         }
       }
+    },
+    "Fix the key in Settings › Providers and keys." : {
+      "comment" : "Model switch banner: what to do next."
     },
     "Fn" : {
       "comment" : "Name of the Fn (Globe) key."
@@ -4287,6 +4277,9 @@
     },
     "it can't be turned on: %@." : {
       "comment" : "Settings › Connectors, Save again: the connector still has a problem."
+    },
+    "It can't see your screen." : {
+      "comment" : "Model switch banner: added when the fallback model can't see the screen."
     },
     "It changed since, so it wasn't put back. Change it in Calendar or Reminders." : {
       "comment" : "Undo of a Calendar or Reminders change failed: the item changed."
@@ -5589,6 +5582,9 @@
     },
     "Open Usage and limits" : {
       "comment" : "Model switch banner button: opens Settings › Usage and limits.\nSpend limit banner button."
+    },
+    "Open Usage and limits to choose." : {
+      "comment" : "Model switch banner: what to do next."
     },
     "Open work" : {
       "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift."

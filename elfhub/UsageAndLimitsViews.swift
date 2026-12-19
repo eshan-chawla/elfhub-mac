@@ -505,7 +505,7 @@ struct UsageAndLimitsPage: View {
             if let periodLabel = Self.periodLabel(for: selectedPeriod), !pageModel.providerCards.isEmpty {
                 let periodDollars = pageModel.providerCards.reduce(0) { $0 + $1.periodDollars }
                 HStack(spacing: 0) {
-                    Text("\(periodLabel) · ")
+                    Text(verbatim: "\(periodLabel) · ")
                         .font(DS.Typography.interface(size: 13))
                         .foregroundColor(DS.Colors.textSecondary)
                     Text(LanguageModelUsageFormatting.dollars(periodDollars))

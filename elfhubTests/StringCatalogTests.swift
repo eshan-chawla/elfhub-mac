@@ -124,6 +124,12 @@ struct StringCatalogTests {
             """)
     }
 
+    /// A space at either end of a key is invisible to a translator and easily lost; sentences are joined in code.
+    @Test func noKeyStartsOrEndsWithASpace() throws {
+        let paddedKeys = try StringCatalogScanner.loadCatalog().entries.map(\.key).filter { $0 != $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        #expect(paddedKeys.isEmpty, "Keys with a space at an end:\n\(paddedKeys.map { "“\($0)”" }.joined(separator: "\n"))")
+    }
+
     @Test func everyEntryHasACommentForTranslators() throws {
         let uncommentedKeys = try StringCatalogScanner.loadCatalog().entries.filter {
             $0.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
