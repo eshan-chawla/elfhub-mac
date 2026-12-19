@@ -2181,8 +2181,10 @@
   then its last 300 characters), shown fenced when it exits (`localServerExited`, with its exit code or signal), a timed-out or stopped request sends `notifications/cancelled`,
   a server's ping gets an empty result and other requests an error, and a command that exits is started again on the next request (a
   legacy session re-initialized; every process group it started is tracked, the old one killed before a restart and all of them on
-  stop). `ConnectorClient` probes a stdio server with `server/discover` first (15 s; a package runner's probe and listings wait 120 s,
-  `downloadingCommandDeadlineSeconds`, and the add card's button says "Downloading…"): an answer or a recognized modern error means
+  stop). `ConnectorClient` probes a stdio server with `server/discover` first (15 s, but a command on this Mac's probe and listings wait
+  120 s like any local command, `localCommandListingDeadlineSeconds`, on the add card and on each run's first start alike — a package
+  runner's at least `downloadingCommandDeadlineSeconds`, and the add card's button says "Downloading…"; a remote server's listing keeps
+  30 s): an answer or a recognized modern error means
   2026-07-28, any other error or no answer means initialize, and a command that exited while answering is reported, never started
   again for the handshake. A stop before anything was sent is `stoppedBeforeSending` ("not done"), never "may have happened". It starts only on an Elf's call:
   each `ElfToolContext` has a `ConnectorLocalRun`; `ConnectorToolCallTool` attaches it to its card's id while the gate carries the

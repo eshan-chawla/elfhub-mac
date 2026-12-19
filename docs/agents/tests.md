@@ -659,7 +659,9 @@ One entry per test file, with what it covers.
 - `ConnectorLocalCommandTests` (a /bin/sh MCP server written into a temporary folder: the command split like a shell would and
   shown exactly as it runs before and after adding, a secret variable only in the in-memory Keychain and deleted on Remove, an
   unknown command, PATH or a bad name refused, the login shell PATH first, a hand-edited command turned off; never started by loading
-  or offering its tools, started on a run's first call, answering, and gone when the run ends; a parked card answered later runs it
+  or offering its tools, started on a run's first call, answering, and gone when the run ends; its first start and listing get the
+  120 s of any local command, on the add card and a run's first start (a fake server 16 s slow to start in a run is waited for, not
+  taken for an older one), a remote server's listing still 30 s; a parked card answered later runs it
   once; Stop (and a server ignoring SIGTERM) and quit end it; its environment has none of the host's variables (a fake
   ELFHUB_TEST_SECRET and OPENAI_API_KEY in a stand-in parent environment), only PATH, HOME, LANG and the user's own, in its own folder;
   no open file inherited; stderr kept to 16 KB with its end shown fenced and cleaned of secrets, tokens and personal numbers; a crash

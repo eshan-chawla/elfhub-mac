@@ -472,7 +472,7 @@ final class ConnectorServices: ObservableObject {
     private let clientVersion: String
     private let callDeadlineSeconds: Double
     /// How long a remote server's listing waits (a test's longer one, so a busy test run isn't taken for a slow server).
-    private let remoteListingDeadlineSeconds: Double
+    let remoteListingDeadlineSeconds: Double
     /// Every Elf's Always allow list, so a tool that changed at a Refresh loses its Always allow everywhere.
     private let alwaysAllowStoresProvider: @MainActor () -> [ElfEffectAlwaysAllowStore]
     /// One client per server for the app's life (a legacy server's session lives in it); dropped when the server changes.
@@ -483,8 +483,9 @@ final class ConnectorServices: ObservableObject {
     /// data folder, never in it, so a command can't reach elfhub's own files from where it starts).
     let localWorkingFoldersRootURL: URL
     private let localLimits: ConnectorStdioLimits
-    /// How long a local command's listing waits (a package runner's waits `downloadingCommandDeadlineSeconds`).
-    private let localListingDeadlineSeconds: Double
+    /// How long a local command's first start and listing wait (a package runner's at least
+    /// `downloadingCommandDeadlineSeconds`), on the add card and on each run's first start.
+    let localListingDeadlineSeconds: Double
     /// What a command's HOME and TMPDIR are read from (elfhub's own environment; a test's stand-in).
     private let parentEnvironment: [String: String]
     /// Where the commands it starts are tracked for quitting (the app's one; a test's own).
@@ -505,7 +506,7 @@ final class ConnectorServices: ObservableObject {
         localWorkingFoldersRootURL: URL = ConnectorServices.defaultLocalWorkingFoldersRootURL,
         localLimits: ConnectorStdioLimits = .standard,
         processRegistry: ConnectorLocalProcessRegistry = .shared,
-        localListingDeadlineSeconds: Double = ConnectorClient.listingDeadlineSeconds,
+        localListingDeadlineSeconds: Double = ConnectorClient.localCommandListingDeadlineSeconds,
         parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         signInBrowserOpener: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         signInBrowserWaitSeconds: Double = ConnectorSignInConstants.browserWaitSeconds,
@@ -754,7 +755,11 @@ final class ConnectorServices: ObservableObject {
         }
         return try run.client(for: server) {
             let transport = makeLocalTransport(serverIdentifier: server.id, command: localCommand, secretValuesByName: secretValuesByName)
-            return (transport, ConnectorClient(transport: transport, clientVersion: clientVersion, callDeadlineSeconds: callDeadlineSeconds))
+            return (transport, ConnectorClient(
+                transport: transport, clientVersion: clientVersion,
+                listingDeadlineSeconds: listingDeadlineSeconds(for: localCommand),
+                callDeadlineSeconds: callDeadlineSeconds
+            ))
         }
     }
 
@@ -780,11 +785,19 @@ final class ConnectorServices: ObservableObject {
         let transport = makeLocalTransport(serverIdentifier: serverIdentifier, command: command, secretValuesByName: secretValuesByName)
         let client = ConnectorClient(
             transport: transport, clientVersion: clientVersion,
-            listingDeadlineSeconds: command.fetchesCodeAtRunTime ? ConnectorClient.downloadingCommandDeadlineSeconds : localListingDeadlineSeconds,
+            listingDeadlineSeconds: listingDeadlineSeconds(for: command),
             callDeadlineSeconds: callDeadlineSeconds
         )
         run.adopt(transport: transport, client: client, serverIdentifier: serverIdentifier, commandText: command.displayText)
         return client
+    }
+
+    /// The same wait for a command's start and listing on the add card and on a run's first start (a package runner
+    /// may be downloading).
+    private func listingDeadlineSeconds(for command: ConnectorLocalCommand) -> Double {
+        command.fetchesCodeAtRunTime
+            ? max(ConnectorClient.downloadingCommandDeadlineSeconds, localListingDeadlineSeconds)
+            : localListingDeadlineSeconds
     }
 
     private func makeLocalTransport(serverIdentifier: UUID, command: ConnectorLocalCommand, secretValuesByName: [String: String]) -> ConnectorStdioTransport {

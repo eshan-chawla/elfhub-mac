@@ -23,10 +23,15 @@ actor ConnectorClient {
     /// A package runner (npx, uvx, …) may download its package before it answers anything: its listings, and the
     /// discover probe, wait this long.
     static let downloadingCommandDeadlineSeconds: Double = 120
+    /// A command on this Mac (stdio) gets as long as any other local command to start and list its tools, on the add
+    /// card and on each run's first start: an interpreter warming up or a busy Mac isn't a server that's gone. A remote
+    /// server keeps `listingDeadlineSeconds`.
+    static let localCommandListingDeadlineSeconds: Double = 120
 
     private let transport: ConnectorTransport
     private let clientVersion: String
-    private let listingDeadlineSeconds: Double
+    /// How long a listing (and the handshake before it) waits for an answer.
+    nonisolated let listingDeadlineSeconds: Double
     private let callDeadlineSeconds: Double
     private(set) var protocolEra: ConnectorProtocolEra?
 

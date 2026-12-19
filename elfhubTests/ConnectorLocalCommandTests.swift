@@ -32,6 +32,9 @@ nonisolated struct StandInStdioServerBehaviour {
     var ignoresTerminate = false
     /// It exits with code 4 when asked server/discover (a command that can't start, e.g. a missing setting).
     var exitsOnDiscover = false
+    /// On every start after the first (the add card's), it waits this long before reading anything: a command
+    /// slow to start, as an interpreter warming up or a package unpacking can be.
+    var secondsBeforeAnsweringOnLaterStarts = 0
 }
 
 /// A JSON-RPC server in /bin/sh, written per test into its own folder.
@@ -61,6 +64,9 @@ nonisolated enum StandInStdioServer {
         #!/bin/sh
         \(behaviour.ignoresTerminate ? "trap '' TERM" : "")
         echo $$ >> started.txt
+        if [ \(behaviour.secondsBeforeAnsweringOnLaterStarts) -gt 0 ] && [ $(wc -l < started.txt) -gt 1 ]; then
+          sleep \(behaviour.secondsBeforeAnsweringOnLaterStarts)
+        fi
         ls /dev/fd > fds.txt 2>/dev/null
         env > env.txt
         pwd > pwd.txt
@@ -990,6 +996,49 @@ struct ConnectorLocalCommandTests {
         )
         #expect(npxCommand.fetchesCodeAtRunTime)
         #expect(ConnectorClient.downloadingCommandDeadlineSeconds == 120)
+    }
+
+    @Test func aLocalCommandWaitsAsLongAsAnyLocalCommandAndARemoteServerAsBefore() throws {
+        let folderURL = FileManager.default.temporaryDirectory.appendingPathComponent("connector-deadlines-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folderURL) }
+        let services = ConnectorServices(
+            store: ConnectorStore(fileURL: folderURL.appendingPathComponent("Connectors.json"), secretStorage: InMemoryServiceAccountSecretStorage()),
+            exchanger: ConnectorRefusingExchanger(),
+            clientVersion: "9.9",
+            localWorkingFoldersRootURL: folderURL.appendingPathComponent("Connectors", isDirectory: true),
+            processRegistry: ConnectorLocalProcessRegistry(recordFileURL: nil)
+        )
+        #expect(services.localListingDeadlineSeconds == 120)
+        #expect(services.remoteListingDeadlineSeconds == 30)
+    }
+
+    @Test func theRunsFirstStartOfALocalCommandGetsTheServicesLocalWait() async throws {
+        let fixture = try LocalConnectorFixture(localListingDeadlineSeconds: 120)
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        let turnContext = fixture.context()
+        let runClient = try fixture.services.localClient(for: addedServer, in: turnContext.connectorLocalRun)
+        #expect(runClient.listingDeadlineSeconds == 120)
+    }
+
+    /// A fake slow server: past the 15 s discover probe an older build gave a run's first start, under the
+    /// 120 s every local command gets. It must be taken for the current revision, not an older server.
+    @Test func aLocalCommandSlowToStartInARunIsWaitedForNotTakenForAnOlderServer() async throws {
+        let fixture = try LocalConnectorFixture(
+            behaviour: .init(secondsBeforeAnsweringOnLaterStarts: 16),
+            localListingDeadlineSeconds: 120
+        )
+        defer { fixture.cleanUp() }
+        let addedServer = try await fixture.addServer()
+        try fixture.alwaysAllowSayHello(on: addedServer)
+        let turnContext = fixture.context()
+        let outcome = try await fixture.sayHelloTool().run(argumentsJSON: "{}", context: turnContext)
+        #expect(!outcome.isFailure, "\(outcome.resultText)")
+        #expect(outcome.resultText.contains("hello from the shell"))
+        let handshakeURL = fixture.workingFolderURL(of: addedServer).appendingPathComponent("handshake.txt")
+        #expect(!FileManager.default.fileExists(atPath: handshakeURL.path), "no older handshake: the probe waited")
+        await turnContext.connectorLocalRun.stop()
     }
 
     @Test func itsErrorOutputIsShownOnlyWithoutSecretsTokensOrPersonalNumbers() async throws {
