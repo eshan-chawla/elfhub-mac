@@ -631,10 +631,9 @@ struct SaveCommandTool: ElfTool {
         let activityReport = KitActivityReport(
             SavedKitActivity(
                 purpose: .save,
-                title: String(
-                    localized: "“\(command.name)” in \(kitName)",
-                    comment: "Kit activity card title: a command being saved, then its kit's name."
-                ),
+                // Not localized: saved; the card words it from `wordedTitle`.
+                title: "“\(command.name)” in \(kitName)",
+                wordedTitle: .commandInKit(commandName: command.name, kitName: kitName),
                 kindName: commandKind.displayName
             ),
             send: reportKitActivity

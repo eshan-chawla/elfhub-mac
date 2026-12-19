@@ -112,11 +112,9 @@ struct InspectPageTool: ElfTool {
         let activityReport = KitActivityReport(
             SavedKitActivity(
                 purpose: .inspect,
-                title: pageToOpen?.host
-                    ?? String(
-                        localized: "the page in front",
-                        comment: "Kit activity card: title of an inspection of the browser's front page."
-                    )
+                // Not localized: saved; the card words an inspection of the front page from `wordedTitle`.
+                title: pageToOpen?.host ?? "the page in front",
+                wordedTitle: pageToOpen?.host == nil ? .pageInFront : nil
             ),
             send: reportKitActivity
         )

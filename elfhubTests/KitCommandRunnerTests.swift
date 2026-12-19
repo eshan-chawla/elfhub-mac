@@ -1253,4 +1253,20 @@ struct KitCommandRunnerTests {
             to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8
         )
     }
+
+    /// A title elfhub words itself is saved in English with which title it is, and the card words it in the
+    /// app's language; a name (a command's reference, a page's host) is shown as written.
+    @Test func aKitActivitysWordedTitleIsSavedStableAndShownWorded() throws {
+        let savingActivity = SavedKitActivity(
+            purpose: .save, title: "“greet” in tools", wordedTitle: .commandInKit(commandName: "greet", kitName: "tools")
+        )
+        let reloadedActivity = try JSONDecoder().decode(SavedKitActivity.self, from: JSONEncoder().encode(savingActivity))
+        #expect(reloadedActivity.title == "“greet” in tools")
+        #expect(reloadedActivity.wordedTitle == .commandInKit(commandName: "greet", kitName: "tools"))
+        #expect(reloadedActivity.shownTitle == SavedKitActivity.WordedTitle.commandInKit(commandName: "greet", kitName: "tools").shownText)
+        let runActivity = SavedKitActivity(purpose: .run, title: "tools/greet")
+        #expect(runActivity.shownTitle == "tools/greet")
+        #expect(SavedKitActivity(purpose: .inspect, title: "the page in front", wordedTitle: .pageInFront).shownTitle
+                == SavedKitActivity.WordedTitle.pageInFront.shownText)
+    }
 }

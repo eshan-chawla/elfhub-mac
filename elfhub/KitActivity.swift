@@ -38,8 +38,37 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
 
     let id: UUID
     var purpose: Purpose
-    /// "linkedin/pending-invitations", or the page's host for an inspection.
+    /// A title elfhub words itself, saved as which one and its values and put
+    /// into words in the app's language when shown (`shownTitle`).
+    enum WordedTitle: Codable, Equatable, Sendable {
+        /// “pending-invitations” in LinkedIn: a command being saved.
+        case commandInKit(commandName: String, kitName: String)
+        /// An inspection of the browser's front page.
+        case pageInFront
+
+        var shownText: String {
+            switch self {
+            case let .commandInKit(commandName, kitName):
+                return String(
+                    localized: "“\(commandName)” in \(kitName)",
+                    comment: "Kit activity card title: a command being saved, then its kit's name."
+                )
+            case .pageInFront:
+                return String(
+                    localized: "the page in front",
+                    comment: "Kit activity card: title of an inspection of the browser's front page."
+                )
+            }
+        }
+    }
+
+    /// "linkedin/pending-invitations", or the page's host for an inspection. Saved
+    /// as is; a title elfhub words itself is saved in English, beside `wordedTitle`.
     var title: String
+    /// Set when elfhub worded the title; nil for a name shown as written.
+    var wordedTitle: WordedTitle?
+    /// The title as the card shows it.
+    var shownTitle: String { wordedTitle?.shownText ?? title }
     /// The command's kind in words ("Web page"), when it's a command.
     var kindName: String?
     var startedAt: Date
@@ -56,6 +85,7 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
         id: UUID = UUID(),
         purpose: Purpose,
         title: String,
+        wordedTitle: WordedTitle? = nil,
         kindName: String? = nil,
         startedAt: Date = Date(),
         status: Status = .running
@@ -63,6 +93,7 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
         self.id = id
         self.purpose = purpose
         self.title = title
+        self.wordedTitle = wordedTitle
         self.kindName = kindName
         self.startedAt = startedAt
         self.finishedAt = nil
@@ -90,7 +121,7 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, purpose, title, kindName, startedAt, finishedAt, status, progressLines, resultPreview, wasHandedToScreenAgent
+        case id, purpose, title, wordedTitle, kindName, startedAt, finishedAt, status, progressLines, resultPreview, wasHandedToScreenAgent
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +129,7 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
         id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         purpose = (try? container.decodeIfPresent(Purpose.self, forKey: .purpose)) ?? .run
         title = (try? container.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        wordedTitle = try? container.decodeIfPresent(WordedTitle.self, forKey: .wordedTitle)
         kindName = try? container.decodeIfPresent(String.self, forKey: .kindName)
         startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
         finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
@@ -148,7 +180,7 @@ final class KitActivityReport {
 enum KitActivityWording {
     /// "Ran linkedin/pending-invitations · Web page · 2 s".
     static func headerText(for activity: SavedKitActivity) -> String {
-        let activityTitle = activity.title
+        let activityTitle = activity.shownTitle
         let verbAndTitle: String
         switch activity.purpose {
         case .run:
