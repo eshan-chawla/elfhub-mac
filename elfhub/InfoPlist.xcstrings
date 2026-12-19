@@ -10,6 +10,12 @@
             "state" : "new",
             "value" : "elfhub lets your Elfs find your events, and add, change or delete one only after you allow exactly that change. It asks only when you turn on Calendar in Settings."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub permite que tus Elfs encuentren tus eventos, y que añadan, cambien o eliminen uno solo después de que permitas exactamente ese cambio. Solo lo pide cuando activas Calendario en Ajustes."
+          }
         }
       }
     },
@@ -21,6 +27,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "elfhub lets your Elfs look up a person by name and read only what you ask about, such as a phone number. It asks only when you turn on Contacts in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub permite que tus Elfs busquen a una persona por su nombre y lean solo lo que preguntas, como un número de teléfono. Solo lo pide cuando activas Contactos en Ajustes."
           }
         }
       }
@@ -34,6 +46,12 @@
             "state" : "new",
             "value" : "elfhub uses your microphone so you can talk to it"
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub usa tu micrófono para que puedas hablar con él"
+          }
         }
       }
     },
@@ -45,6 +63,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "elfhub lets your Elfs find your reminders, and add, complete, change or delete one only after you allow exactly that change. It asks only when you turn on Reminders in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub permite que tus Elfs encuentren tus recordatorios, y que añadan, completen, cambien o eliminen uno solo después de que permitas exactamente ese cambio. Solo lo pide cuando activas Recordatorios en Ajustes."
           }
         }
       }
@@ -58,6 +82,12 @@
             "state" : "new",
             "value" : "elfhub needs screen recording access to see your screen and help you."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub necesita acceso a la grabación de pantalla para ver tu pantalla y ayudarte."
+          }
         }
       }
     },
@@ -69,6 +99,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "elfhub uses speech recognition to transcribe your voice when you talk to it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub usa el reconocimiento de voz para transcribir tu voz cuando hablas con él"
           }
         }
       }
