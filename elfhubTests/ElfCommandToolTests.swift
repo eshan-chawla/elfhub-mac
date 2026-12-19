@@ -768,6 +768,31 @@ struct ElfCommandToolTests {
         #expect(!fixture.approvalFixture.elfManager.elf(withIdentifier: "juniper")!.configuration.capabilities.isCommandsEnabled)
     }
 
+    /// Review nit: package managers and git's network subcommands always ask, like curl and wget.
+    @Test func linesThatReachTheNetworkAlwaysAsk() {
+        let networkLines = [
+            "git fetch", "git pull", "git clone x", "git push", "npm install", "npm i x", "npm add x", "npm publish", "pnpm install", "pnpm add x",
+            "yarn", "yarn install", "yarn add x", "yarn publish", "pip install x", "pip3 install x", "python3 -m pip install x", "brew install x",
+            "brew update", "curl example.com", "wget example.com", "npx x",
+        ]
+        for line in networkLines {
+            guard case .success(.plainWords(let words)) = ElfCommandLine.read(line) else {
+                Issue.record("“\(line)” should be plain words")
+                continue
+            }
+            let reasons = ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words)
+            #expect(reasons.contains { $0.hasPrefix("uses the network") }, "\(line)")
+            guard case .failure = CommandPattern.parse(line) else {
+                Issue.record("“\(line)” should be refused as a pattern")
+                continue
+            }
+        }
+        for line in ["git status", "npm test", "npm run build", "yarn test", "pip list", "python3 -m pytest"] {
+            guard case .success(.plainWords(let words)) = ElfCommandLine.read(line) else { continue }
+            #expect(ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words).isEmpty, "\(line)")
+        }
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {

@@ -288,6 +288,9 @@ nonisolated enum ElfCommandStaticFlags {
         if executableName == "open" {
             note("opens apps, files or web addresses (open)")
         }
+        if let networkTool = networkTool(executableName: executableName, arguments: arguments) {
+            note("uses the network (\(networkTool))")
+        }
         if executableName == "find" {
             for argument in arguments where findActionsThatRunDeleteOrWrite.contains(argument) || argument.hasPrefix("-fprint") {
                 note("runs a program, deletes or writes files from find (\(argument))")
@@ -335,6 +338,43 @@ nonisolated enum ElfCommandStaticFlags {
             note("runs commands or writes files from sed (its e or w command)")
         }
         return reasons
+    }
+
+    /// Package managers' subcommands that download or publish.
+    private static let packageManagerNetworkSubcommands: Set<String> = [
+        "install", "i", "add", "ci", "publish", "update", "upgrade", "up", "dlx", "create", "download", "sync", "upload", "fetch", "get",
+    ]
+
+    /// The tool and subcommand when a plain line reaches the network by its
+    /// words (git fetch/pull/clone/push, npm/pnpm/yarn install|add|publish,
+    /// pip install, brew, npx…); curl, wget, ssh and the like are the kits'
+    /// own network finding.
+    static func networkTool(executableName: String, arguments: [String]) -> String? {
+        let subcommands = arguments.filter { !$0.hasPrefix("-") }
+        let firstSubcommand = subcommands.first ?? ""
+        switch executableName {
+        case "git":
+            let networkSubcommands: Set<String> = ["fetch", "pull", "clone", "push", "ls-remote", "submodule", "remote", "archive", "send-email", "request-pull"]
+            return networkSubcommands.contains(firstSubcommand) ? "git \(firstSubcommand)" : nil
+        case "npm", "pnpm", "yarn", "bun", "cargo", "gem", "pipx", "uv", "poetry", "go", "composer", "pod", "swift":
+            // yarn with nothing after it installs.
+            if executableName == "yarn" && subcommands.isEmpty { return "yarn" }
+            if executableName == "swift" { return firstSubcommand == "package" ? "swift package" : nil }
+            return packageManagerNetworkSubcommands.contains(firstSubcommand) ? "\(executableName) \(firstSubcommand)" : nil
+        case "npx", "pnpx", "bunx", "brew", "port", "softwareupdate", "mas":
+            return executableName
+        default:
+            if executableName.range(of: #"^pip[0-9.]*$"#, options: .regularExpression) != nil {
+                return packageManagerNetworkSubcommands.contains(firstSubcommand) ? "\(executableName) \(firstSubcommand)" : nil
+            }
+            // python3 -m pip install
+            if interpreterFamily(ofExecutableNamed: executableName) == "python", let moduleIndex = arguments.firstIndex(of: "-m"),
+               moduleIndex + 2 < arguments.count, arguments[moduleIndex + 1].hasPrefix("pip"),
+               packageManagerNetworkSubcommands.contains(arguments[moduleIndex + 2]) {
+                return "pip \(arguments[moduleIndex + 2])"
+            }
+            return nil
+        }
     }
 
     /// Whether a word, read as a sed script, holds its `e` (run a command),
