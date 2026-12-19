@@ -2251,6 +2251,37 @@
   `ConnectorStandardErrorCleaner.cleanedText`, both fenced and with personal numbers hidden. Its result marks the run `.command`
   (`ElfChangeLogEntry.Influence`), so the next command in that run asks, or parks in the background; a stop reports it may have
   happened.
+  *Review fixes (A3)*: a pattern's trailing `*` covers only further words that don't start with `-` (an option is covered only where
+  the pattern spells it). `ElfCommandStaticFlags.reasons(forExecutableNamed:arguments:)` always asks for `find`'s
+  `-exec`/`-execdir`/`-ok`/`-okdir`/`-delete`/`-fls`/`-fprint*`; git's `-c`, `--config-env`, `-C`, `--exec-path`,
+  `--upload-pack`, `--receive-pack`, `-u`, `--git-dir`, `--work-tree`, `--exec`/`-x`, `--extcmd`, aliases (`!…`, `alias.`),
+  `filter-branch`, `bisect run`, `submodule foreach`; inline code (`python* -c`, `perl -e/-E`, `ruby -e`, `node -e/-p/--eval/--print`,
+  `php -r`, `bun`, `deno eval`, `lua -e`, `Rscript -e`, in a single-dash cluster too); awk's `system`/`|`/`getline`; sed's `e`, `w`,
+  `r` commands and `s///e`/`w` flags; `open`; `arch`, `taskpolicy`, `expect` (with `caffeinate`, `script` among the programs that run
+  others); and the network (`networkTool`: git fetch/pull/clone/push/ls-remote/submodule/remote, npm/pnpm/yarn/bun/cargo/gem/uv/
+  poetry/go install-like subcommands, a bare `yarn`, `pip* install`, `python -m pip install`, brew, npx, besides the kits' curl/wget/
+  ssh). `ElfCommandFolders.pathCandidates` reads any `/`, `~` or `.` part after `=`, `:`, `@`, a comma or an option's letters as a
+  path (`-o/x`, `-o../x`, `--out=/x`, `of=/x`, `@/x`, `file:///x`), and `namesAPlaceOnAnotherComputer` (`host:/x`, `user@host:`)
+  always asks. Before a pattern may cover a line, `ElfCommandOutsideInfluence.uncheckedPlaces(home:folderPaths:exactFilePaths:)`
+  looks in the working folder, the program's and a script's folder (and at the program and script themselves) for change-list entries
+  with a non-empty `influencedBy` (not undone; a command's own output files only when named exactly) and for
+  `ElfCommandInfluencedFolders` marks (`.elfhub/command-influenced-folders.json`: a folder `RunCommandPerformer` ran a command in
+  while the approved request had read outside content, recorded before it starts; its run refuses to start if the mark can't be
+  written) that the user hasn't checked (`ElfOutsideInfluenceReview`, `.elfhub/outside-influence-checked.json`: the ids listed when
+  the user pressed "I checked them" in the Elf's Changes); any of them adds an always-ask reason naming them. A program in a folder an
+  Elf can change (`ElfCommandFolders.foldersAnElfCanChange`: the Elfs folder, this Elf's folder, each write grant) always asks, and
+  it, or a script handed to an interpreter (`scriptPaths`, `ElfCommandStaticFlags.isScriptInterpreter`) from such a folder, is an
+  `ElfCommandCheckedFile` with its SHA-256 on the card ("Runs: …, SHA-256 …"), hashed again in `preconditionFailure` and in the
+  runner's `checkBeforeStarting` with nothing awaited before the spawn; a change means it doesn't run and says why. The runner keeps
+  the ids `stop(runIdentifier:)` got before their run started and asks `isRunStopped` (`ElfTaskScheduler.isEffectOfAStoppedTask`)
+  after its last await: such a run never starts (`.couldNotStart`, `stoppedBeforeStartingReason`). The output file keeps no Undo
+  copy (`ElfChangeLogEntry.NoUndoCopyReason.commandOutput`, note "a command's output, kept without an Undo copy"), so it never takes
+  the 20 MB backup budget (`prune(now:maximumBackupsByteCount:)`). Both streams go through `ConnectorStandardErrorCleaner.cleanedText`
+  in the excerpt and in the file (so a git hash of 24+ hex characters shows as `[hidden]` there too). The "Can run commands" switch
+  goes through `ElfCommandSwitch.setCommandsEnabled`, which forgets every allowed pattern when it goes off
+  (`CommandPatternAllowList.removeAll`). Hidden characters (U+034F, ZWJ/ZWNJ, variation selectors, tags, a letter + ZWJ in a word)
+  are refused before any card. A command that daemonizes (setsid, a double fork) leaves its process group and can outlive Stop and
+  quit; a crash leaves a group running only until the next launch, when R7's crash record kills it.
   **Protected saves (A2)** (`ProtectedSavePlaces.swift`): `ProtectedSavePlaces.protectedPlace(forPath:)` names a place where a file
   runs or unlocks things later (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.kube`, `.husky`, `Library/Keychains`,
   `Library/LaunchAgents`, `Library/LaunchDaemons`, shell startup files, `.config/fish`, `.tmux.conf`, `.vimrc`,
@@ -2266,7 +2297,12 @@
   payload a parked task saves; after a relaunch such a card can't be carried out and is asked again. Nor does Undo keep it:
   `ElfChangeLog.keepsNoUndoCopy(ofPath:)` (the same list) stores no backup or hash of its text before or after, marks the entry
   `keepsNoUndoCopy` (`isUndoable` false, `undo` throws `notUndoableCredentialsFile`), its note ends "— not undoable (credentials
-  file)" with no Undo button, and its card says "This can't be undone". A file that's there but can't be
+  file)" with no Undo button, and its card says "This can't be undone". The path is judged as logged and where it lands (a link
+  named `notes.txt` to `~/.npmrc` counts); a rename to a credentials name drops the copies of the file's earlier contents and
+  strips the hashes from its entries (back through earlier renames, `dropUndoCopies`); and at launch
+  (`purgeUndoCopiesOfCredentialsFiles(inElfsDirectory:)`, not in the unit-test host) every Elf's change list loses any copy an older
+  build kept of a credentials file. Chats and tasks never store a tool's arguments (`LanguageModelToolCall` isn't saved), so
+  `write_file`'s text isn't kept there either. A file that's there but can't be
   read is refused (`unreadableExistingFileReason`), never taken for a new one. `ProtectedSavePerformer` saves through `ElfChangeLog`
   only while the folder is still granted for writing, the path resolves the same, it isn't a link and the file's SHA-256 is what it
   was. A Save dialog's destination is read before any step that may commit it (`SaveDialogRules.mayCommitASaveDialog`: Return,

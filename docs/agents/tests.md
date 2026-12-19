@@ -908,7 +908,7 @@ One entry per test file, with what it covers.
   next model round, a non-text file movable after reading it, a skill replaced only after load_skill, a folder's and an unreadable
   file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
-  content)
+  content; a link to a credentials file under another name, a rename to a credentials name and the launch purge keep no copy)
 - `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder serves that folder, one at the top only itself, one beside
   a link still its folder; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders,
   missing; a files card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageFileServerTests` (a
@@ -971,8 +971,14 @@ One entry per test file, with what it covers.
   and park; off by default, off on import, never in the Morning brief; an allowed pattern runs unattended in a clean background run and
   parks after outside content or its own output; shell lines only after the card's yes; Always allow covers exactly those words; an
   environment with none of a stand-in parent's variables; the output fenced, kept whole in a file, the excerpt capped and standard error
-  cleaned; Stop, cancellation, the time limit and a finished leader end the whole group; a stopped task's command stopped. Runs only
-  /bin/echo, /bin/sleep, /usr/bin/env, /usr/bin/true and /bin/zsh -f)
+  cleaned; Stop, cancellation, the time limit and a finished leader end the whole group; a stopped task's command stopped. Review
+  fixes: `*` covers no option and options that run code (find -exec, git -c and aliases, python -c, perl -e, node -e, awk's system,
+  sed's e/w, open…) always ask; paths joined to options or values and host:path places ask; a web-steered package.json or a folder a
+  command ran in after outside content makes a clean schedule's allowed pattern park until "I checked them"; output files keep no
+  Undo copy and evict nothing; a Stop while PATH is read slowly means it never starts; a program or script an Elf can change is
+  checked by SHA-256; a command's group is in R7's crash record; standard output is token-cleaned; hidden characters are refused
+  end to end; switching off forgets patterns; network lines always ask. Runs only /bin/echo, /bin/sleep, /usr/bin/env,
+  /usr/bin/true, /bin/zsh (-f, or a script of echo) and a stand-in `#!/bin/echo` program)
 - `ProtectedSavePlacesTests` (A2: which paths are protected and which aren't, the later-added places and a `core.hooksPath` folder; a
   Save dialog judged by path or names; the diff lists every changed line, a credential file's only line numbers and key names and
   its text kept out of the payload and out of Undo's backups (its card says it can't be undone, Undo refuses it, a `.zshrc` save stays

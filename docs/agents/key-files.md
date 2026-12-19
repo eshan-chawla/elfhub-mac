@@ -583,10 +583,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
   `webOrFoldersRuleForWorkers`) → `writingRules` →
   `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
-- **`ElfChangeLog.swift`** (~500 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+- **`ElfChangeLog.swift`** (~635 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
-  backups in `.elfhub/change-backups/<sha256>` (none for a credentials file, `keepsNoUndoCopy`, which can't be undone); `undo` (refused
+  backups in `.elfhub/change-backups/<sha256>` (none for a credentials file, judged where a link lands, nor a command's output,
+  `keepsNoUndoCopy` / `NoUndoCopyReason`, which can't be undone; a rename to a credentials name and the launch purge,
+  `purgeUndoCopiesOfCredentialsFiles`, drop older copies); `undo` (refused
   when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day); `didRecordChangeNotification` after each recorded change (the Elf's
   folder and the changed paths), which a task's result page view follows.
@@ -918,14 +920,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
-- **`ElfCommandLine.swift`** (~315 lines) — The command tool's reading (A3): `ElfCommandLine.read` (plain words or why it needs a
-  shell), `ElfCommandStaticFlags` (the kits' shell findings, security/osascript/launchctl/shutdown, programs that run other commands),
-  `CommandPattern` (an allowed pattern, matched on words) and `CommandPatternAllowList`.
-- **`ElfCommandRunner.swift`** (~270 lines) — Runs an allowed command line with `ConnectorChildProcess` in a clean environment, reads
-  its streams to a cap, and stops its group on Stop, the time limit, its end and quit (`ElfCommandRunOutcome`).
-- **`ElfCommandTool.swift`** (~570 lines) — `run_command` (`RunCommandTool`), its card kind `RunCommandEffect` (`ElfCommandRequest`),
-  the folder and path checks (`ElfCommandFolders`), `ElfCommandRequestBuilder`, `RunCommandPerformer`, the output file
-  (`ElfCommandOutputFile`) and the fenced excerpt (`ElfCommandResultText`).
+- **`ElfCommandLine.swift`** (~500 lines) — The command tool's reading (A3): `ElfCommandLine.read` (plain words or why it needs a
+  shell), `ElfCommandStaticFlags` (the kits' shell findings, security/osascript/launchctl/shutdown, programs that run other commands,
+  options that run code — find -exec, git -c, python -c, awk's system, sed's e/w —, `open`, the network, script interpreters),
+  `CommandPattern` (an allowed pattern, matched on words; `*` covers no option) and `CommandPatternAllowList`.
+- **`ElfCommandOutsideInfluence.swift`** (~165 lines) — Files steered by outside content make an allowed command ask (A3 review):
+  `ElfCommandInfluencedFolders` (folders a command ran in after outside content), `ElfOutsideInfluenceReview` (the ids the user
+  marked "I checked them") and `ElfCommandOutsideInfluence.uncheckedPlaces` (steered change-list entries and marks in a command's
+  folders or its program and script).
+- **`ElfCommandRunner.swift`** (~290 lines) — Runs an allowed command line with `ConnectorChildProcess` in a clean environment, reads
+  its streams to a cap, and stops its group on Stop, the time limit, its end and quit (`ElfCommandRunOutcome`); a run stopped before
+  it starts (`stoppedRunIdentifiers`, `isRunStopped`) or failing `checkBeforeStarting` never starts.
+- **`ElfCommandTool.swift`** (~725 lines) — `run_command` (`RunCommandTool`), its card kind `RunCommandEffect` (`ElfCommandRequest`,
+  `ElfCommandCheckedFile`: a program or script an Elf can change, by SHA-256), the folder and path checks (`ElfCommandFolders`: paths
+  joined to options and values, remote places, folders an Elf can change, scripts), `ElfCommandRequestBuilder`, `ElfCommandSwitch`
+  (off forgets allowed patterns), `RunCommandPerformer`, the output file (`ElfCommandOutputFile`, no Undo copy, cleaned) and the
+  fenced, cleaned excerpt (`ElfCommandResultText`).
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
   words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
   `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
