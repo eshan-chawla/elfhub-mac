@@ -227,6 +227,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” supera los %#@megapixels@; es una imagen demasiado grande para abrirla con seguridad."
+          },
+          "substitutions" : {
+            "megapixels" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg megapíxel"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg megapíxeles"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” %#@megapixels@ से बड़ी है, सुरक्षित रूप से खोलने के लिए यह इमेज बहुत बड़ी है."
+          },
+          "substitutions" : {
+            "megapixels" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मेगापिक्सल"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मेगापिक्सल"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -779,6 +835,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %#@size@"
+          },
+          "substitutions" : {
+            "size" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %#@size@"
+          },
+          "substitutions" : {
+            "size" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg GB"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1143,6 +1255,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (y %#@more@)"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (और %#@more@)"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1438,6 +1606,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ y %#@more@"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg más"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ और %#@more@"
+          },
+          "substitutions" : {
+            "more" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg अन्य"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1573,13 +1797,55 @@
       }
     },
     "%@ can't go in a .elf file: another file has the same name apart from capitals." : {
-      "comment" : "Elf export error: a file's path; another file differs from it only by capitals."
+      "comment" : "Elf export error: a file's path; another file differs from it only by capitals.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no puede ir en un archivo .elf: otro archivo tiene el mismo nombre salvo por las mayúsculas."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ .elf फ़ाइल में नहीं जा सकती: एक और फ़ाइल का नाम सिर्फ़ कैपिटल अक्षरों के अंतर के साथ वही है."
+          }
+        }
+      }
     },
     "%@ can't go in a .elf file: it's over 10 MB." : {
-      "comment" : "Elf export error: a file's path; the file is over 10 MB."
+      "comment" : "Elf export error: a file's path; the file is over 10 MB.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no puede ir en un archivo .elf: pesa más de 10 MB."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ .elf फ़ाइल में नहीं जा सकती: यह 10 MB से बड़ी है."
+          }
+        }
+      }
     },
     "%@ can't go in a .elf file: its name or folder depth can't be shared." : {
-      "comment" : "Elf export error: a file's path, whose name or folder depth can't be exported."
+      "comment" : "Elf export error: a file's path, whose name or folder depth can't be exported.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no puede ir en un archivo .elf: su nombre o la profundidad de carpetas no se pueden compartir."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ .elf फ़ाइल में नहीं जा सकती: इसका नाम या फ़ोल्डर की गहराई शेयर नहीं की जा सकती."
+          }
+        }
+      }
     },
     "%@ can't go in a .kit (its name, folder depth or size)." : {
       "comment" : "Kit export error: one file can't be packed; the value is its path.",
@@ -1720,6 +1986,18 @@
             "state" : "new",
             "value" : "%1$@ couldn't be read (%2$@), and no copy could be kept: look at it before you choose Start over."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer %1$@ (%2$@) ni guardar una copia: revísalo antes de elegir Empezar de nuevo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ पढ़ी नहीं जा सकी (%2$@), और उसकी कॉपी भी नहीं रखी जा सकी: “फिर से शुरू करें” चुनने से पहले उसे देख लें."
+          }
         }
       }
     },
@@ -1731,11 +2009,37 @@
             "state" : "new",
             "value" : "%1$@ couldn't be read (%2$@). A copy was kept as %3$@."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer %1$@ (%2$@). Se guardó una copia como %3$@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ पढ़ी नहीं जा सकी (%2$@). उसकी एक कॉपी %3$@ नाम से रखी गई."
+          }
         }
       }
     },
     "%@ couldn't be read; choose Start over or Read again in Settings first." : {
-      "comment" : "Settings › Connectors add card: the connectors file is unreadable. File names in the arguments (Connectors.json) are filled in by the app: never translated."
+      "comment" : "Settings › Connectors add card: the connectors file is unreadable. File names in the arguments (Connectors.json) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer %@; primero elige Empezar de nuevo o Volver a leer en Ajustes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ पढ़ी नहीं जा सकी; पहले सेटिंग्स में “फिर से शुरू करें” या “फिर से पढ़ें” चुनें."
+          }
+        }
+      }
     },
     "%@ couldn't be saved in the Keychain, so the connector wasn't added." : {
       "comment" : "Settings › Connectors add card: saving a secret variable failed; its name.",
@@ -2235,6 +2539,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene más de %#@files@, demasiados para un .kit."
+          },
+          "substitutions" : {
+            "files" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg archivo"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg archivos"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ में %#@files@ से ज़्यादा हैं, जो .kit के लिए बहुत ज़्यादा हैं."
+          },
+          "substitutions" : {
+            "files" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg फ़ाइल"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg फ़ाइलें"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2319,6 +2679,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha usado el %#@percent@ de su límite mensual de %3$@."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ने अपनी %3$@ की मासिक सीमा का %#@percent@ इस्तेमाल कर लिया है."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2329,6 +2745,62 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ has used %#@percent@ of its monthly spend limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ha usado el %#@percent@ de su límite de gasto mensual."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ने अपनी मासिक खर्च सीमा का %#@percent@ इस्तेमाल कर लिया है."
           },
           "substitutions" : {
             "percent" : {
@@ -2567,6 +3039,62 @@
                     "stringUnit" : {
                       "state" : "translated",
                       "value" : "%arg characters"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene más de %#@characters@. Acórtalo y vuelve a intentarlo."
+          },
+          "substitutions" : {
+            "characters" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg carácter"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg caracteres"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %#@characters@ से लंबी है. इसे छोटा करें और फिर से कोशिश करें."
+          },
+          "substitutions" : {
+            "characters" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg कैरेक्टर"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg कैरेक्टर"
                     }
                   }
                 }
@@ -3711,6 +4239,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (predeterminado)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (predeterminado)"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (डिफ़ॉल्ट)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld (डिफ़ॉल्ट)"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3864,6 +4428,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no funcionó"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no funcionaron"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld बार नाकाम"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld बार नाकाम"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3956,6 +4556,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@lines@ de %2$@"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg línea"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg líneas"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ की %#@lines@"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg लाइन"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg लाइनें"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3989,6 +4645,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@lines@ de %2$@ (recortado)"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg línea"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg líneas"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ की %#@lines@ (छोटा किया गया)"
+          },
+          "substitutions" : {
+            "lines" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg लाइन"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg लाइनें"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4008,6 +4720,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld min"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट"
                 }
               }
             }
@@ -4045,6 +4793,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld min %#@seconds@"
+          },
+          "substitutions" : {
+            "seconds" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg s"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg s"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld मिनट %#@seconds@"
+          },
+          "substitutions" : {
+            "seconds" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg सेकंड"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg सेकंड"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4064,6 +4868,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld min of audio"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min de audio"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min de audio"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट का ऑडियो"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट का ऑडियो"
                 }
               }
             }
@@ -4160,6 +5000,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg paso"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg pasos"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@steps@ में से %1$lld"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg स्टेप"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg स्टेप"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4183,6 +5079,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de tus propias voces también está en el menú."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de tus propias voces también están en el menú."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आपकी अपनी %lld आवाज़ भी मेनू में है."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आपकी अपनी %lld आवाज़ें भी मेनू में हैं."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4202,6 +5134,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld percent"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld por ciento"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld por ciento"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld प्रतिशत"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld प्रतिशत"
                 }
               }
             }
@@ -4288,6 +5256,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेकंड"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेकंड"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4311,6 +5315,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld guardado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld guardados"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेव हैं"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेव हैं"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4330,6 +5370,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld sec of audio"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s de audio"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s de audio"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेकंड का ऑडियो"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld सेकंड का ऑडियो"
                 }
               }
             }
@@ -4475,6 +5551,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld paso en pantalla"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pasos en pantalla"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन पर %lld स्टेप"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन पर %lld स्टेप"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4616,6 +5728,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld token"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tokens"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld टोकन"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld टोकन"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4718,6 +5866,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% de la caché"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% de la caché"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% कैश से"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% कैश से"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4737,6 +5921,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld%% used"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% usado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% usado"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% इस्तेमाल हुआ"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld%% इस्तेमाल हुआ"
                 }
               }
             }
@@ -4904,6 +6124,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el nombre de un conector puede tener como máximo %lld carácter."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el nombre de un conector puede tener como máximo %lld caracteres."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "कनेक्टर का नाम ज़्यादा से ज़्यादा %lld कैरेक्टर का हो सकता है."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "कनेक्टर का नाम ज़्यादा से ज़्यादा %lld कैरेक्टर का हो सकता है."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -5059,6 +6315,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "A message can carry %lld files at most."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un mensaje puede llevar como máximo %lld archivo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un mensaje puede llevar como máximo %lld archivos."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "एक मैसेज में ज़्यादा से ज़्यादा %lld फ़ाइल जा सकती है."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "एक मैसेज में ज़्यादा से ज़्यादा %lld फ़ाइलें जा सकती हैं."
                 }
               }
             }
@@ -6616,6 +7908,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Todos los chats (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Todos los chats (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "सभी चैट्स (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "सभी चैट्स (%lld)"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -7011,7 +8339,21 @@
       }
     },
     "Always included: its config, %@, skills and files" : {
-      "comment" : "Elf export sheet. File names in the arguments (soul.md) are filled in by the app: never translated."
+      "comment" : "Elf export sheet. File names in the arguments (soul.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre se incluye: su configuración, %@, habilidades y archivos"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हमेशा शामिल: इसका कॉन्फ़िग, %@, स्किल और फ़ाइलें"
+          }
+        }
+      }
     },
     "Always short" : {
       "comment" : "Elf settings: reply length option for short replies.",
@@ -7080,6 +8422,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "An Elf can have up to %lld other names."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un Elf puede tener hasta %lld nombre más."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un Elf puede tener hasta %lld nombres más."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "एक Elf का ज़्यादा से ज़्यादा %lld दूसरा नाम हो सकता है."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "एक Elf के ज़्यादा से ज़्यादा %lld दूसरे नाम हो सकते हैं."
                 }
               }
             }
@@ -7207,7 +8585,21 @@
       }
     },
     "Answer the card in elfhub: click Allow, or type %@." : {
-      "comment" : "Status pill when words are spoken while a card waits. “Allow” is the card's button. The argument is the English word typed to allow it (“allow”): it is matched in English, so the app fills it in and it is never translated."
+      "comment" : "Status pill when words are spoken while a card waits. “Allow” is the card's button. The argument is the English word typed to allow it (“allow”): it is matched in English, so the app fills it in and it is never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responde a la tarjeta en elfhub: haz clic en Permitir o escribe %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub में कार्ड का जवाब दें: “अनुमति दें” पर क्लिक करें, या %@ टाइप करें."
+          }
+        }
+      }
     },
     "Answer the card with %@ held, or click it." : {
       "comment" : "Status pill hint: how to answer a consent card hands-free.",
@@ -7522,7 +8914,21 @@
       }
     },
     "As %@ says" : {
-      "comment" : "Elf settings: reply length option that follows soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
+      "comment" : "Elf settings: reply length option that follows soul.md. File names in the arguments (soul.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como diga %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जैसा %@ कहता है"
+          }
+        }
+      }
     },
     "As you speak" : {
       "comment" : "Dictation “When to type” option: type while speaking.",
@@ -8011,6 +9417,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adjunta imágenes o documentos (hasta %lld), o suéltalos o pégalos aquí"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adjunta imágenes o documentos (hasta %lld), o suéltalos o pégalos aquí"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इमेज या डॉक्यूमेंट अटैच करें (%lld तक), या उन्हें यहाँ ड्रॉप या पेस्ट करें"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इमेज या डॉक्यूमेंट अटैच करें (%lld तक), या उन्हें यहाँ ड्रॉप या पेस्ट करें"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -8140,6 +9582,62 @@
                     "stringUnit" : {
                       "state" : "translated",
                       "value" : "%arg of your own voices are"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automática: %1$@. %#@voices@ en el menú."
+          },
+          "substitutions" : {
+            "voices" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg de tus propias voces también está"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg de tus propias voces también están"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऑटोमैटिक: %1$@. आपकी अपनी %#@voices@ भी मेनू में हैं."
+          },
+          "substitutions" : {
+            "voices" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg आवाज़"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg आवाज़ें"
                     }
                   }
                 }
@@ -14564,25 +16062,123 @@
       }
     },
     "elfhub will try %@ again in a few minutes." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a probar %@ en unos minutos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub कुछ मिनट में %@ को फिर से आज़माएगा."
+          }
+        }
+      }
     },
     "elfhub will try %@ again on your next message." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a probar %@ en tu próximo mensaje."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub आपके अगले मैसेज पर %@ को फिर से आज़माएगा."
+          }
+        }
+      }
     },
     "elfhub will try ChatGPT again in a few minutes." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a probar ChatGPT en unos minutos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub कुछ मिनट में ChatGPT को फिर से आज़माएगा."
+          }
+        }
+      }
     },
     "elfhub will try ChatGPT again in about an hour." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a probar ChatGPT en una hora, más o menos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub लगभग एक घंटे में ChatGPT को फिर से आज़माएगा."
+          }
+        }
+      }
     },
     "elfhub will try ChatGPT again on your next message." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a probar ChatGPT en tu próximo mensaje."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub आपके अगले मैसेज पर ChatGPT को फिर से आज़माएगा."
+          }
+        }
+      }
     },
     "elfhub will use %@ again when you raise the limit or the month ends." : {
-      "comment" : "Model switch banner: when the chosen model is used again."
+      "comment" : "Model switch banner: when the chosen model is used again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a usar %@ cuando subas el límite o termine el mes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सीमा बढ़ाने या महीना खत्म होने पर elfhub फिर से %@ इस्तेमाल करेगा."
+          }
+        }
+      }
     },
     "elfhub will use ChatGPT again after you sign in." : {
-      "comment" : "Model switch banner: when the chosen model is tried again."
+      "comment" : "Model switch banner: when the chosen model is tried again.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub volverá a usar ChatGPT cuando inicies sesión."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपके साइन इन करने के बाद elfhub फिर से ChatGPT इस्तेमाल करेगा."
+          }
+        }
+      }
     },
     "elfhub, hands-free on" : {
       "comment" : "Menu bar icon VoiceOver name while hands-free listens.",
@@ -15884,7 +17480,21 @@
       }
     },
     "Fix the key in Settings › Providers and keys." : {
-      "comment" : "Model switch banner: what to do next."
+      "comment" : "Model switch banner: what to do next.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrige la clave en Ajustes › Proveedores y claves."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सेटिंग्स › प्रोवाइडर और API कीज़ में की ठीक करें."
+          }
+        }
+      }
     },
     "Fn" : {
       "comment" : "Name of the Fn (Globe) key.",
@@ -16880,7 +18490,21 @@
       }
     },
     "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (%@), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo." : {
-      "comment" : "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated."
+      "comment" : "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media hora después de que un chat se queda en silencio, tu Elf principal lo envía una vez a tu modelo para actualizar sus notas sobre ti (%@), así los chats siguientes saben de qué has hablado. Con un modelo en este Mac, nunca sale de él. Cada cambio aparece en la página de tu Elf principal, con Deshacer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "किसी चैट के शांत होने के आधे घंटे बाद, आपका मुख्य Elf उसे एक बार आपके मॉडल को भेजता है ताकि आपके बारे में उसके नोट्स (%@) अपडेट हों, और आगे की चैट्स को पता रहे कि आपने किस बारे में बात की है. इस Mac पर चलने वाले मॉडल के साथ, यह कभी इस Mac से बाहर नहीं जाती. हर बदलाव आपके मुख्य Elf के पेज पर, पूर्ववत करें के साथ, दिखाया जाता है."
+          }
+        }
+      }
     },
     "Handed out" : {
       "comment" : "Main Elf page: heading of the handed-out work card.",
@@ -18611,7 +20235,21 @@
       }
     },
     "Include the notes about you (%@)" : {
-      "comment" : "Elf export sheet: switch. File names in the arguments (user.md) are filled in by the app: never translated."
+      "comment" : "Elf export sheet: switch. File names in the arguments (user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir las notas sobre ti (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपके बारे में नोट्स शामिल करें (%@)"
+          }
+        }
+      }
     },
     "Input" : {
       "comment" : "Language model price sheet: input tokens price field.",
@@ -18886,7 +20524,21 @@
       }
     },
     "It can't see your screen." : {
-      "comment" : "Model switch banner: added when the fallback model can't see the screen."
+      "comment" : "Model switch banner: added when the fallback model can't see the screen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puede ver tu pantalla."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह आपकी स्क्रीन नहीं देख सकता."
+          }
+        }
+      }
     },
     "It changed since, so it wasn't put back. Change it in Calendar or Reminders." : {
       "comment" : "Undo of a Calendar or Reminders change failed: the item changed.",
@@ -18989,6 +20641,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "It lists more tools; Elfs see the first %lld."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Tiene más herramientas; los Elfs solo ven %lld."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Tiene más herramientas; los Elfs ven las primeras %lld."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इसमें और टूल हैं; Elfs पहले %lld देखते हैं."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इसमें और टूल हैं; Elfs पहले %lld देखते हैं."
                 }
               }
             }
@@ -19684,6 +21372,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usa %lld carácter o menos para el nombre."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usa %lld caracteres o menos para el nombre."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "नाम %lld या उससे कम अक्षरों का रखें."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "नाम %lld या उससे कम अक्षरों का रखें."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -20030,6 +21754,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, unos %lld MB de Hugging Face, descargado sin cuenta. Funciona en este Mac, así que lo que dice tu Elf nunca sale de él para hablarse. Hasta que esté listo, habla la voz de Apple."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, unos %lld MB de Hugging Face, descargado sin cuenta. Funciona en este Mac, así que lo que dice tu Elf nunca sale de él para hablarse. Hasta que esté listo, habla la voz de Apple."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, Hugging Face से लगभग %lld MB, बिना अकाउंट के डाउनलोड होता है. यह इस Mac पर चलता है, इसलिए आपका Elf जो कहता है वह बोलने के लिए कभी इस Mac से बाहर नहीं जाता. इसके तैयार होने तक Apple की आवाज़ बोलती है."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Kokoro, Hugging Face से लगभग %lld MB, बिना अकाउंट के डाउनलोड होता है. यह इस Mac पर चलता है, इसलिए आपका Elf जो कहता है वह बोलने के लिए कभी इस Mac से बाहर नहीं जाता. इसके तैयार होने तक Apple की आवाज़ बोलती है."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -20261,7 +22021,21 @@
       }
     },
     "Last updated %@ from a chat." : {
-      "comment" : "Main Elf page › Memory: when memory was last updated, from an untitled chat."
+      "comment" : "Main Elf page › Memory: when memory was last updated, from an untitled chat.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizado por última vez %@ a partir de un chat."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आखिरी बार %@ एक चैट से अपडेट किया गया."
+          }
+        }
+      }
     },
     "late by %lld days" : {
       "comment" : "Scheduled card: how late a run was, in days.",
@@ -20279,6 +22053,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "late by %lld days"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld día de retraso"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld días de retraso"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld दिन की देरी"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld दिन की देरी"
                 }
               }
             }
@@ -20302,6 +22112,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "late by %lld h"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld h de retraso"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld h de retraso"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld घंटे की देरी"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld घंटे की देरी"
                 }
               }
             }
@@ -20339,6 +22185,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "con %1$lld h %#@minutes@ de retraso"
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg min"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg min"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld घंटे %#@minutes@ की देरी"
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मिनट"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मिनट"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -20358,6 +22260,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "late by %lld min"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld min de retraso"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "con %lld min de retraso"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट की देरी"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मिनट की देरी"
                 }
               }
             }
@@ -20644,7 +22582,21 @@
       }
     },
     "Lets your Elf note your personal preferences in %@ as you talk. Every Elf reads these notes." : {
-      "comment" : "Main Elf page: detail of the Take notes about me switch. File names in the arguments (user.md) are filled in by the app: never translated."
+      "comment" : "Main Elf page: detail of the Take notes about me switch. File names in the arguments (user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que tu Elf anote tus preferencias personales en %@ mientras hablan. Todos los Elfs leen estas notas."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बात करते हुए आपका Elf आपकी निजी पसंद %@ में नोट कर सकता है. हर Elf ये नोट्स पढ़ता है."
+          }
+        }
+      }
     },
     "Lets your Elf read pages straight from the page. Clicks still ask." : {
       "comment" : "Settings › Tools: browser extension row detail.",
@@ -20817,7 +22769,21 @@
       }
     },
     "Listen for “%@” while acting" : {
-      "comment" : "Settings: row title. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
+      "comment" : "Settings: row title. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escuchar “%@” mientras actúa"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "काम करते समय “%@” सुनें"
+          }
+        }
+      }
     },
     "listening for a sentence; off after two quiet minutes" : {
       "comment" : "Menu bar panel: Hands-free row while on.",
@@ -21888,7 +23854,21 @@
       }
     },
     "Morning brief" : {
-      "comment" : "Heading of the sheet that adds the Morning brief schedule."
+      "comment" : "Heading of the sheet that adds the Morning brief schedule.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumen matutino"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सुबह की ब्रीफ़"
+          }
+        }
+      }
     },
     "Morning brief…" : {
       "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift.",
@@ -22401,7 +24381,21 @@
       }
     },
     "Never included: the notes about you (your main Elf's %@)" : {
-      "comment" : "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated."
+      "comment" : "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nunca se incluyen: las notas sobre ti (el %@ de tu Elf principal)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कभी शामिल नहीं: आपके बारे में नोट्स (आपके मुख्य Elf की %@)"
+          }
+        }
+      }
     },
     "never run" : {
       "comment" : "Settings › Kits: a command that has never run.",
@@ -24790,7 +26784,21 @@
       }
     },
     "On-device English speech recognition isn't available on this Mac, so this can't listen." : {
-      "comment" : "Settings: why listening for a spoken stop can't work (no on-device English recognizer; the stop words are English)."
+      "comment" : "Settings: why listening for a spoken stop can't work (no on-device English recognizer; the stop words are English).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz en inglés en el dispositivo no está disponible en este Mac, así que no puede escuchar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस Mac पर ऑन-डिवाइस अंग्रेज़ी स्पीच रिकग्निशन उपलब्ध नहीं है, इसलिए यह सुन नहीं सकता."
+          }
+        }
+      }
     },
     "On-device model" : {
       "comment" : "Speech-to-text choice: a downloaded speech model on this Mac.\nVoice choice: a downloaded voice model.",
@@ -25745,7 +27753,21 @@
       }
     },
     "Open Usage and limits to choose." : {
-      "comment" : "Model switch banner: what to do next."
+      "comment" : "Model switch banner: what to do next.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Uso y límites para elegir."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुनने के लिए उपयोग और सीमाएँ खोलें."
+          }
+        }
+      }
     },
     "Open work" : {
       "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift.",
@@ -26213,7 +28235,21 @@
       }
     },
     "Or press Return in the popup, or just say “%@”." : {
-      "comment" : "Screen action approval panel: other ways to say yes. The argument is the English word to say (“go”): it is matched in English, so the app fills it in and it is never translated."
+      "comment" : "Screen action approval panel: other ways to say yes. The argument is the English word to say (“go”): it is matched in English, so the app fills it in and it is never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O pulsa Return en la ventana, o simplemente di “%@”."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "या पॉपअप में Return दबाएँ, या बस “%@” कहें."
+          }
+        }
+      }
     },
     "Or say “%@”. Stops by itself after a minute." : {
       "comment" : "Approval panel: the words the user can say to go ahead.",
@@ -29573,7 +31609,21 @@
       }
     },
     "Save a file where it can run or unlock things later" : {
-      "comment" : "Approval card title for a save into a protected place (SSH keys, login items, …)."
+      "comment" : "Approval card title for a save into a protected place (SSH keys, login items, …).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar un archivo donde puede ejecutar o desbloquear cosas más adelante"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऐसी जगह फ़ाइल सेव करें जहाँ से वह बाद में कुछ चला या अनलॉक कर सके"
+          }
+        }
+      }
     },
     "Save again" : {
       "comment" : "Connector row button that saves a reviewed command again.",
@@ -29719,6 +31769,18 @@
             "state" : "new",
             "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; chats with it only if you include them. The notes about you (your main Elf's %2$@), keys, its folder grants, changes and tasks are never exported."
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre lleva su configuración, %1$@, habilidades y archivos; los chats con él, solo si los incluyes. Las notas sobre ti (el %2$@ de tu Elf principal), las claves, sus permisos de carpetas, los cambios y las tareas nunca se exportan."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रखने या शेयर करने के लिए इस Elf को .elf फ़ाइल के रूप में सेव करें. इसमें हमेशा इसका कॉन्फ़िग, %1$@, स्किल्स और फ़ाइलें होती हैं; इसके साथ की चैट्स सिर्फ़ तब, जब आप उन्हें शामिल करें. आपके बारे में नोट्स (आपके मुख्य Elf की %2$@), API कीज़, इसकी फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते."
+          }
         }
       }
     },
@@ -29729,6 +31791,18 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; the notes about you (%2$@) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre lleva su configuración, %1$@, habilidades y archivos; las notas sobre ti (%2$@), salvo que las dejes fuera; los chats con él, solo si los incluyes. Las claves, sus permisos de carpetas, los cambios y las tareas nunca se exportan."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रखने या शेयर करने के लिए इस Elf को .elf फ़ाइल के रूप में सेव करें. इसमें हमेशा इसका कॉन्फ़िग, %1$@, स्किल्स और फ़ाइलें होती हैं; आपके बारे में नोट्स (%2$@), जब तक आप उन्हें बाहर न रखें; इसके साथ की चैट्स सिर्फ़ तब, जब आप उन्हें शामिल करें. API कीज़, इसकी फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते."
           }
         }
       }
@@ -29938,7 +32012,21 @@
       }
     },
     "Say “%@” instead of pressing Esc. Heard and recognized on this Mac only." : {
-      "comment" : "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated."
+      "comment" : "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di “%@” en lugar de Esc. Se oye y reconoce solo en este Mac."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc की जगह “%@” बोलें. सिर्फ़ इसी Mac पर सुना और पहचाना जाता है."
+          }
+        }
+      }
     },
     "Say “%@”, or answer the card in elfhub: click Allow, or type %@." : {
       "comment" : "Status pill when a spoken yes lacked the card's verb. “Allow” is the card's button. The first argument is the English words to say (“yes, run”), the second the English word to type (“allow”): both are matched in English, so the app fills them in and they are never translated.",
@@ -29947,6 +32035,18 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Say “%1$@”, or answer the card in elfhub: click Allow, or type %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di “%1$@” o responde a la tarjeta en elfhub: haz clic en Permitir o escribe %2$@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” बोलें, या elfhub में कार्ड का जवाब दें: “अनुमति दें” पर क्लिक करें, या %2$@ टाइप करें."
           }
         }
       }
@@ -30194,6 +32294,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Screen work (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Trabajo en pantalla (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Trabajo en pantalla (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन का काम (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन का काम (%lld)"
                 }
               }
             }
@@ -31379,6 +33515,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Show the built-in list (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Mostrar la lista integrada (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Mostrar la lista integrada (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "बिल्ट-इन सूची दिखाएँ (%lld)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "बिल्ट-इन सूची दिखाएँ (%lld)"
                 }
               }
             }
@@ -34197,6 +36369,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Esa imagen ocupa más de %lld MB. Elige una más pequeña."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Esa imagen ocupa más de %lld MB. Elige una más pequeña."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "यह तस्वीर %lld MB से बड़ी है. कोई छोटी तस्वीर चुनें."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "यह तस्वीर %lld MB से बड़ी है. कोई छोटी तस्वीर चुनें."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -34473,7 +36681,21 @@
       }
     },
     "The chats can't go in a .elf file: together with the files they're too large. Export without chats." : {
-      "comment" : "Elf export error: chats and files together are too large."
+      "comment" : "Elf export error: chats and files together are too large.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats no pueden ir en un archivo .elf: junto con los archivos son demasiado grandes. Exporta sin los chats."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चैट्स .elf फ़ाइल में नहीं जा सकतीं: फ़ाइलों के साथ मिलकर ये बहुत बड़ी हैं. चैट्स के बिना एक्सपोर्ट करें."
+          }
+        }
+      }
     },
     "The chosen speech model isn't downloaded. Download it again below, or choose another." : {
       "comment" : "Settings › Models: the chosen on-device speech model is missing.",
@@ -34733,11 +36955,61 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Los archivos no pueden ir en un archivo .elf: hay más de %lld."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Los archivos no pueden ir en un archivo .elf: hay más de %lld."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "फ़ाइलें .elf फ़ाइल में नहीं जा सकतीं: ये %lld से ज़्यादा हैं."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "फ़ाइलें .elf फ़ाइल में नहीं जा सकतीं: ये %lld से ज़्यादा हैं."
+                }
+              }
+            }
+          }
         }
       }
     },
     "The files can't go in a .elf file: together they're over 100 MB." : {
-      "comment" : "Elf export error: files are over 100 MB together."
+      "comment" : "Elf export error: files are over 100 MB together.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos no pueden ir en un archivo .elf: juntos superan los 100 MB."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ाइलें .elf फ़ाइल में नहीं जा सकतीं: कुल मिलाकर ये 100 MB से ज़्यादा हैं."
+          }
+        }
+      }
     },
     "The key was rejected (HTTP %lld)" : {
       "comment" : "Connection problem: the service refused the key.",
@@ -34772,6 +37044,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "The key works · %lld models."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "La clave funciona · %lld modelo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "La clave funciona · %lld modelos."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "API की काम कर रही है · %lld मॉडल."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "API की काम कर रही है · %lld मॉडल."
                 }
               }
             }
@@ -34848,7 +37156,21 @@
       }
     },
     "The Mac went to sleep, so I stopped there. Say “%@” when you want me to pick it up." : {
-      "comment" : "Elf's fixed reply, shown and spoken, when the Mac slept during screen work. The argument is the English word that resumes the work (“continue”): it is matched in English, so the app fills it in and it is never translated."
+      "comment" : "Elf's fixed reply, shown and spoken, when the Mac slept during screen work. The argument is the English word that resumes the work (“continue”): it is matched in English, so the app fills it in and it is never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac se puso en reposo, así que me detuve ahí. Di “%@” cuando quieras que siga."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac स्लीप में चला गया, इसलिए मैं वहीं रुक गया. जब आप चाहें कि मैं आगे बढ़ूँ, तो “%@” कहें."
+          }
+        }
+      }
     },
     "The main Elf can't be deleted. You can rename it instead." : {
       "comment" : "Error when the user tries to delete the main Elf.",
@@ -35482,6 +37804,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el servicio de inicio de sesión no respondió en %lld segundo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el servicio de inicio de sesión no respondió en %lld segundos."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "साइन-इन सेवा ने %lld सेकंड में जवाब नहीं दिया."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "साइन-इन सेवा ने %lld सेकंड में जवाब नहीं दिया."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -35501,6 +37859,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "the sign-in service took too long to answer (over %lld minutes in all), so the sign-in stopped."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el servicio de inicio de sesión tardó demasiado en responder (más de %lld minuto en total), así que se detuvo el inicio de sesión."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "el servicio de inicio de sesión tardó demasiado en responder (más de %lld minutos en total), así que se detuvo el inicio de sesión."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "साइन-इन सेवा ने जवाब देने में बहुत देर लगाई (कुल मिलाकर %lld मिनट से ज़्यादा), इसलिए साइन-इन रुक गया."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "साइन-इन सेवा ने जवाब देने में बहुत देर लगाई (कुल मिलाकर %lld मिनट से ज़्यादा), इसलिए साइन-इन रुक गया."
                 }
               }
             }
@@ -35934,7 +38328,21 @@
       }
     },
     "This .kit has no %@ describing it." : {
-      "comment" : "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated."
+      "comment" : "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este .kit no tiene un %@ que lo describa."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस .kit में इसका ब्योरा देने वाली %@ नहीं है."
+          }
+        }
+      }
     },
     "This .kit has too many files." : {
       "comment" : "Kit import error: the .kit has too many files.",
@@ -36090,7 +38498,21 @@
       }
     },
     "This deletes every note in %@." : {
-      "comment" : "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
+      "comment" : "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto borra todas las notas de %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इससे %@ का हर नोट डिलीट हो जाता है."
+          }
+        }
+      }
     },
     "This downloads the newest version of %@ each time it starts, so its code can change. Pin a version to keep it the same." : {
       "comment" : "Connector add card: warning about an unpinned package; the argument is the package.",
@@ -36125,6 +38547,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "This Elf already has %lld schedules. Delete some first."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Este Elf ya tiene %lld programación. Elimínala primero."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Este Elf ya tiene %lld programaciones. Elimina alguna primero."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इस Elf का पहले से %lld शेड्यूल है. पहले उसे डिलीट करें."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इस Elf के पहले से %lld शेड्यूल हैं. पहले कुछ डिलीट करें."
                 }
               }
             }
@@ -36173,7 +38631,21 @@
       }
     },
     "This Elf's %@ couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again." : {
-      "comment" : "Error saving an Elf when its elf.json file is broken. File names in the arguments (elf.json) are filled in by the app: never translated."
+      "comment" : "Error saving an Elf when its elf.json file is broken. File names in the arguments (elf.json) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el %@ de este Elf, así que no se guardó nada encima. Arregla el archivo (Mostrar en Finder) o muévelo, y vuelve a intentarlo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस Elf की %@ पढ़ी नहीं जा सकी, इसलिए उसके ऊपर कुछ सेव नहीं किया गया. फ़ाइल ठीक करें (Finder में दिखाएँ) या उसे हटा दें, फिर से कोशिश करें."
+          }
+        }
+      }
     },
     "This Elf's folder is gone." : {
       "comment" : "Undo of an Elf's change: the Elf's folder was deleted.",
@@ -36626,6 +39098,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Este Mac tiene %lld GB de memoria. Los modelos funcionan sin conexión una vez descargados."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Este Mac tiene %lld GB de memoria. Los modelos funcionan sin conexión una vez descargados."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इस Mac में %lld GB मेमोरी है. डाउनलोड होने के बाद मॉडल पूरी तरह ऑफ़लाइन चलते हैं."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "इस Mac में %lld GB मेमोरी है. डाउनलोड होने के बाद मॉडल पूरी तरह ऑफ़लाइन चलते हैं."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -36976,7 +39484,21 @@
       }
     },
     "This replaces %@ with the soul a new Elf starts with." : {
-      "comment" : "Elf settings: confirmation message before resetting soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
+      "comment" : "Elf settings: confirmation message before resetting soul.md. File names in the arguments (soul.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto sustituye %@ por el alma con la que empieza un Elf nuevo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इससे %@ की जगह वह soul आ जाता है जिससे एक नया Elf शुरू होता है."
+          }
+        }
+      }
     },
     "This repo has no MLX weights (.safetensors files), so we can't run it. Look for an MLX version of the model." : {
       "comment" : "On-device models: error when the model has no MLX weights.",
@@ -38603,6 +41125,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta %1$lld pasos y %2$@ de trabajo en la pantalla por solicitud, compartidos por todas las partes que pasa un Elf, más hasta %#@minutes@ de espera para que algo cargue o termine (esperar no gasta pasos, y lo que piensa el modelo no cuenta). Pulsa Esc para detenerlo cuando quieras. Más pasos pueden suponer más uso del modelo."
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minuto"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minutos"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर अनुरोध पर स्क्रीन पर %1$lld स्टेप और %2$@ तक का काम, जो Elf के सौंपे हर हिस्से में बँटता है, और साथ में चीज़ों के लोड या पूरा होने का %#@minutes@ तक इंतज़ार (इंतज़ार में कोई स्टेप नहीं लगता, और मॉडल का सोचना नहीं गिना जाता). किसी भी समय रोकने के लिए Esc दबाएँ. ज़्यादा स्टेप का मतलब मॉडल का ज़्यादा उपयोग हो सकता है."
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मिनट"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg मिनट"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -38636,6 +41214,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta %#@steps@ y %2$@ de trabajo por solicitud."
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg paso"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg pasos"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर अनुरोध पर %#@steps@ और %2$@ तक का काम."
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg स्टेप"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg स्टेप"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -38655,6 +41289,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Up to %lld, each under 50 characters. Saved on this Mac only."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hasta %lld, cada una de menos de 50 caracteres. Se guardan solo en este Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hasta %lld, cada una de menos de 50 caracteres. Se guardan solo en este Mac."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ज़्यादा से ज़्यादा %lld, हर एक 50 कैरेक्टर से कम. सिर्फ़ इस Mac पर सेव."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ज़्यादा से ज़्यादा %lld, हर एक 50 कैरेक्टर से कम. सिर्फ़ इस Mac पर सेव."
                 }
               }
             }
@@ -38998,7 +41668,21 @@
       }
     },
     "Use a tool from one of your connectors" : {
-      "comment" : "Approval card title for a connector tool call."
+      "comment" : "Approval card title for a connector tool call.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar una herramienta de uno de tus conectores"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपने किसी कनेक्टर का टूल इस्तेमाल करें"
+          }
+        }
+      }
     },
     "Use ChatGPT plan" : {
       "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift.",
@@ -39782,6 +42466,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "waiting %lld s for the screen"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "esperando %lld s a la pantalla"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "esperando %lld s a la pantalla"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन के लिए %lld सेकंड से इंतज़ार"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्क्रीन के लिए %lld सेकंड से इंतज़ार"
                 }
               }
             }
@@ -40839,7 +43559,21 @@
       }
     },
     "While elfhub works on your screen step by step, you can say any of these English words instead of pressing Esc: %@. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile." : {
-      "comment" : "Settings: info of the spoken-stop row. The argument is the list of English words the app listens for (“stop”, “cancel”, …): they are matched in English, so the app fills them in and they are never translated."
+      "comment" : "Settings: info of the spoken-stop row. The argument is the list of English words the app listens for (“stop”, “cancel”, …): they are matched in English, so the app fills them in and they are never translated.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras elfhub trabaja en tu pantalla paso a paso, puedes decir cualquiera de estas palabras en inglés en vez de pulsar Esc: %@. El micrófono solo está activo durante esas ejecuciones, y lo que oye se reconoce en este Mac y nunca se envía a ningún sitio. Los auriculares Bluetooth pueden cambiar a su micrófono de llamadas mientras tanto."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब elfhub आपकी स्क्रीन पर स्टेप-दर-स्टेप काम करता है, तो आप Esc दबाने की जगह इनमें से कोई भी अंग्रेज़ी शब्द बोल सकते हैं: %@. माइक्रोफ़ोन सिर्फ़ उन रन के दौरान चालू रहता है, और जो वह सुनता है वह इसी Mac पर पहचाना जाता है, कहीं भेजा नहीं जाता. इस दौरान Bluetooth हेडसेट अपने कॉल माइक्रोफ़ोन पर जा सकते हैं."
+          }
+        }
+      }
     },
     "Whisper / OpenAI-compatible" : {
       "comment" : "Speech-to-text choice: a Whisper or OpenAI-compatible service.",
@@ -41201,6 +43935,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Funciona mejor con %lld GB de memoria"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Funciona mejor con %lld GB de memoria"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld GB मेमोरी के साथ सबसे अच्छा चलता है"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld GB मेमोरी के साथ सबसे अच्छा चलता है"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -41343,6 +44113,42 @@
               }
             }
           }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "puedes añadir %lld conector como máximo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "puedes añadir %lld conectores como máximo."
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आप ज़्यादा से ज़्यादा %lld कनेक्टर जोड़ सकते हैं."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आप ज़्यादा से ज़्यादा %lld कनेक्टर जोड़ सकते हैं."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -41481,6 +44287,42 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "You stopped it here, after %lld steps on screen"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Lo detuviste aquí, tras %lld paso en la pantalla"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Lo detuviste aquí, tras %lld pasos en la pantalla"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आपने इसे यहाँ रोका, स्क्रीन पर %lld स्टेप के बाद"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "आपने इसे यहाँ रोका, स्क्रीन पर %lld स्टेप के बाद"
                 }
               }
             }
@@ -41637,6 +44479,62 @@
               }
             }
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has usado el %#@percent@ de tu límite mensual de %2$@."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपने अपनी %2$@ की मासिक सीमा का %#@percent@ इस्तेमाल कर लिया है."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -41647,6 +44545,62 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You've used %#@percent@ of your monthly spend limit."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has usado el %#@percent@ de tu límite de gasto mensual."
+          },
+          "substitutions" : {
+            "percent" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg%%"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपने अपनी मासिक खर्च सीमा का %#@percent@ इस्तेमाल कर लिया है."
           },
           "substitutions" : {
             "percent" : {
