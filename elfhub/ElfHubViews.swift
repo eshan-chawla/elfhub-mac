@@ -1764,11 +1764,11 @@ private struct ElfBehaviourSection: View {
             SettingsToggleRow(
                 iconName: "terminal",
                 title: "Can run commands",
-                detail: "Asks before each one unless you allowed those exact words.",
-                info: "Runs in its files folder or a folder you shared for changes, with none of elfhub's keys. Commands you allow (plain words only, like “git status”, or “ls *” for any further words) run without asking, but never after the Elf read something from outside: then it asks again. A line with a pipe, ;, &&, $ or a redirection always asks.",
+                detail: "Asks before each one unless you allowed it. Off forgets what you allowed.",
+                info: "Runs in its files folder or a folder you shared for changes, with none of elfhub's keys. Commands you allow (plain words only, like “git status”, or “ls *” for any further words that aren't options) run without asking, but never after the Elf read something from outside, nor where it changed files after reading it: then it asks again. Switching this off forgets the commands you allowed. A line with a pipe, ;, &&, $ or a redirection always asks.",
                 isOn: Binding(
                     get: { elfEditor.elf.configuration.capabilities.isCommandsEnabled },
-                    set: { isCommandsEnabled in try? elfEditor.updateCapabilities { $0.commandsEnabled = isCommandsEnabled } }
+                    set: { isCommandsEnabled in try? ElfCommandSwitch.setCommandsEnabled(isCommandsEnabled, elfEditor: elfEditor) }
                 )
             )
             if elfEditor.elf.configuration.capabilities.isCommandsEnabled {

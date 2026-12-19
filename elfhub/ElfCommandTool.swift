@@ -503,6 +503,18 @@ struct RunCommandTool: ElfTool {
     }
 }
 
+/// The Elf's "Can run commands" switch: off also forgets every allowed
+/// command pattern, so switching it on again starts with none.
+@MainActor
+enum ElfCommandSwitch {
+    static func setCommandsEnabled(_ isCommandsEnabled: Bool, elfEditor: ElfEditor) throws {
+        try elfEditor.updateCapabilities { $0.commandsEnabled = isCommandsEnabled }
+        if !isCommandsEnabled {
+            try CommandPatternAllowList(home: elfEditor.home).removeAll()
+        }
+    }
+}
+
 /// The command tool for an Elf whose switch is on; none otherwise.
 @MainActor
 enum ElfCommandTools {

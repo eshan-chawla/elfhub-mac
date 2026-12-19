@@ -753,6 +753,21 @@ struct ElfCommandToolTests {
         #expect(fixture.outputFileTexts().isEmpty, "nothing ran")
     }
 
+    /// Review nit: switching commands off forgets every allowed pattern.
+    @Test func switchingCommandsOffForgetsAllowedPatterns() throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let allowList = CommandPatternAllowList(home: fixture.juniper.home)
+        try allowList.add(patternText: "git status")
+        try allowList.add(patternText: "ls *")
+        let elfEditor = try ElfEditor(elfIdentifier: "juniper", elfManager: fixture.approvalFixture.elfManager)
+        try ElfCommandSwitch.setCommandsEnabled(true, elfEditor: elfEditor)
+        #expect(allowList.patterns().count == 2)
+        try ElfCommandSwitch.setCommandsEnabled(false, elfEditor: elfEditor)
+        #expect(allowList.patterns().isEmpty)
+        #expect(!fixture.approvalFixture.elfManager.elf(withIdentifier: "juniper")!.configuration.capabilities.isCommandsEnabled)
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {

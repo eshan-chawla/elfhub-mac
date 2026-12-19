@@ -437,6 +437,14 @@ nonisolated struct CommandPatternAllowList {
             .compactMap { try? jsonDecoder.decode(CommandPattern.self, from: $0.encodedPattern) }
     }
 
+    /// Every allowed command pattern goes (the "Can run commands" switch went off).
+    func removeAll() throws {
+        let alwaysAllowStore = ElfEffectAlwaysAllowStore(home: home)
+        for commandEntry in alwaysAllowStore.entries() where commandEntry.kind == RunCommandEffect.kind {
+            try alwaysAllowStore.revoke(commandEntry)
+        }
+    }
+
     /// The user's own pattern, typed in the Elf's settings.
     @discardableResult
     func add(patternText: String) throws -> CommandPattern {
