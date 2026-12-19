@@ -127,6 +127,12 @@ final class NotepadPanelManager {
         }
     }
 
+    /// Where the notepad's window is, when one is open: cards on screen
+    /// open beside it, never on top of it.
+    var notepadWindowFrame: CGRect? {
+        notepadPanel?.frame
+    }
+
     func closeNotepad() {
         notepadPanel?.orderOut(nil)
         notepadPanel = nil
@@ -250,16 +256,16 @@ final class NotepadPanelManager {
 }
 
 /// Borderless panels can't become key by default; this one must, so its
-/// text can be selected and copied with ⌘C.
-private final class NotepadPanel: NSPanel {
+/// text can be selected and copied with ⌘C. Cards on screen use it too.
+final class NotepadPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
 /// The panel never activates elfhub, so almost every click on it lands
 /// while the user is in another app. Without this, AppKit spends that first
 /// click making the panel key and the header drag (or a button) only works
-/// on a second try.
-private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+/// on a second try. Cards on screen use it too.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

@@ -82,6 +82,19 @@ enum CompanionEvent {
     /// The next line (markdown) of the open notepad, shown as elfhub starts
     /// the sentence about it.
     case notepadLineWritten(String)
+    /// A spoken reply's checklist, table, chart or picture card opens on
+    /// screen (`ScreenCardsController`), as the voice mentions it. It stays
+    /// until the user closes it or presses Esc (`allGuidanceDismissed`);
+    /// turns never touch it.
+    case replyCardShownOnScreen(ScreenReplyCard)
+    /// The screen agent began a run on the screen: cards on screen step
+    /// aside (hidden, kept) so they're not in its way.
+    case computerUseRunStarted
+    /// The run ended: hidden cards come back where they were.
+    case computerUseRunFinished
+    /// Esc while cards on screen were all there was to stop: only cards
+    /// close (`ScreenCardStack.closeCardsOnEscape`), nothing else is touched.
+    case screenCardsDismissedOnEscape
     /// Everything heard so far in this take (push-to-talk or Dictate), shown
     /// under the pill's words as it's heard.
     case heardTextUpdated(String)
@@ -544,6 +557,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
         case .notepadOpened, .notepadLineWritten:
             // The notepad has its own window (NotepadPanelManager).
+            break
+
+        case .replyCardShownOnScreen, .computerUseRunStarted, .computerUseRunFinished, .screenCardsDismissedOnEscape:
+            // Cards on screen have their own windows (ScreenCardPanelManager).
             break
 
         case let .heardTextUpdated(text):

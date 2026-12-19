@@ -13,6 +13,8 @@
 //  A sentence can carry an action to run as it starts (showing the notepad
 //  line it talks about). Stopping runs the actions of sentences that never
 //  played, so nothing that was written goes missing when speech is cut off.
+//  An action that belongs to the sentence being heard (opening the card it
+//  mentions) runs only when the sentence really plays, never when it is cut.
 //
 
 import Foundation
@@ -58,8 +60,10 @@ final class StreamingSpeechPlayer {
     private let onDeviceFallbackProvider: SpeechSynthesisProvider
     private var sentenceContinuation: AsyncStream<QueuedSentence>.Continuation?
     /// Start actions of the current utterance's sentences that haven't
-    /// started yet, in order.
-    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void)] = []
+    /// started yet, in order. `runsWhenSpeechIsCutOff` is false for an
+    /// action that only makes sense once the sentence is heard: stopping
+    /// drops it instead of running it.
+    private var pendingSentenceStartActions: [(sentenceIdentifier: UUID, action: () -> Void, runsWhenSpeechIsCutOff: Bool)] = []
     private var playbackTask: Task<Void, Never>?
     private var activeSpeechProvider: SpeechSynthesisProvider?
     /// Identifies the current utterance so a stopped one finishing late can't
@@ -110,22 +114,30 @@ final class StreamingSpeechPlayer {
 
     /// Queues a sentence. `onSentenceStarted` runs right before it plays —
     /// or when speech is stopped first. `onSentencePlayed` gets the speech it
-    /// plays with, only if it plays.
+    /// plays with, only if it plays. `onlyWhenSentencePlays` runs right
+    /// before it plays (after `onSentenceStarted`) and never otherwise: when
+    /// speech is stopped first, or there is no utterance to join, it is
+    /// dropped, so what the sentence announces never shows up unsaid.
     func enqueue(
         sentence: String,
         onSentenceStarted: (() -> Void)? = nil,
-        onSentencePlayed: ((PreparedSpeech?) -> Void)? = nil
+        onSentencePlayed: ((PreparedSpeech?) -> Void)? = nil,
+        onlyWhenSentencePlays: (() -> Void)? = nil
     ) {
         let trimmedSentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSentence.isEmpty || onSentenceStarted != nil else { return }
+        guard !trimmedSentence.isEmpty || onSentenceStarted != nil || onlyWhenSentencePlays != nil else { return }
         guard let sentenceContinuation else {
-            // No utterance to join: show what this sentence carries now.
+            // No utterance to join (speech was stopped): show what this
+            // sentence carries now; what waits for it to be heard never runs.
             onSentenceStarted?()
             return
         }
         let queuedSentence = QueuedSentence(text: trimmedSentence, onPlayed: onSentencePlayed)
         if let onSentenceStarted {
-            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted))
+            pendingSentenceStartActions.append((queuedSentence.identifier, onSentenceStarted, true))
+        }
+        if let onlyWhenSentencePlays {
+            pendingSentenceStartActions.append((queuedSentence.identifier, onlyWhenSentencePlays, false))
         }
         sentenceContinuation.yield(queuedSentence)
     }
@@ -241,18 +253,22 @@ final class StreamingSpeechPlayer {
         utteranceEndedAction?()
     }
 
-    private func runSentenceStartAction(ofSentenceWithIdentifier sentenceIdentifier: UUID) {
-        guard let pendingActionIndex = pendingSentenceStartActions.firstIndex(where: { $0.sentenceIdentifier == sentenceIdentifier }) else {
-            return
+    /// The sentence is about to play: all its start actions run, in order.
+    private func runSentenceStartActions(ofSentenceWithIdentifier sentenceIdentifier: UUID) {
+        let actionsOfThisSentence = pendingSentenceStartActions.filter { $0.sentenceIdentifier == sentenceIdentifier }
+        pendingSentenceStartActions.removeAll { $0.sentenceIdentifier == sentenceIdentifier }
+        for sentenceStartAction in actionsOfThisSentence {
+            sentenceStartAction.action()
         }
-        let pendingSentenceStartAction = pendingSentenceStartActions.remove(at: pendingActionIndex)
-        pendingSentenceStartAction.action()
     }
 
+    /// Speech was cut off: the actions of sentences that never played run
+    /// now (their notepad lines still show), except those that wait for
+    /// their sentence to be heard, which are dropped.
     private func runPendingSentenceStartActions() {
         let pendingActions = pendingSentenceStartActions
         pendingSentenceStartActions.removeAll()
-        for pendingSentenceStartAction in pendingActions {
+        for pendingSentenceStartAction in pendingActions where pendingSentenceStartAction.runsWhenSpeechIsCutOff {
             pendingSentenceStartAction.action()
         }
     }
@@ -300,7 +316,7 @@ final class StreamingSpeechPlayer {
             }
             currentSentence.onPlayed?(preparedSpeech)
 
-            runSentenceStartAction(ofSentenceWithIdentifier: currentSentence.identifier)
+            runSentenceStartActions(ofSentenceWithIdentifier: currentSentence.identifier)
             if preparedSpeech != nil, !hasAnnouncedSpeechStart {
                 hasAnnouncedSpeechStart = true
                 onSpeechStarted?()
@@ -379,17 +395,34 @@ final class StreamingSpeechPlayer {
 /// them as they're said), the reply's text as an unspoken caption when the
 /// voice is off, and notepad lines shown as the sentence after them starts —
 /// or as soon as they arrive when the voice is off. Tags never reach speech
-/// or captions.
+/// or captions. In a spoken turn (`replyCardPlace` `.screen`), each
+/// checklist, table, chart or picture card that parses opens on screen as
+/// the sentence mentioning it ("(the table is on screen)", said where its
+/// fence closes) starts; one that won't open is said to be in the chat.
 @MainActor
 final class StreamingReplyPresenter {
     private let companionEventBus: CompanionEventBus
     private let streamingSpeechPlayer: StreamingSpeechPlayer
     private let speaksReply: Bool
     private let notepadItemRevealer: NotepadItemRevealer
+    /// Where this reply's cards are shown: on screen for a spoken turn, in
+    /// the chat for a typed one. Decides what the voice says for a card.
+    private let replyCardPlace: ReplyCardPlace
+    /// Hands this reply's on-screen cards out; nil when its cards stay in
+    /// the chat.
+    private let replyCardScreenRevealer: ReplyCardScreenRevealer?
+    /// False while a card shown now wouldn't open (no screen to put it on).
+    private let screenCardsCanOpen: () -> Bool
+    /// Where each card of the reply is shown, by its place among the
+    /// reply's cards, decided once as its fence closes, so the voice, the
+    /// captions and the screen agree.
+    private var decidedReplyCardPlaces: [Int: ReplyCardPlace] = [:]
+    /// Cards decided to go on screen, waiting for their mention.
+    private var screenReplyCardsAwaitingTheirMention: [Int: ScreenReplyCard] = [:]
     private var sentenceSegmenter = SpokenSentenceSegmenter()
     /// One per presenter, so each reply starts outside any code fence. Speech
     /// and the player's live captions both read the sentences it returns.
-    private var speakableMarkdownFilter = SpeakableMarkdownFilter()
+    private var speakableMarkdownFilter: SpeakableMarkdownFilter
     private var rawReplyText = ""
 
     /// On when spoken updates are off and the Elf may hand screen work over
@@ -411,10 +444,18 @@ final class StreamingReplyPresenter {
     let speechRecording: ReplySpeechRecording?
 
     /// Pass nil as the speech provider for caption-only (voice off).
+    /// `replyCardFileLocator` is where a picture card on screen may find its
+    /// file (the speaking Elf's folder); `screenCardsCanOpen` whether a card
+    /// would open on screen now; `replyIdentifier` the turn's reply, the same
+    /// for a fallback model's answer, so a card already shown isn't again.
     init(
         companionEventBus: CompanionEventBus,
         streamingSpeechPlayer: StreamingSpeechPlayer,
-        speechProvider: SpeechSynthesisProvider?
+        speechProvider: SpeechSynthesisProvider?,
+        replyCardPlace: ReplyCardPlace = .chat,
+        replyCardFileLocator: ReplyCardFileLocator = .none,
+        screenCardsCanOpen: @escaping () -> Bool = { true },
+        replyIdentifier: UUID = UUID()
     ) {
         self.companionEventBus = companionEventBus
         self.streamingSpeechPlayer = streamingSpeechPlayer
@@ -422,6 +463,16 @@ final class StreamingReplyPresenter {
         self.notepadItemRevealer = NotepadItemRevealer(companionEventBus: companionEventBus)
         let speechRecording = speechProvider == nil ? nil : ReplySpeechRecording()
         self.speechRecording = speechRecording
+        self.replyCardPlace = replyCardPlace
+        self.speakableMarkdownFilter = SpeakableMarkdownFilter(replyCardPlace: replyCardPlace)
+        self.replyCardScreenRevealer = replyCardPlace == .screen
+            ? ReplyCardScreenRevealer(
+                companionEventBus: companionEventBus,
+                replyCardFileLocator: replyCardFileLocator,
+                replyIdentifier: replyIdentifier
+            )
+            : nil
+        self.screenCardsCanOpen = screenCardsCanOpen
         if let speechProvider {
             streamingSpeechPlayer.startUtterance(using: speechProvider, onUtteranceEnded: { speechRecording?.finish() })
             // The reply's marks will wait for their sentences.
@@ -437,7 +488,7 @@ final class StreamingReplyPresenter {
         // Spoken replies are captioned by the player as they're said, so the
         // text never runs ahead of the voice; unspoken ones show as written.
         if !speaksReply {
-            let unspokenCaption = Self.captionWithoutMarkdownMarks(
+            let unspokenCaption = captionWithoutMarkdownMarks(
                 SpokenSentenceSegmenter.speakableText(fromPartialResponse: rawReplyText)
             )
             if !unspokenCaption.isEmpty {
@@ -474,7 +525,7 @@ final class StreamingReplyPresenter {
         if speaksReply {
             streamingSpeechPlayer.finishUtterance()
         }
-        let finalCaption = Self.captionWithoutMarkdownMarks(finalSpokenText)
+        let finalCaption = captionWithoutMarkdownMarks(finalSpokenText)
         if !speaksReply && !finalCaption.isEmpty {
             companionEventBus.emit(.unspokenCaptionAvailable(finalCaption))
         }
@@ -483,6 +534,10 @@ final class StreamingReplyPresenter {
     /// The turn failed or was interrupted: stop any partial speech, but keep
     /// every notepad line already written — the chat saves them too.
     func abandon() {
+        // Cards not yet on screen stay only in the chat: after Esc nothing
+        // new appears (even from sentences whose start actions run as speech
+        // is cut off below).
+        replyCardScreenRevealer?.stopRevealing()
         // Held sentences are never said after Esc; their notepad lines are
         // shown with the rest below.
         heldSpokenSentenceSegments.removeAll()
@@ -524,12 +579,17 @@ final class StreamingReplyPresenter {
         }
     }
 
-    /// Queues one sentence to be said, its notepad lines shown as it starts
-    /// and its audio kept in the reply's recording as it plays. Captures the
-    /// revealer and recording, not this presenter: the player may run these
-    /// after the turn (and this presenter) is done.
-    private func enqueueForSpeech(_ spokenSentenceSegment: SpokenSentenceSegment) {
+    /// Queues one sentence to be said, its notepad lines shown as it starts,
+    /// the cards it mentions opened on screen as it starts (only if it is
+    /// really said) and its audio kept in the reply's recording as it plays.
+    /// Captures the revealers and recording, not this presenter: the player
+    /// may run these after the turn (and this presenter) is done.
+    private func enqueueForSpeech(
+        _ spokenSentenceSegment: SpokenSentenceSegment,
+        screenCardsMentioned: [ScreenReplyCard] = []
+    ) {
         let notepadItemRevealer = self.notepadItemRevealer
+        let replyCardScreenRevealer = self.replyCardScreenRevealer
         let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
         let trimmedSentence = spokenSentenceSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
         var onSentencePlayed: ((PreparedSpeech?) -> Void)?
@@ -542,7 +602,14 @@ final class StreamingReplyPresenter {
         streamingSpeechPlayer.enqueue(
             sentence: spokenSentenceSegment.text,
             onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) },
-            onSentencePlayed: onSentencePlayed
+            onSentencePlayed: onSentencePlayed,
+            // As its mention starts, and only if it is really said: a reply
+            // cut off before then (Esc, push-to-talk, a typed message, the
+            // Dictate key, the voice switched off) leaves the card in the
+            // chat, never on screen.
+            onlyWhenSentencePlays: screenCardsMentioned.isEmpty
+                ? nil
+                : { replyCardScreenRevealer?.reveal(screenCardsMentioned) }
         )
     }
 
@@ -554,20 +621,67 @@ final class StreamingReplyPresenter {
 
     /// A caption shown as written: its markdown marks removed with a filter
     /// of its own, since the whole text so far is filtered again each time.
-    private static func captionWithoutMarkdownMarks(_ caption: String) -> String {
-        SpeakableMarkdownFilter.captionText(fromMarkdown: caption)
+    private func captionWithoutMarkdownMarks(_ caption: String) -> String {
+        SpeakableMarkdownFilter.captionText(
+            fromMarkdown: caption,
+            replyCardPlace: replyCardPlace,
+            replyCardPlaceDecision: { [unowned self] cardKind, cardIndexInReply in
+                placeOfClosedReplyCard(ofKind: cardKind, atIndexInReply: cardIndexInReply)
+            }
+        )
+    }
+
+    /// Where a card whose fence has just closed is shown, decided once: on
+    /// screen only in a spoken turn, for a kind shown there, when its JSON
+    /// parses within the limits (by the chat's own parser, on the text the
+    /// voice reads), the reply hasn't been stopped and there is a screen to
+    /// open it on; otherwise in the chat, where it shows as a card or text.
+    private func placeOfClosedReplyCard(ofKind cardKind: ReplyCardKind, atIndexInReply cardIndexInReply: Int) -> ReplyCardPlace {
+        if let decidedPlace = decidedReplyCardPlaces[cardIndexInReply] { return decidedPlace }
+        let placeForItsKind = replyCardPlace.place(forCardOfKind: cardKind)
+        guard placeForItsKind == .screen, let replyCardScreenRevealer else { return placeForItsKind }
+        let closedCardBlocks = ReplyCardParser.closedCardBlocks(
+            fromReplyMarkdown: SpokenSentenceSegmenter.speakableText(fromPartialResponse: rawReplyText)
+        )
+        let closedCard = closedCardBlocks.indices.contains(cardIndexInReply) && closedCardBlocks[cardIndexInReply].kind == cardKind
+            ? closedCardBlocks[cardIndexInReply].replyCard
+            : nil
+        var decidedPlace = ReplyCardPlace.chat
+        if let closedCard, !replyCardScreenRevealer.hasStopped, screenCardsCanOpen() {
+            decidedPlace = .screen
+            screenReplyCardsAwaitingTheirMention[cardIndexInReply] = replyCardScreenRevealer.screenReplyCard(
+                for: closedCard,
+                cardIndexInReply: cardIndexInReply
+            )
+        }
+        decidedReplyCardPlaces[cardIndexInReply] = decidedPlace
+        return decidedPlace
+    }
+
+    /// The cards to open on screen with the sentence just filtered: those
+    /// whose fences closed in it and that were decided to go on screen.
+    private func takeScreenCardsMentionedInTheSentenceJustFiltered() -> [ScreenReplyCard] {
+        speakableMarkdownFilter.takeClosedReplyCardIndices().compactMap { cardIndexInReply in
+            screenReplyCardsAwaitingTheirMention.removeValue(forKey: cardIndexInReply)
+        }
     }
 
     private func present(_ spokenSentenceSegments: [SpokenSentenceSegment]) {
         for segmentWithMarkdown in spokenSentenceSegments {
             // Filtered here, in reply order, before a sentence can be held, so
-            // the fence state follows the reply and held sentences are already clean.
+            // the fence state follows the reply and held sentences are already
+            // clean. Filtered with the voice off too: it finds the cards.
+            let speakableText = speakableMarkdownFilter.speakableText(
+                fromMarkdown: segmentWithMarkdown.text,
+                startsAtLineStart: segmentWithMarkdown.startsAtLineStart,
+                replyCardPlaceDecision: { [unowned self] cardKind, cardIndexInReply in
+                    placeOfClosedReplyCard(ofKind: cardKind, atIndexInReply: cardIndexInReply)
+                }
+            )
+            let screenCardsMentioned = takeScreenCardsMentionedInTheSentenceJustFiltered()
             let spokenSentenceSegment = speaksReply
                 ? SpokenSentenceSegment(
-                    text: speakableMarkdownFilter.speakableText(
-                        fromMarkdown: segmentWithMarkdown.text,
-                        startsAtLineStart: segmentWithMarkdown.startsAtLineStart
-                    ),
+                    text: speakableText,
                     notepadItemsToShowFirst: segmentWithMarkdown.notepadItemsToShowFirst,
                     startsAtLineStart: segmentWithMarkdown.startsAtLineStart
                 )
@@ -575,10 +689,13 @@ final class StreamingReplyPresenter {
             let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
             if speaksReply && holdsSpeechForScreenWork {
                 heldSpokenSentenceSegments.append(spokenSentenceSegment)
+                // The held words may never be said: the cards open now.
+                replyCardScreenRevealer?.reveal(screenCardsMentioned)
             } else if speaksReply {
-                enqueueForSpeech(spokenSentenceSegment)
+                enqueueForSpeech(spokenSentenceSegment, screenCardsMentioned: screenCardsMentioned)
             } else {
                 notepadItemRevealer.reveal(notepadItems)
+                replyCardScreenRevealer?.reveal(screenCardsMentioned)
             }
         }
     }

@@ -443,12 +443,30 @@ One entry per test file, with what it covers.
   pages, executables and folders are only shown in Finder; a file swapped for a link leading out is refused when asked again),
   `ReplyCardSourceLinkTests` (only http(s) with a host and no user opens; the host shown whole and the path apart; a look-alike
   or encoded host shown and opened in punycode; parsing keeps text only), `ReplyCardSpeechTests` (a card is never read aloud,
-  only its kind's mention of where it is shown, also across sentences, with ``` mid-line in a cell from the real sentence
+  only its kind's mention of where it is shown, said where its fence closes, also across sentences, with ``` mid-line in a cell from the real sentence
   splitter, and in captions; only a line that is exactly ``` closes a card), `ReplyCardChartColorTests` (no chart series is blue
   or orange; one series is the neutral ink), `ReplyCardViewSourceTests` (only `ReplyCardText` is selectable; the card files never
   use `FileManager`), `ReplyCardTitleRequestTests` (the chat-title request carries a card's mention, never its JSON),
   `ReplyCardHistoryTests` (a saved chat keeps the raw markdown and its cards parse again), `ReplyCardPromptTests` (cards told on
   every turn; every prompt example parses as a card)
+- `ScreenCardTests` — `ScreenCardStackTests` (a dragged card stays put through other cards, growth and ticks until closed; never
+  taller than its limit; the cap of 3 closes the oldest first; close all; ticks flip one item, only on checklists, and write back as
+  a checklist), `ScreenCardPlacementTests` (top right of its display, never over the notepad or another card, inside the screen
+  when full or too tall), `ScreenCardsControllerTests` (the event opens a card, Esc closes all but a checklist the user ticked,
+  only the user's own ticks count, Esc with only cards closes only the cards (`escapeResponse`), cards hidden during a screen
+  agent run and back after, a card of a reply already shown never again, a new card may take the place of the one the cap closes,
+  turns leave cards where they are, the cap, one card per id, close one, no screen no card; Esc watched while a card is open),
+  `ClosedReplyCardBlockTests` (closed card blocks in order, with their card when it parses), `ScreenCardPresenterTests` (a spoken
+  turn's card goes on screen once, as its mention starts and in order; nothing said at the opening fence; malformed, over-limit or
+  no-screen cards said to be in the chat, voice and captions; each card carries its reply and place; a typed turn's stays in
+  chat; nothing after a stop), `ScreenCardCutOffSpeechTests` (push-to-talk, typed send, Esc, the Dictate key or the voice off
+  before a card's sentence: no card opens; sentence actions that wait to be heard dropped on stop, run as it plays),
+  `ScreenCardSpeechTests` ("on screen" only for the kinds shown there), `ReplyCardImageTests` (the picture card parses and writes
+  back; a picture in the Elf's folder or the attachments with its origin and real path, never the Elf's text; a 100 MP+ PNG and a
+  PDF named .png refused before decoding; a link or pipe swapped in never read; thumbnails kept until the file changes; web
+  addresses, absolute, outside, linked-out, app, SVG, text and missing paths refused; no card view loads from an address),
+  `ScreenCardMotionTests` (no window animation; no animation in the card views or ReplyCardViews.swift; the card panel becomes key
+  only when needed; the screen agent's run says when it starts and ends)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving
   the line before each hand-over unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or

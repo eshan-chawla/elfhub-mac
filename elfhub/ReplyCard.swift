@@ -3,17 +3,19 @@
 //  elfhub
 //
 //  Cards an Elf writes inside its markdown reply: a plan with ticks, a
-//  checklist, a table, a chart, the files it made, a question, its sources.
+//  checklist, a table, a chart, the files it made, a question, its sources,
+//  a picture from its folder.
 //  Each card is a fenced block named for its kind (```elfhub-table) holding
 //  one JSON object. This file is pure: the card kinds, the parser that
 //  splits a reply into markdown and cards, the writer that turns a card back
 //  into its fenced block, the limits, and what a card may reach (which files,
 //  asked of ElfHome; which addresses open). The views are in
-//  ReplyCardViews.swift. Chat replies use the cards today; a task's result
-//  page (W2) and cards on screen (S4) reuse them.
+//  ReplyCardViews.swift. Chat replies and cards on screen (S4,
+//  ScreenCards.swift) use them; a task's result page (W2) reuses them.
 //
 
 import Foundation
+import ImageIO
 
 // MARK: - Kinds
 
@@ -25,6 +27,7 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codab
     case files
     case question
     case source
+    case image
 
     static let fenceNamePrefix = "elfhub-"
 
@@ -54,6 +57,45 @@ nonisolated enum ReplyCardKind: String, CaseIterable, Equatable, Sendable, Codab
         case .files: return "(the files are listed \(placePhrase))"
         case .question: return "(the question is \(placePhrase))"
         case .source: return "(the sources are \(placePhrase))"
+        case .image: return "(the picture is \(placePhrase))"
+        }
+    }
+
+    /// The kinds a spoken reply puts on the user's screen as a floating card
+    /// (S4): things to glance at or tick while working. A plan, files,
+    /// a question and sources stay in the chat, where they can be acted on.
+    var isShownOnScreen: Bool {
+        switch self {
+        case .checklist, .table, .chart, .image: return true
+        case .plan, .files, .question, .source: return false
+        }
+    }
+
+    /// What a card of this kind is called when it has no title of its own.
+    var displayName: String {
+        switch self {
+        case .plan: return "Plan"
+        case .checklist: return "Checklist"
+        case .table: return "Table"
+        case .chart: return "Chart"
+        case .files: return "Files"
+        case .question: return "Question"
+        case .source: return "Sources"
+        case .image: return "Picture"
+        }
+    }
+
+    /// The symbol beside a card's title.
+    var symbolName: String {
+        switch self {
+        case .plan: return "list.bullet.clipboard"
+        case .checklist: return "checklist"
+        case .table: return "tablecells"
+        case .chart: return "chart.bar.xaxis"
+        case .files: return "doc.on.doc"
+        case .question: return "questionmark.bubble"
+        case .source: return "link"
+        case .image: return "photo"
         }
     }
 }
@@ -71,6 +113,14 @@ nonisolated enum ReplyCardPlace: Equatable, Sendable {
         case .resultPage: return "on the page"
         case .screen: return "on screen"
         }
+    }
+
+    /// Where a card of `cardKind` in a reply shown here really goes: a
+    /// spoken reply puts only some kinds on screen (`isShownOnScreen`); the
+    /// rest stay in the chat, and the voice says so.
+    func place(forCardOfKind cardKind: ReplyCardKind) -> ReplyCardPlace {
+        if self == .screen && !cardKind.isShownOnScreen { return .chat }
+        return self
     }
 }
 
@@ -174,6 +224,16 @@ nonisolated struct ReplyCardChecklistItem: Equatable, Sendable, Codable {
 nonisolated struct ReplyCardChecklist: Equatable, Sendable, Codable {
     let title: String?
     let items: [ReplyCardChecklistItem]
+
+    /// The same checklist with one item ticked or unticked (the user's own
+    /// click on a card on screen); an index past the end changes nothing.
+    func togglingItem(atIndex itemIndex: Int) -> ReplyCardChecklist {
+        guard items.indices.contains(itemIndex) else { return self }
+        var toggledItems = items
+        let toggledItem = items[itemIndex]
+        toggledItems[itemIndex] = ReplyCardChecklistItem(id: toggledItem.id, text: toggledItem.text, isDone: !toggledItem.isDone)
+        return ReplyCardChecklist(title: title, items: toggledItems)
+    }
 }
 
 nonisolated struct ReplyCardTable: Equatable, Sendable, Codable {
@@ -249,6 +309,16 @@ nonisolated struct ReplyCardSources: Equatable, Sendable, Codable {
     let sources: [ReplyCardSourceEntry]
 }
 
+/// A picture from a file: one in the speaking Elf's folder or among the
+/// chat's attachments, found only through `ReplyCardFileLocator` (which asks
+/// `ElfHome`). Never an address: nothing is fetched for a card.
+nonisolated struct ReplyCardImage: Equatable, Sendable, Codable {
+    let title: String?
+    /// As the Elf wrote it ("files/chart.png").
+    let path: String
+    let note: String?
+}
+
 /// A card. Codable as `{"kind": "table", "card": {…}}` for anything that
 /// stores cards (a task's result page); `ReplyCardWriter` writes one back as
 /// the fenced block an Elf writes.
@@ -260,6 +330,7 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
     case files(ReplyCardFiles)
     case question(ReplyCardQuestion)
     case source(ReplyCardSources)
+    case image(ReplyCardImage)
 
     var kind: ReplyCardKind {
         switch self {
@@ -270,6 +341,20 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
         case .files: return .files
         case .question: return .question
         case .source: return .source
+        case .image: return .image
+        }
+    }
+
+    /// The title the Elf gave the card, if any.
+    var title: String? {
+        switch self {
+        case let .plan(plan): return plan.title
+        case let .checklist(checklist): return checklist.title
+        case let .table(table): return table.title
+        case let .chart(chart): return chart.title
+        case let .files(files): return files.title
+        case let .image(image): return image.title
+        case .question, .source: return nil
         }
     }
 
@@ -288,6 +373,7 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
         case .files: self = .files(try cardContainer.decode(ReplyCardFiles.self, forKey: .card))
         case .question: self = .question(try cardContainer.decode(ReplyCardQuestion.self, forKey: .card))
         case .source: self = .source(try cardContainer.decode(ReplyCardSources.self, forKey: .card))
+        case .image: self = .image(try cardContainer.decode(ReplyCardImage.self, forKey: .card))
         }
     }
 
@@ -302,6 +388,7 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
         case let .files(files): try cardContainer.encode(files, forKey: .card)
         case let .question(question): try cardContainer.encode(question, forKey: .card)
         case let .source(sources): try cardContainer.encode(sources, forKey: .card)
+        case let .image(image): try cardContainer.encode(image, forKey: .card)
         }
     }
 
@@ -354,6 +441,9 @@ nonisolated enum ReplyCard: Equatable, Sendable, Codable {
                 if let note = source.note { sourceLine += " (" + note + ")" }
                 plainLines.append(sourceLine)
             }
+        case let .image(image):
+            if let title = image.title { plainLines.append(title) }
+            plainLines.append(image.note.map { image.path + " — " + $0 } ?? image.path)
         }
         return plainLines.joined(separator: "\n")
     }
@@ -416,6 +506,7 @@ nonisolated enum ReplyCardWriter {
         case let .files(files): bodyData = try jsonEncoder.encode(files)
         case let .question(question): bodyData = try jsonEncoder.encode(question)
         case let .source(sources): bodyData = try jsonEncoder.encode(sources)
+        case let .image(image): bodyData = try jsonEncoder.encode(image)
         }
         return String(decoding: bodyData, as: UTF8.self)
     }
@@ -477,6 +568,13 @@ nonisolated enum ReplyMarkdownSegment: Equatable, Sendable {
 nonisolated struct IdentifiedReplyMarkdownSegment: Identifiable, Equatable, Sendable {
     let id: String
     let segment: ReplyMarkdownSegment
+}
+
+/// A card block in a reply whose closing fence has arrived: its kind, and
+/// its card when the JSON parses within the limits.
+nonisolated struct ClosedReplyCardBlock: Equatable, Sendable {
+    let kind: ReplyCardKind
+    let replyCard: ReplyCard?
 }
 
 nonisolated enum ReplyCardParser {
@@ -563,6 +661,43 @@ nonisolated enum ReplyCardParser {
         return segments
     }
 
+    /// Each card block whose closing fence has arrived, in order, by the
+    /// same fence rules as `identifiedSegments`, with its card when it
+    /// parses (nil when it is empty, malformed or over a limit: the chat
+    /// then shows it as text, or nothing). A spoken reply's mention of its
+    /// card is decided from this (`StreamingReplyPresenter`).
+    static func closedCardBlocks(fromReplyMarkdown replyMarkdown: String) -> [ClosedReplyCardBlock] {
+        var closedBlocks: [ClosedReplyCardBlock] = []
+        var isInsideOrdinaryCodeBlock = false
+        var openCardKind: ReplyCardKind?
+        var openCardBodyLines: [String] = []
+        for replyLine in replyMarkdown.components(separatedBy: "\n") {
+            if let cardKind = openCardKind {
+                if isFenceLine(replyLine) {
+                    let replyCard = isBlank(openCardBodyLines)
+                        ? nil
+                        : card(ofKind: cardKind, fromBody: openCardBodyLines.joined(separator: "\n"))
+                    closedBlocks.append(ClosedReplyCardBlock(kind: cardKind, replyCard: replyCard))
+                    openCardKind = nil
+                    openCardBodyLines = []
+                } else {
+                    openCardBodyLines.append(replyLine)
+                }
+                continue
+            }
+            if isInsideOrdinaryCodeBlock {
+                if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = false }
+                continue
+            }
+            if let cardKind = ReplyCardKind.kind(fromFenceOpeningLine: replyLine) {
+                openCardKind = cardKind
+                continue
+            }
+            if isFenceLine(replyLine) { isInsideOrdinaryCodeBlock = true }
+        }
+        return closedBlocks
+    }
+
     /// The reply with each card block (closed or still open, whether or not
     /// its JSON parses) replaced by its spoken mention, so a card's JSON
     /// never goes where only the words matter (the chat-title request).
@@ -581,7 +716,7 @@ nonisolated enum ReplyCardParser {
                 continue
             }
             if let cardKind = ReplyCardKind.kind(fromFenceOpeningLine: replyLine) {
-                keptLines.append(cardKind.spokenMention(shownIn: cardPlace))
+                keptLines.append(cardKind.spokenMention(shownIn: cardPlace.place(forCardOfKind: cardKind)))
                 isInsideCard = true
                 continue
             }
@@ -604,6 +739,7 @@ nonisolated enum ReplyCardParser {
         case .files: return filesCard(from: bodyObject).map(ReplyCard.files)
         case .question: return questionCard(from: bodyObject).map(ReplyCard.question)
         case .source: return sourcesCard(from: bodyObject).map(ReplyCard.source)
+        case .image: return imageCard(from: bodyObject).map(ReplyCard.image)
         }
     }
 
@@ -913,6 +1049,17 @@ nonisolated enum ReplyCardParser {
         }
         return ReplyCardSources(sources: sources)
     }
+
+    /// `{"path": "files/chart.png", "title": …, "note": …}`; the path is
+    /// required and checked only when the card is shown.
+    private static func imageCard(from bodyObject: [String: Any]) -> ReplyCardImage? {
+        guard let imagePath = nonEmptyText(bodyObject["path"]) else { return nil }
+        return ReplyCardImage(
+            title: nonEmptyText(bodyObject["title"]),
+            path: imagePath,
+            note: nonEmptyText(bodyObject["note"])
+        )
+    }
 }
 
 // MARK: - What a files card may open
@@ -940,11 +1087,32 @@ nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
 
     /// The file a card path names, if the chat may reach it now.
     func reachableFile(forCardPath cardPath: String) -> ElfHomeReplyCardFile? {
+        reachableFileAndOrigin(forCardPath: cardPath)?.file
+    }
+
+    /// A picture card's file, read now, when it is a picture the chat may
+    /// reach (by the same rules as a files card) and `ElfHome` reads it as
+    /// one. Only ever a file: an address is a path that doesn't exist.
+    func reachableImage(forCardPath cardPath: String) -> ReplyCardReachableImage? {
+        guard let (reachableFile, origin) = reachableFileAndOrigin(forCardPath: cardPath),
+              let readImage = ElfHome.replyCardImage(of: reachableFile),
+              let folderURL = origin == .elfFolder ? elfHome?.directory : attachmentsFolderURL,
+              let displayPath = ElfHome.replyCardDisplayPath(of: reachableFile, insideFolder: folderURL) else { return nil }
+        return ReplyCardReachableImage(
+            imageData: readImage.imageData,
+            fileVersion: readImage.fileVersion,
+            origin: origin,
+            displayPath: displayPath
+        )
+    }
+
+    private func reachableFileAndOrigin(forCardPath cardPath: String) -> (file: ElfHomeReplyCardFile, origin: ReplyCardImageOrigin)? {
         if let elfHome, let fileInHome = elfHome.replyCardFile(forCardPath: cardPath) {
-            return fileInHome
+            return (fileInHome, .elfFolder)
         }
-        if let attachmentsFolderURL {
-            return ElfHome.replyCardFile(forCardPath: cardPath, insideFolder: attachmentsFolderURL)
+        if let attachmentsFolderURL,
+           let attachedFile = ElfHome.replyCardFile(forCardPath: cardPath, insideFolder: attachmentsFolderURL) {
+            return (attachedFile, .chatAttachments)
         }
         return nil
     }
@@ -954,6 +1122,122 @@ nonisolated struct ReplyCardFileLocator: Equatable, Sendable {
     /// Never one among the chat's attachments: those aren't the Elf's pages.
     func elfPage(forCardPath cardPath: String) -> ElfPageLocation? {
         elfHome?.elfPage(forPath: cardPath)
+    }
+}
+
+/// Where a picture card's file was found: the card says so under the
+/// picture, from where the file really is, never from what the Elf wrote.
+nonisolated enum ReplyCardImageOrigin: Equatable, Sendable {
+    case elfFolder
+    case chatAttachments
+}
+
+/// A picture card's file, read and ready to draw.
+nonisolated struct ReplyCardReachableImage: Equatable, Sendable {
+    let imageData: Data
+    let fileVersion: ReplyCardImageFileVersion
+    let origin: ReplyCardImageOrigin
+    /// Where the file really is in its folder ("files/chart.png"), worked
+    /// out from its resolved path, never the text the Elf wrote.
+    let displayPath: String
+
+    /// Said under the picture, beside `displayPath`.
+    var originDescription: String {
+        switch origin {
+        case .elfFolder: return "From this Elf's folder"
+        case .chatAttachments: return "From this chat's attachments"
+        }
+    }
+}
+
+/// Turns a picture card's bytes into a small image to draw, with ImageIO,
+/// only for a plain raster picture (never a PDF, or anything else ImageIO
+/// reads) whose size, read from its header before a pixel is decoded, is
+/// within `maximumPixelCount`. Nothing is cached by ImageIO itself; the
+/// thumbnail drawn is kept per version of the file instead.
+nonisolated enum ReplyCardPictureDecoder {
+
+    /// More pixels than any picture worth a glance: past this, a small file
+    /// could still take gigabytes to decode.
+    static let maximumPixelCount = 100_000_000
+
+    /// The picture types a card draws, by ImageIO's type identifier: PNG,
+    /// JPEG, HEIC/HEIF, GIF, TIFF, WebP and BMP.
+    static let allowedImageTypeIdentifiers: Set<String> = [
+        "public.png", "public.jpeg", "public.heic", "public.heif", "com.compuserve.gif",
+        "public.tiff", "org.webmproject.webp", "com.microsoft.bmp",
+    ]
+
+    /// How many thumbnails are kept: a few cards' worth.
+    private static let keptThumbnailCount = 32
+
+    private static var imageSourceOptions: CFDictionary {
+        [kCGImageSourceShouldCache: false] as CFDictionary
+    }
+
+    /// The picture's source when it may be decoded: an allowed raster type
+    /// whose pixel count, read from its header, is within the limit.
+    private static func imageSourceItMayDecode(from imageData: Data) -> CGImageSource? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, imageSourceOptions),
+              let imageTypeIdentifier = CGImageSourceGetType(imageSource) as String?,
+              allowedImageTypeIdentifiers.contains(imageTypeIdentifier),
+              CGImageSourceGetCount(imageSource) > 0,
+              let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, imageSourceOptions) as? [CFString: Any],
+              let pixelWidth = imageProperties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = imageProperties[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let (pixelCount, pixelCountOverflowed) = pixelWidth.multipliedReportingOverflow(by: pixelHeight)
+        guard !pixelCountOverflowed, pixelCount <= maximumPixelCount else { return nil }
+        return imageSource
+    }
+
+    /// Whether `imageData` is a picture a card may decode (nothing decoded).
+    static func isPictureItMayDecode(_ imageData: Data) -> Bool {
+        imageSourceItMayDecode(from: imageData) != nil
+    }
+
+    /// A thumbnail at most `maximumPixelSize` on its long side, turned
+    /// upright, decoded straight to that size (the whole picture never is).
+    static func thumbnail(fromImageData imageData: Data, maximumPixelSize: Int) -> CGImage? {
+        guard let imageSource = imageSourceItMayDecode(from: imageData) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldCacheImmediately: false,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnailOptions as CFDictionary)
+    }
+
+    /// The thumbnail of a picture card's file, decoded once per version of
+    /// the file (its path, modification date and size): a card drawn again
+    /// draws the same one until the file changes.
+    static func thumbnail(for reachableImage: ReplyCardReachableImage, maximumPixelSize: Int) -> CGImage? {
+        let fileVersion = reachableImage.fileVersion
+        let cacheKey = "\(maximumPixelSize)|\(fileVersion.byteCount)|\(fileVersion.modificationDate.timeIntervalSince1970)|\(fileVersion.filePath)" as NSString
+        if let keptThumbnail = keptThumbnails.object(forKey: cacheKey) {
+            return keptThumbnail.thumbnail
+        }
+        guard let thumbnail = thumbnail(fromImageData: reachableImage.imageData, maximumPixelSize: maximumPixelSize) else { return nil }
+        keptThumbnails.setObject(KeptReplyCardThumbnail(thumbnail: thumbnail), forKey: cacheKey)
+        return thumbnail
+    }
+
+    /// NSCache is safe to use from any thread; pictures are decoded off the
+    /// main thread.
+    nonisolated(unsafe) private static let keptThumbnails: NSCache<NSString, KeptReplyCardThumbnail> = {
+        let thumbnailCache = NSCache<NSString, KeptReplyCardThumbnail>()
+        thumbnailCache.countLimit = keptThumbnailCount
+        return thumbnailCache
+    }()
+}
+
+nonisolated private final class KeptReplyCardThumbnail {
+    let thumbnail: CGImage
+
+    init(thumbnail: CGImage) {
+        self.thumbnail = thumbnail
     }
 }
 

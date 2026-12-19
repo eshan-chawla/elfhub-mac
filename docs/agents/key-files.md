@@ -14,7 +14,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3,550 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3,635 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -128,7 +128,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~930 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~1,105 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
@@ -163,14 +163,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~625 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
-  utterances and per-sentence start actions, `onUtteranceFinished` for an utterance that ended on its own, `onSentencePlayed` and
-  `onUtteranceEnded` for a lesson's recording; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming,
-  `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with spoken updates off; its `speechRecording`) and
-  `NotepadItemRevealer`.
-- **`SpeakableMarkdown.swift`** (~140 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
-  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and a reply
-  card's `ReplyCardKind.spokenMention(shownIn:)` for an `elfhub-` card fence, by its `ReplyCardPlace`; a fence only at a real line
+- **`StreamingSpeechPlayer.swift`** (~700 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+  utterances and per-sentence start actions (`onlyWhenSentencePlays`: dropped, not run, when speech is cut off), `onUtteranceFinished`
+  for an utterance that ended on its own, `onSentencePlayed` and `onUtteranceEnded` for a lesson's recording; `StreamingReplyPresenter`
+  (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech around hand-overs with
+  spoken updates off; its `speechRecording`; in a spoken turn decides once per card whether it opens on screen and opens it with its
+  mention) and `NotepadItemRevealer`.
+- **`SpeakableMarkdown.swift`** (~190 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
+  headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once, and, where an
+  `elfhub-` card's fence closes, its `ReplyCardKind.spokenMention(shownIn:)`, by its `ReplyCardPlace` or a per-card
+  `ReplyCardPlaceDecision`, reporting the card's place in the reply (`takeClosedReplyCardIndices`); a fence only at a real line
   start, a card closed only by a line that is exactly ```) and
   reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
   `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
@@ -529,22 +531,42 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   notepad's own style, "1." text in the `.chatReply` style that draws chat replies; links open only http(s)/mailto), `NotepadCopyButton`
   (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: exactly the card — close, title, copy, scrolling lines),
   `SavedNotepadCard` (the notepad in chat).
-- **`ReplyCard.swift`** (~1050 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
-  source; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace`), `ReplyCardScalar` (a cell, heading or
+- **`ReplyCard.swift`** (~1335 lines) — Reply cards, no UI: `ReplyCardKind` (plan, checklist, table, chart, files, question,
+  source, image; fence names `elfhub-<kind>`, the voice's short mention by `ReplyCardPlace` (`place(forCardOfKind:)`: on screen only
+  for `isShownOnScreen` kinds), display names and symbols), `ReplyCardScalar` (a cell, heading or
   label kept as its JSON type), the `Codable` card structs (optional item ids) and `ReplyCard` (`{"kind", "card"}`, `plainText`
   for Copy with quoted tab-separated cells), `ReplyCardWriter` (a card back to its fenced block, one canonical JSON line),
   `ReplyCardLimits` (incl. nesting depth 32, chart values ±1e15), `ReplyCardParser` (a reply → `IdentifiedReplyMarkdownSegment`s
-  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `textWithCardsAsMentions`
-  for the chat-title request), `ReplyCardFileLocator` (built from the speaking Elf and the attachments folder; asks `ElfHome`),
+  named by start line and kind; malformed, partial, too-deep or over-limit cards become plain code; `closedCardBlocks` →
+  `ClosedReplyCardBlock`s for the voice's decision; `textWithCardsAsMentions` for the chat-title request), `ReplyCardFileLocator`
+  (built from the speaking Elf and the attachments folder; asks `ElfHome`; `reachableImage(forCardPath:)` →
+  `ReplyCardReachableImage` with its file version, `ReplyCardImageOrigin`, `originDescription` and real `displayPath`),
+  `ReplyCardPictureDecoder` (raster types only, ≤ 100 MP from the header, no ImageIO caching, thumbnails kept per file version),
+  `ReplyCardChecklist`'s `togglingItem(atIndex:)`,
   `ReplyCardSourceLink` (only http(s) opens, on click; the host shown whole in punycode) and `ReplyCardSegmentsCache` (a reply
-  parsed once per message and text version). Shared by chat replies now, result pages (W2) and cards on screen (S4) later.
-- **`ReplyCardViews.swift`** (~560 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
-  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu), `ReplyCardText`
-  (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid` table, a Swift Charts bar or line chart in
-  the non-blue reply chart tokens, file rows checked when shown and again at each click, the display-only question, sources as
-  title, whole ASCII host and cut path, with Open).
-- **`NotepadPanelManager.swift`** (~305 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
-  `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth).
+  parsed once per message and text version). Shared by chat replies and cards on screen (S4), result pages (W2) later.
+- **`ReplyCardViews.swift`** (~670 lines) — `ReplyMarkdownWithCardsView` (a reply's parsed segments, keyed by their stable names:
+  markdown through `NotepadContentView` with its cards in place), `ReplyCardView` (the frame, title and Copy menu),
+  `ReplyCardContentView` (a card's content without frame, shared with cards on screen; tickable checklist boxes when given
+  `onToggleChecklistItem`), `ReplyCardText` (the Elf's words, the only selectable text) and one view per kind (ticks, a `Grid`
+  table, a Swift Charts bar or line chart in the non-blue reply chart tokens, file rows checked when shown and again at each
+  click, the display-only question, sources as title, whole ASCII host and cut path, with Open; a picture read off the main thread
+  through `ReplyCardFileLocator` (cancelled when the view goes) and drawn from `ReplyCardPictureDecoder`'s thumbnail of at most
+  1200 px, with where it came from whole and its real path cut in the middle).
+- **`ScreenCards.swift`** (~385 lines) — Cards on screen (S4), no windows: `ScreenReplyCard` (the event's payload, with its
+  reply and place in it, `ScreenReplyCardOfReply`), `ReplyCardScreenRevealer` (the presenter's helper: nothing after a stop),
+  `ScreenCardStack` (open cards and frames: open with the cap of 3, oldest closed first; move, resize from the top edge, tick,
+  close, close all; Esc closes all but a checklist the user is working through, `hasCardsEscapeCloses`), `ScreenCardPlacement`
+  (pure: right edge from the top, beside the notepad and other cards, next column, cascade) and `ScreenCardsController` (applies
+  `.replyCardShownOnScreen` once per card of a reply, Esc's `.allGuidanceDismissed` / `.screenCardsDismissedOnEscape`, and hides
+  cards between `.computerUseRunStarted` and `.computerUseRunFinished`; nothing else closes or moves a card).
+- **`ScreenCardPanelManager.swift`** (~435 lines) — The cards' windows, following the controller's stack: notepad-style
+  `NotepadPanel`s (`makeCardPanel`: exactly the card, key only when needed, system shadow, all Spaces, no window animation,
+  `ScreenCardPanelStyle`), ordered out while the screen agent runs, header drag, moves by the system recorded,
+  `FloatingScreenCardView` (close, title, Copy, `ReplyCardContentView`, height from content).
+- **`NotepadPanelManager.swift`** (~315 lines) — The floating notepad `NSPanel` (exactly the card, with the system's shadow) driven by
+  `.notepadOpened` / `.notepadLineWritten`; closing and the header drag; `NotepadWindowPlacement` (pure: opening place and growth);
+  `NotepadPanel` and `FirstClickHostingView`, shared with cards on screen; `notepadWindowFrame` (cards open beside it).
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
   mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
   spot note in model coordinates).
