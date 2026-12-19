@@ -27,7 +27,7 @@ struct ElfEffectApprovalCardView: View {
             Text(card.title)
                 .font(DS.Typography.interface(size: 13, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            Text(card.request.plainWords)
+            Text(card.shownPlainWords)
                 .font(DS.Typography.interface(size: 13))
                 .foregroundColor(DS.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)

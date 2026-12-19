@@ -6320,6 +6320,9 @@
     "Save" : {
       "comment" : "Add a model sheet: save button when editing a model.\nSpeech endpoint sheet: button that saves an edited endpoint."
     },
+    "Save a file where it can run or unlock things later" : {
+      "comment" : "Approval card title for a save into a protected place (SSH keys, login items, …)."
+    },
     "Save again" : {
       "comment" : "Connector row button that saves a reviewed command again."
     },
@@ -8143,6 +8146,9 @@
     },
     "Use a different ChatGPT account" : {
       "comment" : "ChatGPT plan card: link to sign in with another account."
+    },
+    "Use a tool from one of your connectors" : {
+      "comment" : "Approval card title for a connector tool call."
     },
     "Use ChatGPT plan" : {
       "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift."

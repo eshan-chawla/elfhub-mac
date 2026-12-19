@@ -99,7 +99,12 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
     static let runsCommands = true
     // No spoken answer (spokenYesVerbKeywords stays empty): only the card's buttons or typed words allow a command.
 
+    // Not localized: the model reads it (see ElfEffectKindDefinition.plainWords).
     static func plainWords(for payload: ElfCommandRequest) -> String {
+        "Run a command on your Mac"
+    }
+
+    static func shownPlainWords(for payload: ElfCommandRequest) -> String {
         String(localized: "Run a command on your Mac", comment: "Approval card title for a command an Elf wants to run.")
     }
 

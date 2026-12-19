@@ -401,6 +401,13 @@ nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
         "Save a file where it can run or unlock things later"
     }
 
+    static func shownPlainWords(for payload: ProtectedSave) -> String {
+        String(
+            localized: "Save a file where it can run or unlock things later",
+            comment: "Approval card title for a save into a protected place (SSH keys, login items, …)."
+        )
+    }
+
     static func displayText(for payload: ProtectedSave) -> String {
         let placeLine: String
         if let path = payload.path {

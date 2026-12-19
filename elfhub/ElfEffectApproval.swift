@@ -68,10 +68,15 @@ protocol ElfEffectKindDefinition {
     /// terminal): a payload with control, format, bidi or zero-width
     /// characters, or an ANSI escape, is refused rather than shown.
     static var runsCommands: Bool { get }
-    /// What will happen in plain words, for the card, the status pill and a
-    /// parked task's question. Built from the kind of change only, never from
-    /// the payload's text (an event's title, a command's arguments).
+    /// What will happen in plain words, in English: the model reads them (in
+    /// a tool's result and a parked task's notes), the gate compares them with
+    /// a fresh rendering, and saved records keep them. Built from the kind of
+    /// change only, never from the payload's text (an event's title, a
+    /// command's arguments). Not localized.
     static func plainWords(for payload: Payload) -> String
+    /// The same plain words as the card and the status pill show them, in the
+    /// app's language. Defaults to `plainWords`.
+    static func shownPlainWords(for payload: Payload) -> String
     /// The exact payload as the card shows it, from the payload alone: every
     /// part that will run must appear in it. Each payload value (a command, a
     /// path, a title, arguments) goes in through `ElfEffectPayloadText.visible`
@@ -93,6 +98,10 @@ protocol ElfEffectKindDefinition {
 
 extension ElfEffectKindDefinition {
     static var spokenYesVerbKeywords: [String] { [] }
+
+    static func shownPlainWords(for payload: Payload) -> String {
+        plainWords(for: payload)
+    }
 }
 
 /// A feature's offer of "Always allow" before it's stored: the pattern and its label.
@@ -290,8 +299,12 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
     let elfIdentifier: String
     let elfName: String
     /// What will happen, in plain words, without the payload's text ("Add an
-    /// event to your calendar"): the pill and a parked task's question show it.
+    /// event to your calendar"), in English: what the model reads and the gate
+    /// compares (`ElfEffectKindDefinition.plainWords`).
     let plainWords: String
+    /// The same words in the app's language when the card was asked, for the
+    /// card and the pill only; nil in a request saved before there were two.
+    let shownPlainWords: String?
     /// The exact payload as the card shows it: rendered from `structuredPayload`
     /// by the kind's display function, which makes the payload values' hidden
     /// characters visible.
@@ -318,6 +331,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         elfIdentifier: String,
         elfName: String,
         plainWords: String,
+        shownPlainWords: String? = nil,
         exactPayload: String,
         structuredPayload: ElfEffectStructuredPayload,
         alwaysAllowOffer: ElfEffectAlwaysAllowOffer?,
@@ -332,6 +346,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         self.elfIdentifier = elfIdentifier
         self.elfName = elfName
         self.plainWords = plainWords
+        self.shownPlainWords = shownPlainWords
         self.exactPayload = exactPayload
         self.structuredPayload = structuredPayload
         self.alwaysAllowOffer = alwaysAllowOffer
@@ -377,6 +392,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
             elfIdentifier: context.elf.id,
             elfName: context.elf.configuration.identity.name,
             plainWords: Definition.plainWords(for: payload),
+            shownPlainWords: Definition.shownPlainWords(for: payload),
             exactPayload: Definition.displayText(for: payload),
             structuredPayload: structuredPayload,
             alwaysAllowOffer: alwaysAllowOffer,
@@ -623,6 +639,8 @@ nonisolated struct ElfEffectApprovalCard: Identifiable, Equatable, Sendable {
     var id: UUID { request.id }
     var offersAlwaysAllow: Bool { ElfEffectApprovalPolicy.cardOffersAlwaysAllow(request) }
     var title: String { String(localized: "\(request.elfName) needs your OK", comment: "Approval card title; the Elf's name.") }
+    /// What it asks, in the app's language (the English words for a card saved before there were two).
+    var shownPlainWords: String { request.shownPlainWords ?? request.plainWords }
     /// What Always allow would cover, shown with its button so the user sees its scope.
     var alwaysAllowScopeText: String? {
         guard offersAlwaysAllow, let alwaysAllowOffer = request.alwaysAllowOffer else { return nil }

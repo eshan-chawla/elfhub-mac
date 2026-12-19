@@ -41,6 +41,11 @@ enum TranslatedTemplateTestEffect: ElfEffectKindDefinition {
 @MainActor
 struct ElfEffectCardTextTests {
 
+    private static let commandRequest = ElfCommandRequest(
+        commandLine: "ls", plainWords: ["ls"], executablePath: "/bin/ls", workingFolderPath: "/tmp", timeLimitSeconds: 120,
+        shellReasons: [], alwaysAsksReasons: [], origin: .hub
+    )
+
     private func makeContext() -> ElfToolContext {
         ElfToolContext(
             elf: Elf(id: "juniper", home: ElfHome(directory: FileManager.default.temporaryDirectory), configuration: ElfConfiguration()),
@@ -86,5 +91,47 @@ struct ElfEffectCardTextTests {
         ))
         #expect(!terminalText.unicodeScalars.contains("\u{200D}"))
         #expect(terminalText.components(separatedBy: "⟨U+200D⟩").count == 4)
+    }
+
+    /// The model reads a card's plain words in English whatever the app's language; the card and the pill show
+    /// them translated.
+    @Test func theModelReadsEnglishPlainWordsWhileTheCardShowsTranslatedOnes() throws {
+        let englishRequest = try ElfEffectApprovalRequest.make(
+            TestLogEffect.self, payload: TestLogEffect.Payload(message: "hello"), offersAlwaysAllow: false, context: makeContext()
+        )
+        let request = ElfEffectApprovalRequest(
+            kind: englishRequest.kind, elfIdentifier: englishRequest.elfIdentifier, elfName: "Juniper",
+            plainWords: "Post a message to the test log", shownPlainWords: "Publicar un mensaje en el registro",
+            exactPayload: englishRequest.exactPayload, structuredPayload: englishRequest.structuredPayload, alwaysAllowOffer: nil,
+            usersOwnWords: "post hello", outsideContentReadThisTurn: [], chatHasReadOutsideContent: false, conversationIdentifier: nil
+        )
+        let card = ElfEffectApprovalCard(request: request, waitingTaskIdentifier: nil)
+        #expect(card.shownPlainWords == "Publicar un mensaje en el registro")
+        #expect(ElfEffectApprovalGate.pillSummary(for: card).contains("Publicar un mensaje en el registro"))
+        let modelText = ElfEffectApprovalGate.notAllowedResultText(for: request)
+        #expect(modelText.contains("Post a message to the test log"))
+        #expect(!modelText.contains("Publicar"))
+
+        // The real kinds' English words are plain literals, never looked up in the catalog.
+        #expect(RunCommandEffect.plainWords(for: Self.commandRequest) == "Run a command on your Mac")
+        #expect(TerminalCommandEffect.plainWords(for: TerminalCommandLine(
+            commandLineText: "ls", applicationName: "Terminal", applicationBundleIdentifier: "com.apple.Terminal", workingFolderPath: nil
+        )) == "Run a command in a terminal")
+        let catalogKeys = Set(try StringCatalogScanner.loadCatalog().entries.map(\.key))
+        for englishWords in ["Run a command on your Mac", "Add an event to your calendar", "Mark a reminder as done"] {
+            #expect(catalogKeys.contains(englishWords), "the card's translated copy of “\(englishWords)” is in the catalog")
+        }
+    }
+
+    /// A saved card from before there were two copies shows its English words.
+    @Test func aCardSavedWithOnlyEnglishWordsStillShowsThem() throws {
+        let request = try ElfEffectApprovalRequest.make(
+            TestLogEffect.self, payload: TestLogEffect.Payload(message: "hello"), offersAlwaysAllow: false, context: makeContext()
+        )
+        var encodedObject = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        encodedObject.removeValue(forKey: "shownPlainWords")
+        let olderRequest = try JSONDecoder().decode(ElfEffectApprovalRequest.self, from: JSONSerialization.data(withJSONObject: encodedObject))
+        #expect(olderRequest.shownPlainWords == nil)
+        #expect(ElfEffectApprovalCard(request: olderRequest, waitingTaskIdentifier: nil).shownPlainWords == "Post a message to the test log")
     }
 }

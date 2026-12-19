@@ -172,9 +172,35 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
     static let kind = ElfEffectKind(rawValue: "calendar-change")
     static let runsCommands = false
 
-    static func plainWords(for payload: Payload) -> String {
+    /// What a card changes, for its plain words in either language.
+    nonisolated enum ChangeKind: Equatable, Sendable {
+        case add, change, delete
+    }
+
+    static func changeKind(of payload: Payload) -> ChangeKind {
         switch payload {
-        case .create: return String(localized: "Add an event to your calendar", comment: "Approval card title for a new calendar event.")
+        case .create: return .add
+        case .change: return .change
+        case .delete: return .delete
+        }
+    }
+
+    // Not localized: the model reads it (see ElfEffectKindDefinition.plainWords).
+    static func plainWords(for payload: Payload) -> String {
+        switch changeKind(of: payload) {
+        case .add: return "Add an event to your calendar"
+        case .change: return "Change an event in your calendar"
+        case .delete: return "Delete an event from your calendar"
+        }
+    }
+
+    static func shownPlainWords(for payload: Payload) -> String {
+        shownPlainWords(for: changeKind(of: payload))
+    }
+
+    static func shownPlainWords(for changeKind: ChangeKind) -> String {
+        switch changeKind {
+        case .add: return String(localized: "Add an event to your calendar", comment: "Approval card title for a new calendar event.")
         case .change:
             return String(
                 localized: "Change an event in your calendar",
@@ -255,18 +281,56 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
     static let kind = ElfEffectKind(rawValue: "reminders-change")
     static let runsCommands = false
 
-    static func plainWords(for payload: Payload) -> String {
+    /// What a card changes, for its plain words in either language.
+    nonisolated enum ChangeKind: Equatable, Sendable {
+        case add, markDone, markNotDone, change, delete
+    }
+
+    static func changeKind(of payload: Payload) -> ChangeKind {
         switch payload {
         case .create:
-            return String(localized: "Add a reminder", comment: "Approval card title for a new reminder.")
+            return .add
         case let .change(_, before, after):
-            var completedOnly = before
-            completedOnly.isCompleted = after.isCompleted
-            if completedOnly == after, before.isCompleted != after.isCompleted {
-                return after.isCompleted
-                    ? String(localized: "Mark a reminder as done", comment: "Approval card title when a reminder is ticked.")
-                    : String(localized: "Mark a reminder as not done", comment: "Approval card title when a reminder is unticked.")
-            }
+            return changeKind(before: before, after: after)
+        case .delete:
+            return .delete
+        }
+    }
+
+    /// A change of `isCompleted` alone is marking it done or not done.
+    static func changeKind(before: MacReminderFields, after: MacReminderFields) -> ChangeKind {
+        var completedOnly = before
+        completedOnly.isCompleted = after.isCompleted
+        if completedOnly == after, before.isCompleted != after.isCompleted {
+            return after.isCompleted ? .markDone : .markNotDone
+        }
+        return .change
+    }
+
+    // Not localized: the model reads it (see ElfEffectKindDefinition.plainWords).
+    static func plainWords(for payload: Payload) -> String {
+        switch changeKind(of: payload) {
+        case .add: return "Add a reminder"
+        case .markDone: return "Mark a reminder as done"
+        case .markNotDone: return "Mark a reminder as not done"
+        case .change: return "Change a reminder"
+        case .delete: return "Delete a reminder"
+        }
+    }
+
+    static func shownPlainWords(for payload: Payload) -> String {
+        shownPlainWords(for: changeKind(of: payload))
+    }
+
+    static func shownPlainWords(for changeKind: ChangeKind) -> String {
+        switch changeKind {
+        case .add:
+            return String(localized: "Add a reminder", comment: "Approval card title for a new reminder.")
+        case .markDone:
+            return String(localized: "Mark a reminder as done", comment: "Approval card title when a reminder is ticked.")
+        case .markNotDone:
+            return String(localized: "Mark a reminder as not done", comment: "Approval card title when a reminder is unticked.")
+        case .change:
             return String(localized: "Change a reminder", comment: "Approval card title for a changed reminder.")
         case .delete:
             return String(localized: "Delete a reminder", comment: "Approval card title for a deleted reminder.")
@@ -457,6 +521,19 @@ nonisolated enum MacDataUndoAction: Codable, Equatable, Sendable {
     case restoreReminder(identifier: String, before: MacReminderFields, after: MacReminderFields)
     case recreateReminder(before: MacReminderFields)
 
+    /// What it changed, in the app's language, from the change itself (the saved words stay English).
+    var shownPlainWords: String {
+        switch self {
+        case .removeCreatedEvent: return CalendarChangeEffect.shownPlainWords(for: .add)
+        case .restoreEvent: return CalendarChangeEffect.shownPlainWords(for: .change)
+        case .recreateEvent: return CalendarChangeEffect.shownPlainWords(for: .delete)
+        case .removeCreatedReminder: return ReminderChangeEffect.shownPlainWords(for: .add)
+        case let .restoreReminder(_, before, after):
+            return ReminderChangeEffect.shownPlainWords(for: ReminderChangeEffect.changeKind(before: before, after: after))
+        case .recreateReminder: return ReminderChangeEffect.shownPlainWords(for: .delete)
+        }
+    }
+
     /// Which switch's data it changed.
     var group: MacDataToolGroup {
         switch self {
@@ -471,7 +548,7 @@ nonisolated struct MacDataChangeRecord: Codable, Equatable, Identifiable, Sendab
     let id: UUID
     let date: Date
     let elfIdentifier: String
-    /// "Add an event to your calendar".
+    /// "Add an event to your calendar", in English (saved); Settings shows `shownPlainWords`.
     let plainWords: String
     /// The event's or reminder's title, shown only on this Mac in Settings.
     let itemTitle: String

@@ -252,6 +252,10 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
         "Use a tool from one of your connectors"
     }
 
+    static func shownPlainWords(for payload: Payload) -> String {
+        String(localized: "Use a tool from one of your connectors", comment: "Approval card title for a connector tool call.")
+    }
+
     static func displayText(for payload: Payload) -> String {
         let serverName = ElfEffectPayloadText.visibleOnOneLine(payload.serverName)
         let serverAddress = ElfEffectPayloadText.visibleOnOneLine(payload.serverAddress)

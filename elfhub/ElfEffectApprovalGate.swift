@@ -313,9 +313,10 @@ final class ElfEffectApprovalGate: ObservableObject {
     /// The pill's line: who asks and what, never the payload, cut short.
     static func pillSummary(for card: ElfEffectApprovalCard) -> String {
         let maximumPlainWordsCharacters = 90
-        let plainWords = card.request.plainWords.count > maximumPlainWordsCharacters
-            ? String(card.request.plainWords.prefix(maximumPlainWordsCharacters - 1)) + "…"
-            : card.request.plainWords
+        let shownPlainWords = card.shownPlainWords
+        let plainWords = shownPlainWords.count > maximumPlainWordsCharacters
+            ? String(shownPlainWords.prefix(maximumPlainWordsCharacters - 1)) + "…"
+            : shownPlainWords
         return String(
             localized: "\(card.title): \(plainWords). Answer in elfhub.",
             comment: "Status pill while an Elf's approval card waits: card title, then what it asks."

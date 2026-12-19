@@ -360,7 +360,12 @@ nonisolated enum TerminalCommandEffect: ElfEffectKindDefinition {
     /// A spoken yes must say "run" ("yes, run it"); a plain "yes" doesn't answer.
     static let spokenYesVerbKeywords = ["run"]
 
+    // Not localized: the model reads it (see ElfEffectKindDefinition.plainWords).
     static func plainWords(for payload: TerminalCommandLine) -> String {
+        "Run a command in a terminal"
+    }
+
+    static func shownPlainWords(for payload: TerminalCommandLine) -> String {
         String(
             localized: "Run a command in a terminal",
             comment: "Approval card title for a line the screen agent would run in a terminal."

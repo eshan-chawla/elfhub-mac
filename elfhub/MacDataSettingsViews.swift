@@ -307,7 +307,7 @@ private struct MacDataRecentChangesList: View {
             }
             ForEach(changeRecords) { changeRecord in
                 HStack(spacing: DS.Spacing.sm) {
-                    Text("\(changeRecord.plainWords): “\(ElfEffectPayloadText.visibleOnOneLine(changeRecord.itemTitle))”")
+                    Text("\(changeRecord.undoAction.shownPlainWords): “\(ElfEffectPayloadText.visibleOnOneLine(changeRecord.itemTitle))”")
                         .font(DS.Typography.interface(size: 12))
                         .foregroundColor(changeRecord.isUndone ? DS.Colors.textTertiary : DS.Colors.textSecondary)
                         .strikethrough(changeRecord.isUndone)
