@@ -39,7 +39,7 @@ enum HandsFreeMicrophoneError: LocalizedError {
         case .notInTheUnitTestHost:
             return "The microphone isn't opened in the unit-test host."
         case .noInputDevice:
-            return "No microphone was found."
+            return String(localized: "No microphone was found.", comment: "Error when hands-free listening finds no microphone.")
         }
     }
 }

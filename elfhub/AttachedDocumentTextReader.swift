@@ -131,7 +131,35 @@ nonisolated struct AttachedDocumentStop: Equatable, Sendable {
 
     /// On the attachment's chip: "Stopped at page 8 of 20".
     var chipText: String {
-        "Stopped at \(unitName) \(Self.formatted(lastUnitNumber)) of \(Self.formatted(totalUnitCount))"
+        let lastUnitNumberText = Self.formatted(lastUnitNumber)
+        let totalUnitCountText = Self.formatted(totalUnitCount)
+        switch unitName {
+        case "page":
+            return String(
+                localized: "Stopped at page \(lastUnitNumberText) of \(totalUnitCountText)",
+                comment: "Attachment chip: a PDF that didn't fit stopped at this page."
+            )
+        case "line":
+            return String(
+                localized: "Stopped at line \(lastUnitNumberText) of \(totalUnitCountText)",
+                comment: "Attachment chip: a text file that didn't fit stopped at this line."
+            )
+        case "row":
+            return String(
+                localized: "Stopped at row \(lastUnitNumberText) of \(totalUnitCountText)",
+                comment: "Attachment chip: a spreadsheet file that didn't fit stopped at this row."
+            )
+        case "paragraph":
+            return String(
+                localized: "Stopped at paragraph \(lastUnitNumberText) of \(totalUnitCountText)",
+                comment: "Attachment chip: a document that didn't fit stopped at this paragraph."
+            )
+        default:
+            return String(
+                localized: "Stopped at \(unitName) \(lastUnitNumberText) of \(totalUnitCountText)",
+                comment: "Attachment chip: where a document that didn't fit stopped (unit, number, total)."
+            )
+        }
     }
 
     /// For the note to the model: "after page 8 of 20", or "partway

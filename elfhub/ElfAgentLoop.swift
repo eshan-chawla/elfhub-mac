@@ -46,6 +46,7 @@ enum ElfAgentLoopError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        // Not localized: becomes the task's failure reason, which the main Elf also reads.
         case .budgetExceeded: return "it ran out of time or room for this task"
         case let .sameToolKeptFailing(reason): return reason
         }
@@ -132,10 +133,16 @@ enum ElfAgentLoop {
 
     /// Said, shown and kept in history when that round still says nothing
     /// (it tried another tool instead), so the turn doesn't end in silence.
-    static let repeatedToolFailureFallbackReply = "A tool kept failing, so I couldn't finish that."
+    static let repeatedToolFailureFallbackReply = String(
+        localized: "A tool kept failing, so I couldn't finish that.",
+        comment: "Elf reply when a tool kept failing and the Elf said nothing."
+    )
 
     /// Said when the last round asked for screen steps that can't run.
-    static let skippedFinalStepsNote = "(i ran out of steps before doing the last part.)"
+    static let skippedFinalStepsNote = String(
+        localized: "(i ran out of steps before doing the last part.)",
+        comment: "Added to an Elf's reply when its last screen steps couldn't run."
+    )
 
     /// What a hand-over asked for in the last round gets back instead of a report.
     /// Why a hand-over started while the reply streamed was stopped.

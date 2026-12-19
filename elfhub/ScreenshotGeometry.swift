@@ -37,9 +37,21 @@ enum ModelCoordinateConvention: String, Codable, CaseIterable, Identifiable {
 
     var displayLabel: String {
         switch self {
-        case .imagePixels: return "Image pixels"
-        case .normalizedTo999: return "Normalized 0–999"
-        case .normalizedTo1000: return "Normalized 0–1000"
+        case .imagePixels:
+            return String(
+                localized: "Image pixels",
+                comment: "Add a model sheet: screen coordinates choice, in image pixels."
+            )
+        case .normalizedTo999:
+            return String(
+                localized: "Normalized 0–999",
+                comment: "Add a model sheet: screen coordinates choice, scaled to 0–999."
+            )
+        case .normalizedTo1000:
+            return String(
+                localized: "Normalized 0–1000",
+                comment: "Add a model sheet: screen coordinates choice, scaled to 0–1000."
+            )
         }
     }
 

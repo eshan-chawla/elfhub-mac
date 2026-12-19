@@ -205,6 +205,7 @@ enum CompanionScreenCaptureUtility {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
 
         guard !content.displays.isEmpty else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -1,
                           userInfo: [NSLocalizedDescriptionKey: "No display available for capture"])
         }
@@ -250,6 +251,7 @@ enum CompanionScreenCaptureUtility {
             content.displays.firstIndex { $0.displayID == requestedDisplayID }
         }
         if requestedDisplayID != nil && requestedDisplayIndex == nil {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -3,
                           userInfo: [NSLocalizedDescriptionKey: "The display this started on isn't connected any more"])
         }
@@ -278,6 +280,7 @@ enum CompanionScreenCaptureUtility {
 
         guard var jpegData = NSBitmapImageRep(cgImage: cgImage)
                 .representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -2,
                           userInfo: [NSLocalizedDescriptionKey: "Failed to capture any screen"])
         }
@@ -329,6 +332,7 @@ enum CompanionScreenCaptureUtility {
     static func captureComparisonFrame(like capture: CompanionScreenCapture) async throws -> Data {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == capture.displayID }) else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -3,
                           userInfo: [NSLocalizedDescriptionKey: "The display this started on isn't connected any more"])
         }
@@ -348,6 +352,7 @@ enum CompanionScreenCaptureUtility {
             configuration: configuration
         )
         guard let jpegData = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -2,
                           userInfo: [NSLocalizedDescriptionKey: "Failed to capture a comparison frame"])
         }
@@ -364,6 +369,7 @@ enum CompanionScreenCaptureUtility {
     ) async throws -> Data {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == capture.displayID }) else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -3,
                           userInfo: [NSLocalizedDescriptionKey: "The display this started on isn't connected any more"])
         }
@@ -405,6 +411,7 @@ enum CompanionScreenCaptureUtility {
         let cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         guard let jpegData = NSBitmapImageRep(cgImage: cgImage)
                 .representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
+            // Not localized: the Elf reads this reason when the screen can't be captured.
             throw NSError(domain: "CompanionScreenCapture", code: -2,
                           userInfo: [NSLocalizedDescriptionKey: "Failed to capture the zoomed region"])
         }

@@ -62,6 +62,7 @@ nonisolated enum KitCommandKind: String, Codable, CaseIterable, Sendable {
         self == .screen || self == .agent
     }
 
+    // Not localized: also named to the model (kit repairs, the kit tool's saved activity).
     var displayName: String {
         switch self {
         case .terminal: return "Terminal"

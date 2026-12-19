@@ -110,7 +110,14 @@ struct InspectPageTool: ElfTool {
         }
 
         let activityReport = KitActivityReport(
-            SavedKitActivity(purpose: .inspect, title: pageToOpen?.host ?? "the page in front"),
+            SavedKitActivity(
+                purpose: .inspect,
+                title: pageToOpen?.host
+                    ?? String(
+                        localized: "the page in front",
+                        comment: "Kit activity card: title of an inspection of the browser's front page."
+                    )
+            ),
             send: reportKitActivity
         )
         let stopSignal = KitRunStopSignal()
@@ -127,7 +134,16 @@ struct InspectPageTool: ElfTool {
         switch inspection {
         case let .outline(host, address, title, outlineText, wasCut):
             let lineCount = outlineText.isEmpty ? 0 : outlineText.components(separatedBy: "\n").count
-            activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
+            let inspectionResult = wasCut
+                ? String(
+                    localized: "\(lineCount) lines of \(host) (cut short)",
+                    comment: "Kit activity card: an inspected page's outline, cut short."
+                )
+                : String(
+                    localized: "\(lineCount) lines of \(host)",
+                    comment: "Kit activity card: lines in an inspected page's outline; its host."
+                )
+            activityReport.finish(.done, result: inspectionResult)
             // Masked before the fence goes round it, so "[hidden]" never lands in the fence's own lines.
             let hidesNumbers = hidesPersonalNumbers()
             // A cut can split a number in two halves that no longer match a pattern, so the partial last line goes first.

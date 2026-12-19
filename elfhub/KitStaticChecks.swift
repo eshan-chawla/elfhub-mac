@@ -285,6 +285,7 @@ nonisolated enum KitStaticChecks {
         #"(?:^|[;&|(`\s/])shutdown\s+-|"#
         + #"\b(?:osascript|launchctl|pmset)\b[^\n;&|]{0,400}?(?i:\b(?:shut\s?down|restart|reboot|log\s?out|logout|sleep|sleepnow|bootout|aevt(?:rsdn|rrst|rlgo|logo|slep))\b)"#
 
+    // Not localized: findings are saved in check records, read by the review model and the registry tool.
     private static let rules: [Rule] = [
         // Never.
         Rule(downloadPipedIntoAnInterpreterPattern, "runs code it downloads", blocksUse: true),

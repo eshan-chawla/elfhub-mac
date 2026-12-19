@@ -351,12 +351,12 @@ enum LanguageModelUsageCategory: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .chat: return "Chats"
-        case .screenWork: return "Screen work"
-        case .backgroundTask: return "Background tasks"
-        case .memory: return "Memory"
-        case .dictation: return "Dictation"
-        case .other: return "Other"
+        case .chat: return String(localized: "Chats", comment: "Settings › Usage and limits: usage category.")
+        case .screenWork: return String(localized: "Screen work", comment: "Settings › Usage and limits: usage category.")
+        case .backgroundTask: return String(localized: "Background tasks", comment: "Settings › Usage and limits: usage category.")
+        case .memory: return String(localized: "Memory", comment: "Settings › Usage and limits: usage category.")
+        case .dictation: return String(localized: "Dictation", comment: "Settings › Usage and limits: usage category.")
+        case .other: return String(localized: "Other", comment: "Settings › Usage and limits: usage category.")
         }
     }
 }
@@ -488,15 +488,30 @@ enum LanguageModelProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "The model's answer couldn't be read. Try again, or choose another model in Settings."
+            return String(
+                localized: "The model's answer couldn't be read. Try again, or choose another model in Settings.",
+                comment: "Error shown when a model's reply can't be read."
+            )
         case let .httpError(statusCode, body):
-            return "Model API error (\(statusCode)): \(body)"
+            return String(
+                localized: "Model API error (\(statusCode)): \(body)",
+                comment: "Error shown when a model service fails; status code and its words."
+            )
         case let .missingConfiguration(detail):
-            return "Model provider is not configured: \(detail)"
+            return String(
+                localized: "Model provider is not configured: \(detail)",
+                comment: "Error shown when the model isn't set up; what's missing."
+            )
         case let .streamFailed(detail):
-            return "The model's reply was interrupted (\(detail)). Try again."
+            return String(
+                localized: "The model's reply was interrupted (\(detail)). Try again.",
+                comment: "Error shown when a model's reply breaks off."
+            )
         case let .declined(providerName):
-            return "\(providerName) declined this request. Ask in different words, or choose another model."
+            return String(
+                localized: "\(providerName) declined this request. Ask in different words, or choose another model.",
+                comment: "Error shown when a model refuses a request; the provider's name."
+            )
         }
     }
 
@@ -520,6 +535,7 @@ enum LanguageModelProviderError: LocalizedError {
     /// The `missingConfiguration` detail for a Claude or Gemini model with no
     /// key. Built in one place so `isMissingAPIKeyDetail` can tell it from a
     /// bad address (Add a model says "Add its API key." instead).
+    // Not localized: `isMissingAPIKeyDetail` recognizes it by its English words.
     static func missingAPIKeyDetail(serviceName: String) -> String {
         "add your \(serviceName) API key in Settings, under Models"
     }

@@ -629,7 +629,14 @@ struct SaveCommandTool: ElfTool {
         )
         let elfName = context.elf.configuration.identity.name
         let activityReport = KitActivityReport(
-            SavedKitActivity(purpose: .save, title: "“\(command.name)” in \(kitName)", kindName: commandKind.displayName),
+            SavedKitActivity(
+                purpose: .save,
+                title: String(
+                    localized: "“\(command.name)” in \(kitName)",
+                    comment: "Kit activity card title: a command being saved, then its kit's name."
+                ),
+                kindName: commandKind.displayName
+            ),
             send: reportKitActivity
         )
         /// The first run's result, kept for the Elf's answer.
@@ -644,7 +651,11 @@ struct SaveCommandTool: ElfTool {
         // never rewrites a hand-written, imported or edited command.
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
         let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, keepsEarlierDetails: true, trialRun: { commandReference in
-            activityReport.addProgressLine("checked; first run of \(commandReference)")
+            let commandReferenceText = commandReference.description
+            activityReport.addProgressLine(String(
+                localized: "checked; first run of \(commandReferenceText)",
+                comment: "Kit activity card progress line: a saved command passed its check and runs once."
+            ))
             // Set before the run so a failed or stopped one counts too.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
             var trialResult = await runner.run(
@@ -662,7 +673,10 @@ struct SaveCommandTool: ElfTool {
             // again, since that would repeat the action.
             if trialResult.outcome == .done, Self.runsSecondTimeWithWholePageLoaded(kind: commandKind, pageCode: script) {
                 wasSecondRunMade = true
-                activityReport.addProgressLine("second run with the whole page loaded first, to check it gets everything")
+                activityReport.addProgressLine(String(
+                    localized: "second run with the whole page loaded first, to check it gets everything",
+                    comment: "Kit activity card progress line: a page command's completeness check."
+                ))
                 let wholePageResult = await runner.run(
                     commandReference,
                     inputs: testInputs,
@@ -699,7 +713,12 @@ struct SaveCommandTool: ElfTool {
             if didSecondRunAgreeWithoutTheWholePage {
                 resultText += " " + Self.wholePageNotLoadedNote
             }
-            activityReport.finish(.done, result: trialRunRecord.result.map { KitTool.textHidingPersonalNumbersWhileSwitchedOn($0.summary) } ?? "saved as \(commandReference)")
+            let savedCommandReferenceText = commandReference.description
+            activityReport.finish(
+                .done,
+                result: trialRunRecord.result.map { KitTool.textHidingPersonalNumbersWhileSwitchedOn($0.summary) }
+                    ?? String(localized: "saved as \(savedCommandReferenceText)", comment: "Kit activity card result after a command was saved.")
+            )
             return ElfToolOutcome(
                 resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
@@ -855,7 +874,16 @@ struct SaveScreenStepsTool: ElfTool {
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
             send: reportKitActivity
         )
-        activityReport.addProgressLine("from sub-task" + (chosenRecordings.count == 1 ? " " : "s ") + chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", "))
+        let chosenSubtaskNumbersText = chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", ")
+        activityReport.addProgressLine(chosenRecordings.count == 1
+            ? String(
+                localized: "from sub-task \(chosenSubtaskNumbersText)",
+                comment: "Kit activity card progress line: the one screen sub-task a command is saved from."
+            )
+            : String(
+                localized: "from sub-tasks \(chosenSubtaskNumbersText)",
+                comment: "Kit activity card progress line: the screen sub-tasks a command is saved from."
+            ))
         let saving = await commandSaver.saveScreenSteps(
             Self.combined(chosenRecordings), as: saveRequest,
             mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)

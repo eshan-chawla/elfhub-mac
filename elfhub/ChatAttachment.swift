@@ -31,6 +31,7 @@ nonisolated enum ChatAttachmentKind: String, Codable, Equatable, CaseIterable, S
     var isImage: Bool { self == .image }
 
     /// How the kind is named to the user and the model ("PDF").
+    // Not localized: the same name goes into the model's turn (ChatAttachmentTurnContent).
     var readableName: String {
         switch self {
         case .image: return "Image"
@@ -120,6 +121,7 @@ nonisolated struct ChatAttachment: Codable, Identifiable, Equatable, Sendable {
     static func displayName(fromFileName fileName: String) -> String {
         let lastComponent = (fileName as NSString).lastPathComponent
         let singleLineName = UntrustedContentFence.singleLineTitle(lastComponent)
+        // Not localized: the display name is saved with the chat and also named to the model.
         return singleLineName.isEmpty ? "Attachment" : singleLineName
     }
 
@@ -424,23 +426,54 @@ nonisolated enum ChatAttachmentIntake {
     private static func noticeSentence(for rejection: Rejection) -> String {
         switch rejection {
         case .tooManyFiles:
-            return "A message can carry \(ChatAttachmentLimits.maximumAttachmentsPerMessage) files at most."
+            return String(
+                localized: "A message can carry \(ChatAttachmentLimits.maximumAttachmentsPerMessage) files at most.",
+                comment: "Chat composer notice: too many files attached to one message."
+            )
         case let .unsupportedType(fileName):
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” can't be read here. Try an image, PDF, Word, RTF, text, Markdown or CSV file."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” can't be read here. Try an image, PDF, Word, RTF, text, Markdown or CSV file.",
+                comment: "Chat composer notice: the attached file's type isn't supported."
+            )
         case let .tooLarge(fileName, limitInBytes):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(limitInBytes), countStyle: .file)
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” is over the \(limitText) limit."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” is over the \(limitText) limit.",
+                comment: "Chat composer notice: the attached file is too large; second value is a size."
+            )
         case let .tooManyPixels(fileName):
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” is over \(ChatAttachmentImageSafety.maximumMegapixels) megapixels, too large an image to open safely."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” is over \(ChatAttachmentImageSafety.maximumMegapixels) megapixels, too large an image to open safely.",
+                comment: "Chat composer notice: the attached image has too many pixels."
+            )
         case let .unsafeArchive(fileName):
             let limitText = ByteCountFormatter.string(fromByteCount: Int64(ZipArchiveInspector.maximumTotalUncompressedBytes), countStyle: .binary)
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” would unpack to more than \(limitText), or looks built to, so elfhub won't open it."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” would unpack to more than \(limitText), or looks built to, so elfhub won't open it.",
+                comment: "Chat composer notice: the attached document looks like a zip bomb."
+            )
         case let .notARegularFile(fileName):
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't an ordinary file (a pipe, a device or a link to one), so it can't be attached."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” isn't an ordinary file (a pipe, a device or a link to one), so it can't be attached.",
+                comment: "Chat composer notice: the attached item isn't a regular file."
+            )
         case let .notDownloaded(fileName):
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” isn't downloaded to this Mac yet. Download it in Finder, then attach it again."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” isn't downloaded to this Mac yet. Download it in Finder, then attach it again.",
+                comment: "Chat composer notice: the attached iCloud file isn't downloaded."
+            )
         case let .unreadable(fileName):
-            return "“\(ChatAttachment.displayName(fromFileName: fileName))” couldn't be opened."
+            let shownFileName = ChatAttachment.displayName(fromFileName: fileName)
+            return String(
+                localized: "“\(shownFileName)” couldn't be opened.",
+                comment: "Chat composer notice: the attached file couldn't be read."
+            )
         }
     }
 }

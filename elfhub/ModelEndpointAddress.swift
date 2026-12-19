@@ -156,8 +156,12 @@ enum ModelEndpointAddress {
 
     /// The row label for where a speech or voice endpoint runs.
     static func whereAnEndpointRuns(_ address: String) -> String {
-        if LocalModelServerPreset.isLocalBaseURL(address) { return "on this Mac" }
-        return isOnPrivateNetwork(address) ? "on your network" : "cloud"
+        if LocalModelServerPreset.isLocalBaseURL(address) {
+            return String(localized: "on this Mac", comment: "Speech or voice endpoint row: the server runs on this Mac.")
+        }
+        return isOnPrivateNetwork(address)
+            ? String(localized: "on your network", comment: "Speech or voice endpoint row: the server is on the user's network.")
+            : String(localized: "cloud", comment: "Speech or voice endpoint row: the server is on the internet.")
     }
 
     /// Whether an address's host is on the user's own network (see below), not this Mac or the internet.
@@ -207,9 +211,15 @@ enum ModelConnectionProblem {
             case .cannotFindHost, .cannotConnectToHost, .timedOut, .notConnectedToInternet, .networkConnectionLost, .dnsLookupFailed:
                 let hostWithPort = ModelEndpointAddress.hostWithPort(of: baseURL) ?? baseURL
                 if runsLocally {
-                    return "Couldn't reach the server at \(hostWithPort). Is it running?"
+                    return String(
+                        localized: "Couldn't reach the server at \(hostWithPort). Is it running?",
+                        comment: "Connection problem: a server on this Mac didn't answer."
+                    )
                 }
-                return "Couldn't reach \(hostWithPort). Check the address and your internet connection."
+                return String(
+                    localized: "Couldn't reach \(hostWithPort). Check the address and your internet connection.",
+                    comment: "Connection problem: a server on the internet couldn't be reached."
+                )
             case .unsupportedURL, .badURL:
                 return invalidAddressMessage
             default:
@@ -220,28 +230,50 @@ enum ModelConnectionProblem {
         return error.localizedDescription
     }
 
-    private static let invalidAddressMessage = "That address isn't valid. It should look like https://api.example.com/v1."
-    private static let missingKeyMessage = "Add its API key."
+    private static let invalidAddressMessage = String(
+        localized: "That address isn't valid. It should look like https://api.example.com/v1.",
+        comment: "Connection problem: the typed server address isn't valid."
+    )
+    private static let missingKeyMessage = String(localized: "Add its API key.", comment: "Connection problem: the service needs a key.")
 
     private static func message(forHTTPStatusCode statusCode: Int, body: String) -> String {
         switch statusCode {
         case 401, 403:
-            return "The key was rejected (HTTP \(statusCode))" + detailSuffix(from: jsonDetail(inBody: body))
+            let problemSentence = String(
+                localized: "The key was rejected (HTTP \(statusCode))",
+                comment: "Connection problem: the service refused the key."
+            )
+            return problemSentence + detailSuffix(from: jsonDetail(inBody: body))
         case 404:
             // OpenAI, Groq and Ollama answer an unknown model with 404 and say so in
             // JSON; that sentence beats a guess about the address. An HTML or empty
             // 404 means nothing is at this address.
             if let detail = jsonDetail(inBody: body), !detail.isEmpty {
-                return "The service answered HTTP 404" + detailSuffix(from: detail)
+                let problemSentence = String(
+                    localized: "The service answered HTTP 404",
+                    comment: "Connection problem: the service answered Not Found, with its detail."
+                )
+                return problemSentence + detailSuffix(from: detail)
             }
-            return "Nothing answered at this address (HTTP 404). Check it — most end in /v1."
+            return String(
+                localized: "Nothing answered at this address (HTTP 404). Check it — most end in /v1.",
+                comment: "Connection problem: nothing is at the typed address."
+            )
         case 429:
-            return "The service is rate-limiting this key (HTTP 429)" + detailSuffix(from: jsonDetail(inBody: body))
+            let problemSentence = String(
+                localized: "The service is rate-limiting this key (HTTP 429)",
+                comment: "Connection problem: the service is rate-limiting."
+            )
+            return problemSentence + detailSuffix(from: jsonDetail(inBody: body))
         default:
             let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
             // An HTML error page says nothing a person can use.
             let detail = jsonDetail(inBody: body) ?? (trimmedBody.hasPrefix("<") ? nil : trimmedBody)
-            return "The service answered HTTP \(statusCode)" + detailSuffix(from: detail)
+            let problemSentence = String(
+                localized: "The service answered HTTP \(statusCode)",
+                comment: "Connection problem: the service answered with an HTTP error code."
+            )
+            return problemSentence + detailSuffix(from: detail)
         }
     }
 

@@ -60,17 +60,36 @@ enum ServiceKeyRecognizer {
 
 /// The one-line notes about a pasted or typed key. None ever contains the key.
 enum ServiceKeyNotice {
-    static let unrecognizedKeyNote = "This looks like an API key — choose its provider."
+    static let unrecognizedKeyNote = String(
+        localized: "This looks like an API key — choose its provider.",
+        comment: "Note under a key field when a pasted key's provider can't be told."
+    )
 
     /// For a recognised key that can't power a language model.
     static func text(forKeyNotForLanguageModels recognizedKey: RecognizedServiceKey) -> String {
         switch recognizedKey {
         case .grokBuildAgentKey:
-            return "This is a Cursor / Grok Build key. It runs Grok Build's agents, not models — use an xAI API key for Grok."
+            return String(
+                localized: "This is a Cursor / Grok Build key. It runs Grok Build's agents, not models — use an xAI API key for Grok.",
+                comment: "Note under a key field when a Cursor / Grok Build key was pasted."
+            )
         case .service(.elevenLabs):
-            return "This is an ElevenLabs key — it's for speech and voices (Settings › Models › Speech-to-text or Voice)."
+            return String(
+                localized: "This is an ElevenLabs key — it's for speech and voices (Settings › Models › Speech-to-text or Voice).",
+                comment: "Note under a language model key field when an ElevenLabs key was pasted."
+            )
         case let .service(provider):
-            return "This is \(indefiniteArticle(for: provider.displayName)) \(provider.displayName) key — it isn't for language models."
+            let providerName = provider.displayName
+            if indefiniteArticle(for: providerName) == "an" {
+                return String(
+                    localized: "This is an \(providerName) key — it isn't for language models.",
+                    comment: "Note under a key field: the pasted key (service name starting with a vowel) isn't for models."
+                )
+            }
+            return String(
+                localized: "This is a \(providerName) key — it isn't for language models.",
+                comment: "Note under a key field: the pasted key (service name starting with a consonant) isn't for models."
+            )
         }
     }
 
@@ -84,7 +103,17 @@ enum ServiceKeyNotice {
             return text(forKeyNotForLanguageModels: recognizedKey)
         }
         guard let addressService, addressService != .customEndpoint, addressService != keyService else { return nil }
-        return "This looks like \(indefiniteArticle(for: keyService.displayName)) \(keyService.displayName) key."
+        let keyServiceName = keyService.displayName
+        if indefiniteArticle(for: keyServiceName) == "an" {
+            return String(
+                localized: "This looks like an \(keyServiceName) key.",
+                comment: "Note under Connect's key field: the key looks like another service's (name starts with a vowel)."
+            )
+        }
+        return String(
+            localized: "This looks like a \(keyServiceName) key.",
+            comment: "Note under Connect's key field: the key looks like another service's (name starts with a consonant)."
+        )
     }
 
     /// "an" before a vowel sound: Anthropic, OpenAI, OpenRouter, xAI (said
@@ -109,20 +138,35 @@ struct ModelSubscriptionAdvice: Equatable {
 enum ModelSubscriptionNote {
     private static let adviceByFragments: [(fragments: [String], advice: ModelSubscriptionAdvice)] = [
         (["cursor", "grok build", "x subscription"], ModelSubscriptionAdvice(
-            note: "Cursor and Grok Build credits work only inside Grok Build. For Grok models here, use an xAI API key or OpenRouter.",
+            note: String(
+                localized: "Cursor and Grok Build credits work only inside Grok Build. For Grok models here, use an xAI API key or OpenRouter.",
+                comment: "Add a language model: note when the search names a Cursor or Grok Build plan."
+            ),
             recommendedChoiceIdentifiers: ["xai", "openrouter"])),
         (["claude pro", "claude max", "claude.ai"], ModelSubscriptionAdvice(
-            note: "A Claude Pro or Max plan works only in Claude's apps. Use an Anthropic API key here.",
+            note: String(
+                localized: "A Claude Pro or Max plan works only in Claude's apps. Use an Anthropic API key here.",
+                comment: "Add a language model: note when the search names a Claude plan."
+            ),
             recommendedChoiceIdentifiers: ["anthropic"])),
         (["gemini advanced", "google ai pro", "google ai ultra", "google one"], ModelSubscriptionAdvice(
-            note: "A Google AI plan works only in Google's apps. Use a Gemini API key here.",
+            note: String(
+                localized: "A Google AI plan works only in Google's apps. Use a Gemini API key here.",
+                comment: "Add a language model: note when the search names a Google AI plan."
+            ),
             recommendedChoiceIdentifiers: ["gemini"])),
         (["chatgpt plus", "chatgpt pro", "chatgpt plan", "chatgpt subscription"], ModelSubscriptionAdvice(
-            note: "Your ChatGPT plan works here: choose ChatGPT plan.",
+            note: String(
+                localized: "Your ChatGPT plan works here: choose ChatGPT plan.",
+                comment: "Add a language model: note when the search names a ChatGPT plan."
+            ),
             recommendedChoiceIdentifiers: [LanguageModelAddChoice.chatGPTPlan.id])),
         // Copilot runs OpenAI's, Anthropic's and Google's models.
         (["copilot"], ModelSubscriptionAdvice(
-            note: "GitHub Copilot works only in its own apps. Use an API key from a provider below.",
+            note: String(
+                localized: "GitHub Copilot works only in its own apps. Use an API key from a provider below.",
+                comment: "Add a language model: note when the search names GitHub Copilot."
+            ),
             recommendedChoiceIdentifiers: ["openai", "anthropic", "gemini"])),
     ]
 

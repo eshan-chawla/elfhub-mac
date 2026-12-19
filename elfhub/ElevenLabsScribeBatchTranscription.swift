@@ -116,13 +116,22 @@ enum ElevenLabsScribeBatch {
             return .retryWithoutKeyterms
         }
         if statusCode == 401 {
-            return .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
+            return .failure(String(
+                localized: "ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.",
+                comment: "Error shown when ElevenLabs refuses the key for speech-to-text."
+            ))
         }
         if status == "quota_exceeded" {
-            return .failure("Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.")
+            return .failure(String(
+                localized: "Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.",
+                comment: "Error shown when the ElevenLabs quota is used up during speech-to-text."
+            ))
         }
         let readableMessage = message ?? status ?? String(data: responseData, encoding: .utf8) ?? "HTTP \(statusCode)"
-        return .failure("ElevenLabs Scribe couldn't transcribe the recording: \(readableMessage)")
+        return .failure(String(
+            localized: "ElevenLabs Scribe couldn't transcribe the recording: \(readableMessage)",
+            comment: "Error shown when ElevenLabs Scribe fails. The argument is the service's message."
+        ))
     }
 
     /// `detail` is an object with `status` and `message`, or a string.
@@ -201,7 +210,9 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
         case let .transcript(transcriptText):
             return transcriptText
         case .retryWithoutKeyterms:
-            throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe refused the request.")
+            throw ElevenLabsScribeBatchError(
+                message: String(localized: "ElevenLabs Scribe refused the request.", comment: "Error shown when ElevenLabs Scribe speech-to-text fails.")
+            )
         case let .failure(message):
             throw ElevenLabsScribeBatchError(message: message)
         }
@@ -214,7 +225,9 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
         audioDurationSeconds: TimeInterval
     ) async throws -> ElevenLabsScribeBatch.Answer {
         guard let endpointURL = URL(string: ElevenLabsScribeBatch.endpointURLString) else {
-            throw ElevenLabsScribeBatchError(message: "The ElevenLabs Scribe address is invalid.")
+            throw ElevenLabsScribeBatchError(
+                message: String(localized: "The ElevenLabs Scribe address is invalid.", comment: "Error shown when ElevenLabs Scribe speech-to-text fails.")
+            )
         }
         let multipartBoundary = "Boundary-\(UUID().uuidString)"
         var request = URLRequest(url: endpointURL)
@@ -231,7 +244,9 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
 
         let (responseData, response) = try await sendRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response. Try again.")
+            throw ElevenLabsScribeBatchError(
+                message: String(localized: "ElevenLabs Scribe returned an invalid response. Try again.", comment: "Error shown when ElevenLabs Scribe speech-to-text fails.")
+            )
         }
         // A send ElevenLabs accepted is billed, whatever its answer says.
         if (200...299).contains(httpResponse.statusCode) {

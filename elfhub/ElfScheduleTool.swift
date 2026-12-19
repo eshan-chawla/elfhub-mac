@@ -389,15 +389,21 @@ nonisolated enum ElfScheduleChangeNotice {
         } else {
             timingText = ElfScheduleDescription.timingWords(schedule.timing)
         }
-        return "Scheduled: \(shownTitle(of: schedule)), \(timingText)"
+        let shownScheduleTitle = shownTitle(of: schedule)
+        return String(
+            localized: "Scheduled: \(shownScheduleTitle), \(timingText)",
+            comment: "Status pill after an Elf made a schedule: its title, then when it runs."
+        )
     }
 
     static func paused(_ schedule: ElfSchedule) -> String {
-        "Paused: \(shownTitle(of: schedule))"
+        let shownScheduleTitle = shownTitle(of: schedule)
+        return String(localized: "Paused: \(shownScheduleTitle)", comment: "Status pill after an Elf paused a schedule.")
     }
 
     static func deleted(_ schedule: ElfSchedule) -> String {
-        "Deleted: \(shownTitle(of: schedule))"
+        let shownScheduleTitle = shownTitle(of: schedule)
+        return String(localized: "Deleted: \(shownScheduleTitle)", comment: "Status pill after an Elf deleted a schedule.")
     }
 
     /// The title's lines joined with spaces, cut with "…" to `longestTitleShown`.

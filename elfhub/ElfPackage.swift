@@ -74,17 +74,52 @@ nonisolated enum ElfImportRejection: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notAnElfFile: return "This isn't a .elf file elfhub can read."
-        case .madeByAnEarlyTestBuild: return "This .elf was made by an early test build and can't be imported."
-        case .missingOrDamagedManifest: return "This .elf is missing its description of what's inside, or it's damaged."
-        case .madeByANewerElfhub: return "This .elf was made by a newer elfhub. Update elfhub to import it."
-        case .tooManyEntries: return "This .elf has too many files."
-        case .tooLarge: return "This .elf is too large, or one of its files is."
-        case let .unsupportedEntry(path): return "\(path) is stored in a way elfhub doesn't import (encrypted, a link, or zip64)."
-        case let .unsafePath(path): return "\(path) has a name elfhub won't write."
-        case let .unexpectedEntry(path): return "\(path) doesn't belong in a .elf file."
-        case let .duplicateEntry(path): return "\(path) appears twice."
-        case let .checksumMismatch(path): return "\(path) doesn't match the file's description — it may have been changed."
+        case .notAnElfFile:
+            return String(localized: "This isn't a .elf file elfhub can read.", comment: "Error importing a .elf file.")
+        case .madeByAnEarlyTestBuild:
+            return String(
+                localized: "This .elf was made by an early test build and can't be imported.",
+                comment: "Error importing a .elf file."
+            )
+        case .missingOrDamagedManifest:
+            return String(
+                localized: "This .elf is missing its description of what's inside, or it's damaged.",
+                comment: "Error importing a .elf file."
+            )
+        case .madeByANewerElfhub:
+            return String(
+                localized: "This .elf was made by a newer elfhub. Update elfhub to import it.",
+                comment: "Error importing a .elf file."
+            )
+        case .tooManyEntries:
+            return String(localized: "This .elf has too many files.", comment: "Error importing a .elf file.")
+        case .tooLarge:
+            return String(localized: "This .elf is too large, or one of its files is.", comment: "Error importing a .elf file.")
+        case let .unsupportedEntry(path):
+            return String(
+                localized: "\(path) is stored in a way elfhub doesn't import (encrypted, a link, or zip64).",
+                comment: "Error importing a .elf file; the start is a file's path inside it."
+            )
+        case let .unsafePath(path):
+            return String(
+                localized: "\(path) has a name elfhub won't write.",
+                comment: "Error importing a .elf file; the start is a file's path inside it."
+            )
+        case let .unexpectedEntry(path):
+            return String(
+                localized: "\(path) doesn't belong in a .elf file.",
+                comment: "Error importing a .elf file; the start is a file's path inside it."
+            )
+        case let .duplicateEntry(path):
+            return String(
+                localized: "\(path) appears twice.",
+                comment: "Error importing a .elf file; the start is a file's path inside it."
+            )
+        case let .checksumMismatch(path):
+            return String(
+                localized: "\(path) doesn't match the file's description — it may have been changed.",
+                comment: "Error importing a .elf file; the start is a file's path inside it."
+            )
         }
     }
 }

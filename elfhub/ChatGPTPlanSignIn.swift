@@ -65,23 +65,39 @@ enum ChatGPTPlanSignInError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .stateMismatch: return "The sign-in reply didn't match this sign-in attempt. Try again."
-        case .accessDenied: return "ChatGPT sign-in was cancelled. Continue with ChatGPT to try again."
-        case let .authorizationFailed(detail): return "ChatGPT sign-in failed (\(detail)). Try again."
-        case .missingAuthorizationCode: return "ChatGPT sign-in didn't return a code. Try again."
-        case .missingIssuedClientIdentifier: return "ChatGPT didn't finish registering elfhub. Try again."
-        case .unexpectedClientIdentifier: return "ChatGPT returned a different app registration than expected. Try again."
-        case let .invalidIDToken(detail): return "ChatGPT's sign-in token couldn't be verified (\(detail)). Try again."
-        case .differentAccount: return "That's a different ChatGPT account. Sign out first to switch accounts."
-        case let .tokenRequestFailed(statusCode): return "ChatGPT sign-in failed (HTTP \(statusCode)). Try again."
+        case .stateMismatch: return String(localized: "The sign-in reply didn't match this sign-in attempt. Try again.",
+            comment: "ChatGPT sign-in error: the reply didn't match the attempt.")
+        case .accessDenied: return String(localized: "ChatGPT sign-in was cancelled. Continue with ChatGPT to try again.",
+            comment: "ChatGPT sign-in error: the user cancelled sign-in.")
+        case let .authorizationFailed(detail): return String(localized: "ChatGPT sign-in failed (\(detail)). Try again.",
+            comment: "ChatGPT sign-in error with OpenAI's reason.")
+        case .missingAuthorizationCode: return String(localized: "ChatGPT sign-in didn't return a code. Try again.",
+            comment: "ChatGPT sign-in error: no authorization code came back.")
+        case .missingIssuedClientIdentifier: return String(localized: "ChatGPT didn't finish registering elfhub. Try again.",
+            comment: "ChatGPT sign-in error: app registration didn't finish.")
+        case .unexpectedClientIdentifier: return String(localized: "ChatGPT returned a different app registration than expected. Try again.",
+            comment: "ChatGPT sign-in error: unexpected app registration.")
+        case let .invalidIDToken(detail): return String(localized: "ChatGPT's sign-in token couldn't be verified (\(detail)). Try again.",
+            comment: "ChatGPT sign-in error: the sign-in token failed verification.")
+        case .differentAccount: return String(localized: "That's a different ChatGPT account. Sign out first to switch accounts.",
+            comment: "ChatGPT sign-in error: signed in with a different account.")
+        case let .tokenRequestFailed(statusCode): return String(localized: "ChatGPT sign-in failed (HTTP \(statusCode)). Try again.",
+            comment: "ChatGPT sign-in error with the HTTP status code.")
         case let .codeExchangeRejected(statusCode, openAIReason):
-            guard let openAIReason else { return "ChatGPT sign-in failed (HTTP \(statusCode)). Try again." }
-            return "ChatGPT sign-in failed (HTTP \(statusCode): \(openAIReason)). Try again."
-        case .invalidTokenResponse: return "ChatGPT sent an unreadable sign-in response. Try again."
-        case .discoveryFailed: return "Couldn't reach ChatGPT's sign-in service. Check your connection and try again."
-        case .callbackListenerFailed: return "We couldn't listen for the sign-in reply on this Mac. Try again."
-        case .signInTimedOut: return "ChatGPT sign-in took too long. Try again."
-        case .signInRequired: return "Sign in with ChatGPT again in Settings, under Models."
+            guard let openAIReason else { return String(localized: "ChatGPT sign-in failed (HTTP \(statusCode)). Try again.",
+                comment: "ChatGPT sign-in error with the HTTP status code.") }
+            return String(localized: "ChatGPT sign-in failed (HTTP \(statusCode): \(openAIReason)). Try again.",
+                comment: "ChatGPT sign-in error with the HTTP status code and OpenAI's reason.")
+        case .invalidTokenResponse: return String(localized: "ChatGPT sent an unreadable sign-in response. Try again.",
+            comment: "ChatGPT sign-in error: unreadable token response.")
+        case .discoveryFailed: return String(localized: "Couldn't reach ChatGPT's sign-in service. Check your connection and try again.",
+            comment: "ChatGPT sign-in error: the sign-in service couldn't be reached.")
+        case .callbackListenerFailed: return String(localized: "We couldn't listen for the sign-in reply on this Mac. Try again.",
+            comment: "ChatGPT sign-in error: couldn't listen for the browser's reply.")
+        case .signInTimedOut: return String(localized: "ChatGPT sign-in took too long. Try again.",
+            comment: "ChatGPT sign-in error: sign-in timed out.")
+        case .signInRequired: return String(localized: "Sign in with ChatGPT again in Settings, under Models.",
+            comment: "ChatGPT plan error: the user needs to sign in again.")
         }
     }
 

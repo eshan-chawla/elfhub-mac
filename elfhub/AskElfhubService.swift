@@ -30,7 +30,10 @@ nonisolated enum ServicesQuote {
     /// Said as the quote's last line when it was cut, in the composer, so
     /// the user sees it before sending (and the model reads it too). Quoted,
     /// so it never counts as the user's own words.
-    static let cutNote = "(cut here: a quote holds at most 8,000 characters)"
+    static let cutNote = String(
+        localized: "(cut here: a quote holds at most 8,000 characters)",
+        comment: "Last line of a Services quote in the chat composer when the selection was cut."
+    )
 
     /// Longer selections are cut before anything else is done with them, so
     /// a huge selection is never copied or counted whole on the main thread.

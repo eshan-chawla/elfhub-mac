@@ -66,9 +66,21 @@ struct UsageProviderIdentity: Hashable, Codable, Sendable {
             return serviceAccountKind.displayName
         }
         switch self {
-        case .chatGPTPlan: return "ChatGPT plan"
-        case .onThisMac: return "On this Mac"
-        case .unidentifiedCustomEndpoint: return "Other custom endpoints"
+        case .chatGPTPlan:
+            return String(
+                localized: "ChatGPT plan",
+                comment: "Settings › Usage and limits: provider name for the ChatGPT plan."
+            )
+        case .onThisMac:
+            return String(
+                localized: "On this Mac",
+                comment: "Settings › Usage and limits: provider name for models on this Mac."
+            )
+        case .unidentifiedCustomEndpoint:
+            return String(
+                localized: "Other custom endpoints",
+                comment: "Settings › Usage and limits: provider name for unnamed custom servers."
+            )
         default: return storageKey
         }
     }

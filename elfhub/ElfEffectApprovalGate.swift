@@ -36,9 +36,15 @@ final class ElfEffectApprovalGate: ObservableObject {
     static let oneCardAtATimeResultText = "this task is already waiting on the user's card. stop now; ask for this after their answer."
     /// What the pill says when push-to-talk words come while a card waits:
     /// spoken words never answer a card (see `spokenWordsAnswerNoCard`).
-    static let spokenAnswerRefusalHint = "Answer the card in elfhub: click Allow, or type allow."
+    static let spokenAnswerRefusalHint = String(
+        localized: "Answer the card in elfhub: click Allow, or type allow.",
+        comment: "Status pill when words are spoken while a card waits. Keep the typed word “allow” as is: it is matched."
+    )
     /// What the chat says when an answer reaches no card (answered already, or its turn stopped).
-    static let cardIsGoneText = "That card is gone: it was answered already, or its turn stopped. Nothing was done."
+    static let cardIsGoneText = String(
+        localized: "That card is gone: it was answered already, or its turn stopped. Nothing was done.",
+        comment: "Chat line when an answer reaches no waiting approval card."
+    )
 
     /// The hook for any spoken answer (push-to-talk now, a hands-free mode
     /// later): always false. A card is answered only by a click or
@@ -120,7 +126,10 @@ final class ElfEffectApprovalGate: ObservableObject {
 
     /// What the pill says when a spoken answer to such a card didn't say its verb.
     static func spokenYesNeedsItsVerbHint(verb: String) -> String {
-        "Say “yes, \(verb)”, or answer the card in elfhub: click Allow, or type allow."
+        String(
+            localized: "Say “yes, \(verb)”, or answer the card in elfhub: click Allow, or type allow.",
+            comment: "Status pill when a spoken yes lacked the card's verb. Keep “yes” and “allow” as is: they are matched."
+        )
     }
 
     /// Push-to-talk words to the waiting cards whose kind names its own verb,
@@ -302,7 +311,10 @@ final class ElfEffectApprovalGate: ObservableObject {
         let plainWords = card.request.plainWords.count > maximumPlainWordsCharacters
             ? String(card.request.plainWords.prefix(maximumPlainWordsCharacters - 1)) + "…"
             : card.request.plainWords
-        return "\(card.title): \(plainWords). Answer in elfhub."
+        return String(
+            localized: "\(card.title): \(plainWords). Answer in elfhub.",
+            comment: "Status pill while an Elf's approval card waits: card title, then what it asks."
+        )
     }
 
     // MARK: Carrying out

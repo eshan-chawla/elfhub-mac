@@ -43,8 +43,10 @@ enum ProviderAccountBalanceService: String, CaseIterable, Equatable {
 
     var billingPageTitle: String {
         switch self {
-        case .openRouter, .deepSeek: return "Add credits"
-        case .elevenLabs: return "Manage plan"
+        case .openRouter, .deepSeek:
+            return String(localized: "Add credits", comment: "Settings: link to the provider's page for adding credits.")
+        case .elevenLabs:
+            return String(localized: "Manage plan", comment: "Settings: link to ElevenLabs' subscription page.")
         }
     }
 
@@ -118,19 +120,28 @@ enum ProviderAccountBalanceService: String, CaseIterable, Equatable {
     func explanation(forFailedStatusCode statusCode: Int) -> String {
         switch statusCode {
         case 401:
-            return "\(displayName) didn't accept the key."
+            return String(localized: "\(displayName) didn't accept the key.", comment: "Check balance: provider refused the key.")
         case 403:
             if self == .elevenLabs {
-                return "This key can't read your plan. On ElevenLabs, give the key the “User: read” permission."
+                return String(
+                    localized: "This key can't read your plan. On ElevenLabs, give the key the “User: read” permission.",
+                    comment: "Check balance: the ElevenLabs key lacks the User read permission."
+                )
             }
-            return "This key isn't allowed to read the balance."
+            return String(localized: "This key isn't allowed to read the balance.", comment: "Check balance: key lacks permission.")
         case 429:
-            return "\(displayName) is busy. Try again in a minute."
+            return String(localized: "\(displayName) is busy. Try again in a minute.", comment: "Check balance: provider rate limit.")
         case 500...599:
             // The service's own trouble: asking again later is what helps.
-            return "Couldn't check (\(displayName) answered \(statusCode)). Try again later."
+            return String(
+                localized: "Couldn't check (\(displayName) answered \(statusCode)). Try again later.",
+                comment: "Check balance: the provider had a server error; the number is the HTTP status."
+            )
         default:
-            return "Couldn't check (\(displayName) answered \(statusCode))."
+            return String(
+                localized: "Couldn't check (\(displayName) answered \(statusCode)).",
+                comment: "Check balance: the provider answered an error; the number is the HTTP status."
+            )
         }
     }
 }
@@ -153,7 +164,10 @@ enum ProviderAccountBalanceError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreadableResponse(let serviceName):
-            return "\(serviceName)'s answer couldn't be read. Check your connection and try again."
+            return String(
+                localized: "\(serviceName)'s answer couldn't be read. Check your connection and try again.",
+                comment: "Check balance: the provider's answer couldn't be parsed."
+            )
         }
     }
 }
@@ -203,15 +217,26 @@ enum ProviderAccountBalanceParsing {
 
         if let creditLimit = keyData.limit, let limitRemaining = keyData.limitRemaining, creditLimit > 0 {
             let remainingNeverNegative = max(0, limitRemaining)
-            var limitPart = "of \(LanguageModelUsageFormatting.dollars(creditLimit)) on this key"
+            let creditLimitText = LanguageModelUsageFormatting.dollars(creditLimit)
+            let limitPart: String
             if let limitReset = keyData.limitReset, !limitReset.isEmpty {
-                limitPart += " · resets \(limitReset)"
+                limitPart = String(
+                    localized: "of \(creditLimitText) on this key · resets \(limitReset)",
+                    comment: "OpenRouter balance detail: the key's credit limit and how often it resets."
+                )
+            } else {
+                limitPart = String(localized: "of \(creditLimitText) on this key", comment: "OpenRouter balance: key's limit.")
             }
             detailParts.append(limitPart)
-            if keyData.isFreeTier == true { detailParts.append("free tier") }
+            if keyData.isFreeTier == true {
+                detailParts.append(String(localized: "free tier", comment: "OpenRouter balance detail: the key is on the free tier."))
+            }
             let fractionLeft = min(1, remainingNeverNegative / creditLimit)
             return ProviderAccountBalance(
-                headline: "\(LanguageModelUsageFormatting.dollars(remainingNeverNegative)) left",
+                headline: String(
+                    localized: "\(LanguageModelUsageFormatting.dollars(remainingNeverNegative)) left",
+                    comment: "OpenRouter balance headline: dollars left on the key."
+                ),
                 detail: detailParts.joined(separator: " · "),
                 fractionLeft: fractionLeft,
                 isRunningLow: fractionLeft < runningLowFraction
@@ -221,14 +246,22 @@ enum ProviderAccountBalanceParsing {
         // No limit on the key: the account's credits decide, and OpenRouter
         // only shows those to a management key — so say what was spent.
         if let usageMonthly = keyData.usageMonthly {
-            detailParts.append("spent \(LanguageModelUsageFormatting.dollars(usageMonthly)) this month")
+            detailParts.append(String(
+                localized: "spent \(LanguageModelUsageFormatting.dollars(usageMonthly)) this month",
+                comment: "OpenRouter balance detail: dollars spent this month."
+            ))
         }
         if let usage = keyData.usage {
-            detailParts.append("\(LanguageModelUsageFormatting.dollars(usage)) in all")
+            detailParts.append(String(
+                localized: "\(LanguageModelUsageFormatting.dollars(usage)) in all",
+                comment: "OpenRouter balance detail: dollars spent in all."
+            ))
         }
-        if keyData.isFreeTier == true { detailParts.append("free tier") }
+        if keyData.isFreeTier == true {
+            detailParts.append(String(localized: "free tier", comment: "OpenRouter balance detail: the key is on the free tier."))
+        }
         return ProviderAccountBalance(
-            headline: "No limit on this key",
+            headline: String(localized: "No limit on this key", comment: "OpenRouter balance headline when the key has no limit."),
             detail: detailParts.isEmpty ? nil : detailParts.joined(separator: " · "),
             fractionLeft: nil,
             isRunningLow: false
@@ -267,7 +300,9 @@ enum ProviderAccountBalanceParsing {
         }
         guard !balanceResponse.balanceInfos.isEmpty else {
             return ProviderAccountBalance(
-                headline: balanceResponse.isAvailable ? "Balance available" : "No balance left",
+                headline: balanceResponse.isAvailable
+                    ? String(localized: "Balance available", comment: "DeepSeek balance headline without amounts.")
+                    : String(localized: "No balance left", comment: "DeepSeek balance headline when nothing is left."),
                 detail: nil,
                 fractionLeft: nil,
                 isRunningLow: !balanceResponse.isAvailable
@@ -283,14 +318,22 @@ enum ProviderAccountBalanceParsing {
             // how much of the total it is.
             if let grantedBalance = balanceInfo.grantedBalance,
                let grantedAmount = Double(grantedBalance), grantedAmount > 0 {
-                detailParts.append("\(money(grantedBalance, currency: balanceInfo.currency)) of it granted")
+                let grantedMoneyText = money(grantedBalance, currency: balanceInfo.currency)
+                detailParts.append(String(
+                    localized: "\(grantedMoneyText) of it granted",
+                    comment: "DeepSeek balance detail: how much of the balance is granted credit."
+                ))
             }
         }
+        let joinedHeadlineAmounts = headlineAmounts.joined(separator: " + ")
         if !balanceResponse.isAvailable {
-            detailParts.insert("not enough for requests", at: 0)
+            detailParts.insert(String(localized: "not enough for requests", comment: "DeepSeek balance detail: too little left."), at: 0)
         }
         return ProviderAccountBalance(
-            headline: headlineAmounts.joined(separator: " + ") + " left",
+            headline: String(
+                localized: "\(joinedHeadlineAmounts) left",
+                comment: "DeepSeek balance headline: the amounts left, joined with plus signs."
+            ),
             detail: detailParts.isEmpty ? nil : detailParts.joined(separator: " · "),
             fractionLeft: nil,
             isRunningLow: !balanceResponse.isAvailable
@@ -329,19 +372,29 @@ enum ProviderAccountBalanceParsing {
             throw ProviderAccountBalanceError.unreadableResponse(serviceName: "ElevenLabs")
         }
         let charactersLeft = max(0, subscription.characterLimit - subscription.characterCount)
-        var detailParts = ["of \(subscription.characterLimit.formatted())"]
+        var detailParts = [String(
+            localized: "of \(subscription.characterLimit.formatted())",
+            comment: "ElevenLabs balance detail: the plan's character limit."
+        )]
         if let nextCharacterCountResetUnix = subscription.nextCharacterCountResetUnix {
             let resetDate = Date(timeIntervalSince1970: nextCharacterCountResetUnix)
-            detailParts.append("resets \(resetDate.formatted(date: .abbreviated, time: .omitted))")
+            detailParts.append(String(
+                localized: "resets \(resetDate.formatted(date: .abbreviated, time: .omitted))",
+                comment: "ElevenLabs balance detail: when the character count resets."
+            ))
         }
         if let tier = subscription.tier, !tier.isEmpty {
-            detailParts.append("\(tier.replacingOccurrences(of: "_", with: " ")) plan")
+            let tierName = tier.replacingOccurrences(of: "_", with: " ")
+            detailParts.append(String(localized: "\(tierName) plan", comment: "ElevenLabs balance detail: the plan's name."))
         }
         let fractionLeft: Double? = subscription.characterLimit > 0
             ? Double(charactersLeft) / Double(subscription.characterLimit)
             : nil
         return ProviderAccountBalance(
-            headline: "\(charactersLeft.formatted()) characters left",
+            headline: String(
+                localized: "\(charactersLeft.formatted()) characters left",
+                comment: "ElevenLabs balance headline: characters left this period."
+            ),
             detail: detailParts.joined(separator: " · "),
             fractionLeft: fractionLeft,
             isRunningLow: (fractionLeft ?? 0) < runningLowFraction

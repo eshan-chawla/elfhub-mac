@@ -33,10 +33,14 @@ enum ServiceAccountCapability: String, CaseIterable {
 
     var shortName: String {
         switch self {
-        case .languageModel: return "models"
-        case .speechToText: return "speech"
-        case .textToSpeech: return "voice"
-        case .webSearch: return "web search"
+        case .languageModel:
+            return String(localized: "models", comment: "Settings › Providers and keys: what an account's key is used for.")
+        case .speechToText:
+            return String(localized: "speech", comment: "Settings › Providers and keys: what an account's key is used for.")
+        case .textToSpeech:
+            return String(localized: "voice", comment: "Settings › Providers and keys: what an account's key is used for.")
+        case .webSearch:
+            return String(localized: "web search", comment: "Settings › Providers and keys: what an account's key is used for.")
         }
     }
 }
@@ -81,7 +85,8 @@ enum ServiceAccountProvider: String, Codable, CaseIterable, Identifiable {
         case .brave: return "Brave Search"
         case .tavily: return "Tavily"
         case .exa: return "Exa"
-        case .customEndpoint: return "Custom endpoint"
+        case .customEndpoint:
+            return String(localized: "Custom endpoint", comment: "Settings › Providers and keys: a self-configured service.")
         }
     }
 
@@ -192,7 +197,9 @@ struct ServiceAccountKind: Hashable {
     }
 
     var displayName: String {
-        provider == .customEndpoint ? (customHost ?? "Custom endpoint") : provider.displayName
+        provider == .customEndpoint
+            ? (customHost ?? String(localized: "Custom endpoint", comment: "Settings › Providers and keys: a self-configured service."))
+            : provider.displayName
     }
 
     /// The kind for an address: its service when known, else the host.
@@ -281,13 +288,20 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
     /// How the use is named where an account lists what it's used by.
     var usageName: String {
         switch self {
-        case .assemblyAITranscription: return "AssemblyAI speech recognition"
-        case .whisperTranscription: return "Whisper speech recognition"
-        case .elevenLabsTranscription: return "Scribe speech recognition"
-        case .openAILiveTranscription: return "OpenAI live speech recognition"
-        case .elevenLabsVoice: return "ElevenLabs voice"
-        case .openAICompatibleVoice: return "Voice"
-        case .webSearch: return "Web search"
+        case .assemblyAITranscription:
+            return String(localized: "AssemblyAI speech recognition", comment: "Settings › Providers and keys: what uses this key.")
+        case .whisperTranscription:
+            return String(localized: "Whisper speech recognition", comment: "Settings › Providers and keys: what uses this key.")
+        case .elevenLabsTranscription:
+            return String(localized: "Scribe speech recognition", comment: "Settings › Providers and keys: what uses this key.")
+        case .openAILiveTranscription:
+            return String(localized: "OpenAI live speech recognition", comment: "Settings › Providers and keys: what uses this key.")
+        case .elevenLabsVoice:
+            return String(localized: "ElevenLabs voice", comment: "Settings › Providers and keys: what uses this key.")
+        case .openAICompatibleVoice:
+            return String(localized: "Voice", comment: "Settings › Providers and keys: what uses this key.")
+        case .webSearch:
+            return String(localized: "Web search", comment: "Settings › Providers and keys: what uses this key.")
         }
     }
 
@@ -386,9 +400,15 @@ enum ServiceAccountStoreError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keychainWriteFailed:
-            return "Couldn't save the key to your Keychain. Unlock it or check Keychain Access, then try again."
+            return String(
+                localized: "Couldn't save the key to your Keychain. Unlock it or check Keychain Access, then try again.",
+                comment: "Error when a key can't be saved to the Keychain."
+            )
         case .keychainDeleteFailed:
-            return "Couldn't remove the key from your Keychain, so the account is still here. Try again."
+            return String(
+                localized: "Couldn't remove the key from your Keychain, so the account is still here. Try again.",
+                comment: "Error when a key can't be removed from the Keychain."
+            )
         }
     }
 }
@@ -472,7 +492,8 @@ final class ServiceAccountStore: ObservableObject {
     }
 
     func keyEnding(for account: ServiceAccount) -> String {
-        key(for: account).map(ServiceAccountResolver.keyEnding) ?? "no key"
+        key(for: account).map(ServiceAccountResolver.keyEnding)
+            ?? String(localized: "no key", comment: "Settings › Providers and keys: shown when an account has no key.")
     }
 
     func resolvedAccount(for kind: ServiceAccountKind, chosenAccountIdentifier: UUID?) -> ServiceAccount? {
@@ -810,31 +831,49 @@ enum ServiceAccountKeyCheck {
     /// The words for a service's answer to its check request. A success whose
     /// body isn't what that service sends is never called working.
     static func message(forKind kind: ServiceAccountKind, statusCode: Int, responseData: Data) -> String {
-        let permissionMessage = "This key works for speech but can't read your account (it lacks the user_read permission)."
+        let permissionMessage = String(
+            localized: "This key works for speech but can't read your account (it lacks the user_read permission).",
+            comment: "Key check: the ElevenLabs key lacks the user_read permission."
+        )
         switch statusCode {
         case 200..<300:
             guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] else {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
+                return String(
+                    localized: "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again.",
+                    comment: "Key check: the service's answer couldn't be read."
+                )
             }
             // OpenRouter's key request answers {"data": {...}}.
             if kind.provider == .openRouter, !(answer["data"] is [String: Any]) {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
+                return String(
+                    localized: "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again.",
+                    comment: "Key check: the service's answer couldn't be read."
+                )
             }
-            return "The key works."
+            return String(localized: "The key works.", comment: "Key check: the service accepted the key.")
         case 401:
             if kind.provider == .elevenLabs,
                ProviderAccountBalanceParsing.elevenLabsAnswerSaysPermissionIsMissing(responseData) {
                 return permissionMessage
             }
-            return "\(kind.displayName) didn't accept the key. Check it and try again."
+            return String(
+                localized: "\(kind.displayName) didn't accept the key. Check it and try again.",
+                comment: "Key check: the service refused the key."
+            )
         case 403 where kind.provider == .elevenLabs:
             // The key is real, and limited to what it was given.
             return permissionMessage
         case 500...599:
             // The service's own trouble: asking again later is what helps.
-            return "Couldn't check (\(kind.displayName) answered \(statusCode)). Try again later."
+            return String(
+                localized: "Couldn't check (\(kind.displayName) answered \(statusCode)). Try again later.",
+                comment: "Key check: server error; the number is the HTTP status."
+            )
         default:
-            return "Couldn't check (\(kind.displayName) answered \(statusCode))."
+            return String(
+                localized: "Couldn't check (\(kind.displayName) answered \(statusCode)).",
+                comment: "Key check: error answer; the number is the HTTP status."
+            )
         }
     }
 
@@ -843,13 +882,20 @@ enum ServiceAccountKeyCheck {
     static func message(forModelListFailure failure: Error, kind: ServiceAccountKind) -> String {
         if case let LanguageModelProviderError.httpError(statusCode, body) = failure {
             if statusCode == 401 || statusCode == 403 {
-                return "\(kind.displayName) didn't accept the key. Check it and try again."
+                return String(
+                    localized: "\(kind.displayName) didn't accept the key. Check it and try again.",
+                    comment: "Key check: the service refused the key."
+                )
             }
             if kind.provider == .gemini, isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8)) {
-                return "\(kind.displayName) didn't accept the key. Check it and try again."
+                return String(
+                    localized: "\(kind.displayName) didn't accept the key. Check it and try again.",
+                    comment: "Key check: the service refused the key."
+                )
             }
         }
-        return "Couldn't check: \(failure.localizedDescription.prefix(100))"
+        let shortFailureDescription = String(failure.localizedDescription.prefix(100))
+        return String(localized: "Couldn't check: \(shortFailureDescription)", comment: "Key check: the request failed with this error.")
     }
 
     /// Gemini's answer for an unknown key: 400, with `API_KEY_INVALID` as the
@@ -876,16 +922,26 @@ enum ServiceAccountKeyCheck {
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 return message(forKind: kind, statusCode: statusCode, responseData: responseData)
             } catch {
-                return "Couldn't check: \(error.localizedDescription.prefix(100))"
+                let shortErrorDescription = String(error.localizedDescription.prefix(100))
+                return String(
+                    localized: "Couldn't check: \(shortErrorDescription)",
+                    comment: "Key check: the request failed with this error."
+                )
             }
         }
         guard let presetIdentifier = kind.provider.languageModelPresetIdentifier,
               let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) else {
-            return "This key is checked when it's used."
+            return String(
+                localized: "This key is checked when it's used.",
+                comment: "Key check: this service can't be checked ahead of use."
+            )
         }
         let configuration = preset.makeConfiguration()
         guard let modelListRequest = LocalModelServerDiscovery.modelListRequest(for: configuration, apiKey: key) else {
-            return "This key is checked when it's used."
+            return String(
+                localized: "This key is checked when it's used.",
+                comment: "Key check: this service can't be checked ahead of use."
+            )
         }
         do {
             let (responseData, response) = try await (send ?? { try await URLSession.shared.data(for: $0) })(modelListRequest)
@@ -901,12 +957,20 @@ enum ServiceAccountKeyCheck {
             let listFieldName = configuration.kind == .gemini ? "models" : "data"
             guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
                   answer[listFieldName] is [Any] else {
-                return "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again."
+                return String(
+                    localized: "Couldn't check (\(kind.displayName)'s answer couldn't be read). Check your connection and try again.",
+                    comment: "Key check: the service's answer couldn't be read."
+                )
             }
             let modelIdentifiers = configuration.kind == .gemini
                 ? LocalModelServerDiscovery.parseGeminiModelIdentifiers(fromModelsResponse: responseData)
                 : LocalModelServerDiscovery.parseModelIdentifiers(fromModelsResponse: responseData)
-            return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
+            return modelIdentifiers.isEmpty
+                ? String(localized: "The key works.", comment: "Key check: the service accepted the key.")
+                : String(
+                    localized: "The key works · \(modelIdentifiers.count) models.",
+                    comment: "Key check: the key works; the number is how many models it lists."
+                )
         } catch {
             return message(forModelListFailure: error, kind: kind)
         }

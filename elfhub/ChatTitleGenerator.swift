@@ -121,6 +121,16 @@ enum ChatListDateGroup: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    /// The group's heading in the sidebar.
+    var displayTitle: String {
+        switch self {
+        case .today: return String(localized: "Today", comment: "Sidebar: heading of chats updated today.")
+        case .yesterday: return String(localized: "Yesterday", comment: "Sidebar: heading of chats updated yesterday.")
+        case .previousSevenDays: return String(localized: "Previous 7 days", comment: "Sidebar: heading of chats updated in the last week.")
+        case .earlier: return String(localized: "Earlier", comment: "Sidebar: heading of older chats.")
+        }
+    }
+
     static func group(for updatedDate: Date, now: Date, calendar: Calendar) -> ChatListDateGroup {
         if calendar.isDate(updatedDate, inSameDayAs: now) { return .today }
         let startOfToday = calendar.startOfDay(for: now)

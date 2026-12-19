@@ -32,10 +32,14 @@ enum GuidedTourDemo: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .askAboutTheScreen: return "Ask about your screen"
-        case .oneConsentedStep: return "Let it take one step"
-        case .dictation: return "Dictate into a field"
-        case .backgroundTask: return "Start a background task"
+        case .askAboutTheScreen:
+            return String(localized: "Ask about your screen", comment: "Guided tour: title of the screen question demo.")
+        case .oneConsentedStep:
+            return String(localized: "Let it take one step", comment: "Guided tour: title of the one-step action demo.")
+        case .dictation:
+            return String(localized: "Dictate into a field", comment: "Guided tour: title of the dictation demo.")
+        case .backgroundTask:
+            return String(localized: "Start a background task", comment: "Guided tour: title of the background task demo.")
         }
     }
 
@@ -44,33 +48,67 @@ enum GuidedTourDemo: String, CaseIterable, Codable, Identifiable {
     /// the consent gate, so it is never the user's words.
     var examplePhrase: String? {
         switch self {
-        case .askAboutTheScreen: return "Where's the Apple menu?"
-        case .oneConsentedStep: return "Click the Finder's Go menu."
+        case .askAboutTheScreen:
+            return String(localized: "Where's the Apple menu?", comment: "Guided tour: example question the user can ask.")
+        case .oneConsentedStep:
+            return String(localized: "Click the Finder's Go menu.", comment: "Guided tour: example request the user can make.")
         case .dictation: return nil
-        case .backgroundTask: return "In the background, find three facts about otters."
+        case .backgroundTask:
+            return String(
+                localized: "In the background, find three facts about otters.",
+                comment: "Guided tour: example background request."
+            )
         }
     }
 
     func instruction(pushToTalkShortcutText: String, dictateKeyText: String) -> String {
         switch self {
         case .askAboutTheScreen:
-            return "Hold \(pushToTalkShortcutText) and ask it, or type it in the chat below. Your Elf looks at the screen and points."
+            return String(
+                localized: "Hold \(pushToTalkShortcutText) and ask it, or type it in the chat below. Your Elf looks at the screen and points.",
+                comment: "Guided tour: instruction for the screen question demo."
+            )
         case .oneConsentedStep:
-            return "Say it or type it yourself. Your Elf shows where it will click, asks first when a step needs your yes, and Esc stops it."
+            return String(
+                localized: "Say it or type it yourself. Your Elf shows where it will click, asks first when a step needs your yes, and Esc stops it.",
+                comment: "Guided tour: instruction for the one-step action demo."
+            )
         case .dictation:
-            return "Click the field below, hold \(dictateKeyText) and say a sentence. Your words are typed into the field; nothing is sent and Return is never pressed."
+            return String(
+                localized: "Click the field below, hold \(dictateKeyText) and say a sentence. Your words are typed into the field; nothing is sent and Return is never pressed.",
+                comment: "Guided tour: instruction for the dictation demo."
+            )
         case .backgroundTask:
-            return "Type it in the chat below. Your Elf hands it to a background copy of itself, which reports in this chat when it's done."
+            return String(
+                localized: "Type it in the chat below. Your Elf hands it to a background copy of itself, which reports in this chat when it's done.",
+                comment: "Guided tour: instruction for the background task demo."
+            )
         }
     }
 
     /// The status pill's line when the demo starts.
     func statusPillHint(pushToTalkShortcutText: String, dictateKeyText: String) -> String {
         switch self {
-        case .askAboutTheScreen: return "Hold \(pushToTalkShortcutText) and ask where the Apple menu is."
-        case .oneConsentedStep: return "Ask your Elf to click the Finder's Go menu."
-        case .dictation: return "Click the tour's field and hold \(dictateKeyText)."
-        case .backgroundTask: return "Ask for three facts about otters, in the background."
+        case .askAboutTheScreen:
+            return String(
+                localized: "Hold \(pushToTalkShortcutText) and ask where the Apple menu is.",
+                comment: "Status pill hint in the guided tour's screen question demo."
+            )
+        case .oneConsentedStep:
+            return String(
+                localized: "Ask your Elf to click the Finder's Go menu.",
+                comment: "Status pill hint in the guided tour's one-step action demo."
+            )
+        case .dictation:
+            return String(
+                localized: "Click the tour's field and hold \(dictateKeyText).",
+                comment: "Status pill hint in the guided tour's dictation demo."
+            )
+        case .backgroundTask:
+            return String(
+                localized: "Ask for three facts about otters, in the background.",
+                comment: "Status pill hint in the guided tour's background task demo."
+            )
         }
     }
 
@@ -136,14 +174,27 @@ struct GuidedTourSetupFacts: Equatable {
             return missingToolUsingModel() ?? missingScreenSight()
         case .oneConsentedStep:
             if let missing = missingToolUsingModel() ?? missingScreenSight() { return missing }
-            if !isActionModeOn { return ("Needs action mode turned on.", .tools) }
-            if !hasAccessibilityPermission { return ("Needs Accessibility permission.", .privacy) }
+            if !isActionModeOn {
+                return (String(localized: "Needs action mode turned on.", comment: "Guided tour: why a demo can't run yet."), .tools)
+            }
+            if !hasAccessibilityPermission {
+                return (String(localized: "Needs Accessibility permission.", comment: "Guided tour: why a demo can't run yet."), .privacy)
+            }
             return nil
         case .dictation:
-            if !isVoiceInputOn { return ("Needs voice input; you chose to type only.", .controls) }
-            if !hasMicrophonePermission { return ("Needs microphone access.", .privacy) }
+            if !isVoiceInputOn {
+                return (
+                    String(localized: "Needs voice input; you chose to type only.", comment: "Guided tour: why a demo can't run yet."),
+                    .controls
+                )
+            }
+            if !hasMicrophonePermission {
+                return (String(localized: "Needs microphone access.", comment: "Guided tour: why a demo can't run yet."), .privacy)
+            }
             if let speechToTextProblem { return (speechToTextProblem, .models) }
-            if !isDictateKeySet { return ("Needs a Dictate key.", .controls) }
+            if !isDictateKeySet {
+                return (String(localized: "Needs a Dictate key.", comment: "Guided tour: why a demo can't run yet."), .controls)
+            }
             return nil
         case .backgroundTask:
             return missingToolUsingModel()
@@ -152,13 +203,18 @@ struct GuidedTourSetupFacts: Equatable {
 
     private func missingToolUsingModel() -> (reason: String, settingsCategory: SettingsCategory)? {
         guard hasLanguageModel, languageModelCallsTools else {
-            return ("Needs a language model that can use tools.", .models)
+            return (
+                String(localized: "Needs a language model that can use tools.", comment: "Guided tour: why a demo can't run yet."),
+                .models
+            )
         }
         return nil
     }
 
     private func missingScreenSight() -> (reason: String, settingsCategory: SettingsCategory)? {
-        languageModelSeesScreen ? nil : ("Needs a model that can see the screen.", .models)
+        languageModelSeesScreen
+            ? nil
+            : (String(localized: "Needs a model that can see the screen.", comment: "Guided tour: why a demo can't run yet."), .models)
     }
 }
 
@@ -230,8 +286,11 @@ enum GuidedTourPhase: Equatable {
 
 /// The tour's fixed words.
 enum GuidedTourText {
-    static let introductionTitle = "Try elfhub in four short demos"
-    static let introduction = "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next."
+    static let introductionTitle = String(localized: "Try elfhub in four short demos", comment: "Guided tour: title of the introduction.")
+    static let introduction = String(
+        localized: "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next.",
+        comment: "Guided tour: introduction text."
+    )
 }
 
 /// Motion on the tour page.
@@ -255,7 +314,9 @@ final class GuidedTutorialController: ObservableObject {
     /// Read whenever availability is asked, so it follows Settings.
     var setupFacts: () -> GuidedTourSetupFacts = { GuidedTourSetupFacts() }
     var pushToTalkShortcutText: () -> String = { BuddyPushToTalkShortcut.pushToTalkDisplayText }
-    var dictateKeyText: () -> String = { "the Dictate key" }
+    var dictateKeyText: () -> String = {
+        String(localized: "the Dictate key", comment: "Guided tour: stands in for the Dictate key's name inside a sentence.")
+    }
 
     private let host: GuidedTourHost
     private let progressStore: GuidedTourProgressStore

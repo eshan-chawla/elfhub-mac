@@ -39,7 +39,10 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your AssemblyAI key in Settings, under Models, to use AssemblyAI transcription."
+        isConfigured ? nil : String(
+            localized: "Add your AssemblyAI key in Settings, under Models, to use AssemblyAI transcription.",
+            comment: "Shown when AssemblyAI speech-to-text is chosen but has no key."
+        )
     }
 
     /// Single long-lived URLSession shared across all streaming sessions.
@@ -78,7 +81,10 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
     ) async throws -> any BuddyStreamingTranscriptionSession {
         guard let apiKey, !apiKey.isEmpty else {
             throw AssemblyAIStreamingTranscriptionProviderError(
-                message: unavailableExplanation ?? "AssemblyAI is not configured."
+                message: unavailableExplanation ?? String(
+                    localized: "AssemblyAI is not configured.",
+                    comment: "Speech-to-text error when AssemblyAI has no key."
+                )
             )
         }
 
@@ -359,7 +365,8 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
                 }
             case "error":
                 let errorMessage = try JSONDecoder().decode(ErrorMessage.self, from: messageData)
-                let messageText = errorMessage.error ?? errorMessage.message ?? "AssemblyAI returned an error."
+                let messageText = errorMessage.error ?? errorMessage.message
+                    ?? String(localized: "AssemblyAI returned an error.", comment: "Speech-to-text error when AssemblyAI gave no details.")
                 failSession(with: AssemblyAIStreamingTranscriptionProviderError(message: messageText))
             default:
                 break
@@ -527,7 +534,10 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
     private static func makeWebsocketURL(keyterms: [String]) throws -> URL {
         guard var websocketURLComponents = URLComponents(string: websocketBaseURLString) else {
             throw AssemblyAIStreamingTranscriptionProviderError(
-                message: "AssemblyAI websocket URL is invalid."
+                message: String(
+                    localized: "AssemblyAI websocket URL is invalid.",
+                    comment: "Speech-to-text error: AssemblyAI address is broken."
+                )
             )
         }
 
@@ -551,7 +561,10 @@ final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTra
 
         guard let websocketURL = websocketURLComponents.url else {
             throw AssemblyAIStreamingTranscriptionProviderError(
-                message: "AssemblyAI websocket URL could not be created."
+                message: String(
+                    localized: "AssemblyAI websocket URL could not be created.",
+                    comment: "Speech-to-text error: AssemblyAI address is broken."
+                )
             )
         }
 

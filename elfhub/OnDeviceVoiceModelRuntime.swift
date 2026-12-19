@@ -27,9 +27,15 @@ enum OnDeviceVoiceModelRuntimeError: LocalizedError {
         case let .unsupportedModel(repositoryIdentifier, underlyingDescription):
             // The library's own reason goes in brackets, without its full stop, so the next step can follow it.
             let reasonWithoutFullStop = underlyingDescription.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            return "We can't run \(repositoryIdentifier) on this Mac (\(reasonWithoutFullStop)). Choose another model in Settings › Models."
+            return String(
+                localized: "We can't run \(repositoryIdentifier) on this Mac (\(reasonWithoutFullStop)). Choose another model in Settings › Models.",
+                comment: "Error when an on-device voice model can't run; the model and why."
+            )
         case .producedNoAudio:
-            return "The voice model produced no audio for this sentence."
+            return String(
+                localized: "The voice model produced no audio for this sentence.",
+                comment: "Error when an on-device voice model made no sound."
+            )
         }
     }
 }

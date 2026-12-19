@@ -50,10 +50,20 @@ nonisolated enum ElfArchiveError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notAZipFile: return "This isn't a .elf file elfhub can read."
-        case let .unsupportedEntry(path): return "\(path) is stored in a way elfhub doesn't read."
-        case let .damagedEntry(path): return "\(path) is damaged."
-        case .tooLarge: return "This file is too large."
+        case .notAZipFile:
+            return String(
+                localized: "This isn't a .elf file elfhub can read.",
+                comment: "Import error: the file isn't a readable .elf file."
+            )
+        case let .unsupportedEntry(path):
+            return String(
+                localized: "\(path) is stored in a way elfhub doesn't read.",
+                comment: "Import error: a file inside the .elf uses an unsupported format; the file's path."
+            )
+        case let .damagedEntry(path):
+            return String(localized: "\(path) is damaged.", comment: "Import error: a file inside the .elf is damaged; the file's path.")
+        case .tooLarge:
+            return String(localized: "This file is too large.", comment: "Import error: the .elf file is too large.")
         }
     }
 }

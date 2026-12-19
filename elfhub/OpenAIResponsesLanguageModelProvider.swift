@@ -41,19 +41,46 @@ enum ChatGPTPlanUsageError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .usageLimitReached:
-            return "Usage limit reached on your ChatGPT plan. You can review it in ChatGPT's settings, under Usage."
+            return String(
+                localized: "Usage limit reached on your ChatGPT plan. You can review it in ChatGPT's settings, under Usage.",
+                comment: "Error: the ChatGPT plan's usage limit was reached."
+            )
         case .usageTemporarilyUnavailable:
-            return "ChatGPT couldn't check your plan's usage right now. Try again in a moment."
+            return String(
+                localized: "ChatGPT couldn't check your plan's usage right now. Try again in a moment.",
+                comment: "Error: ChatGPT couldn't check the plan's usage."
+            )
         case .notEligible:
-            return "Your ChatGPT plan or workspace can't be used in apps like elfhub. Choose another model in Settings, under Models."
+            return String(
+                localized: "Your ChatGPT plan or workspace can't be used in apps like elfhub. Choose another model in Settings, under Models.",
+                comment: "Error: the ChatGPT plan isn't eligible for use in apps."
+            )
         case let .unsupportedCapability(parameter):
-            return "Your ChatGPT plan doesn't support part of this request\(parameter.map { " (\($0))" } ?? ""). Choose another model in Settings, under Models."
+            if let parameter {
+                return String(
+                    localized: "Your ChatGPT plan doesn't support part of this request (\(parameter)). Choose another model in Settings, under Models.",
+                    comment: "Error: the ChatGPT plan doesn't support a request parameter; its name."
+                )
+            }
+            return String(
+                localized: "Your ChatGPT plan doesn't support part of this request. Choose another model in Settings, under Models.",
+                comment: "Error: the ChatGPT plan doesn't support part of the request."
+            )
         case .planUsageNotEnabled:
-            return "We aren't allowed to use your ChatGPT plan yet. Continue with ChatGPT again in Settings, under Models, to allow it."
+            return String(
+                localized: "We aren't allowed to use your ChatGPT plan yet. Continue with ChatGPT again in Settings, under Models, to allow it.",
+                comment: "Error: the user hasn't allowed elfhub to use the ChatGPT plan."
+            )
         case .credentialRejected:
-            return "ChatGPT didn't accept the sign-in. Try signing in again in Settings, under Models."
+            return String(
+                localized: "ChatGPT didn't accept the sign-in. Try signing in again in Settings, under Models.",
+                comment: "Error: ChatGPT rejected the sign-in."
+            )
         case let .requestNotAuthorized(code):
-            return "ChatGPT refused this request (\(code)). Choose another model in Settings, under Models."
+            return String(
+                localized: "ChatGPT refused this request (\(code)). Choose another model in Settings, under Models.",
+                comment: "Error: ChatGPT refused the request; the error code."
+            )
         }
     }
 

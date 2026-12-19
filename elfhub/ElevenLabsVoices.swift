@@ -91,11 +91,11 @@ nonisolated struct ElevenLabsAccountVoice: Equatable, Sendable, Identifiable {
     /// What kind of voice it is, in the user's words.
     var categoryDisplayName: String {
         switch category {
-        case "premade": return "Default"
-        case "cloned": return "Your clone"
-        case "generated": return "Designed"
-        case "professional": return "Professional"
-        default: return "Saved"
+        case "premade": return String(localized: "Default", comment: "ElevenLabs voice menu: category of a premade voice.")
+        case "cloned": return String(localized: "Your clone", comment: "ElevenLabs voice menu: category of a cloned voice.")
+        case "generated": return String(localized: "Designed", comment: "ElevenLabs voice menu: category of a designed voice.")
+        case "professional": return String(localized: "Professional", comment: "ElevenLabs voice menu: category of a professional voice.")
+        default: return String(localized: "Saved", comment: "ElevenLabs voice menu: category of any other saved voice.")
         }
     }
 
@@ -142,11 +142,20 @@ nonisolated enum ElevenLabsVoiceListError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreadableResponse:
-            return "ElevenLabs answered with something unexpected. Pick a recommended voice or paste a voice ID."
+            return String(
+                localized: "ElevenLabs answered with something unexpected. Pick a recommended voice or paste a voice ID.",
+                comment: "Voice picker: error when ElevenLabs' voice list can't be read."
+            )
         case .keyCannotListVoices:
-            return "This key can't list your voices (it needs the Voices permission). Pick a recommended voice or paste a voice ID."
+            return String(
+                localized: "This key can't list your voices (it needs the Voices permission). Pick a recommended voice or paste a voice ID.",
+                comment: "Voice picker: error when the ElevenLabs key lacks the Voices permission."
+            )
         case let .requestFailed(statusCode):
-            return "Couldn't load your voices (ElevenLabs said \(statusCode)). Pick a recommended voice or paste a voice ID."
+            return String(
+                localized: "Couldn't load your voices (ElevenLabs said \(statusCode)). Pick a recommended voice or paste a voice ID.",
+                comment: "Voice picker: error with ElevenLabs' HTTP status code."
+            )
         }
     }
 }
@@ -261,7 +270,7 @@ struct ElevenLabsVoicePicker: View {
     /// What "Automatic" means right now.
     let automaticVoiceIdentifier: String
     /// Why it's automatic, in a few words ("picked for each Elf").
-    var automaticExplanation: String = "elfhub's pick"
+    var automaticExplanation: String = String(localized: "elfhub's pick", comment: "Voice picker: why the voice is automatic.")
     let onSelect: (String?) -> Void
     /// Plays a short sample of a voice (uses a few ElevenLabs characters).
     var onPreview: ((String) -> Void)?
@@ -333,7 +342,10 @@ struct ElevenLabsVoicePicker: View {
             }
 
             if isPastingVoiceIdentifier {
-                DSLabelledField(label: "Voice ID (ElevenLabs › My Voices › Copy voice ID)") {
+                DSLabelledField(label: String(
+                    localized: "Voice ID (ElevenLabs › My Voices › Copy voice ID)",
+                    comment: "Voice picker: label of the pasted voice ID field."
+                )) {
                     HStack(spacing: 6) {
                         TextField("Voice ID", text: $pastedVoiceIdentifierInput, prompt: DS.fieldPrompt(nil))
                             .dsFieldChrome()
@@ -356,7 +368,9 @@ struct ElevenLabsVoicePicker: View {
 
             if let replacement = catalog.replacement(forRetiringVoiceIdentifier: effectiveVoiceIdentifier) {
                 HStack(spacing: 6) {
-                    Text("\(replacement.replacesDefaultVoiceName ?? "This voice") is one of ElevenLabs' Default voices, which stop working on 31 December 2026.")
+                    let retiringVoiceName = replacement.replacesDefaultVoiceName
+                        ?? String(localized: "This voice", comment: "Voice picker: stands in for a retiring voice's name.")
+                    Text("\(retiringVoiceName) is one of ElevenLabs' Default voices, which stop working on 31 December 2026.")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -379,15 +393,22 @@ struct ElevenLabsVoicePicker: View {
 
     private func voiceName(for voiceIdentifier: String) -> String {
         voiceDirectory.displayName(forVoiceIdentifier: voiceIdentifier, catalog: catalog)
-            ?? "voice \(voiceIdentifier.prefix(8))…"
+            ?? String(
+                localized: "voice \(String(voiceIdentifier.prefix(8)))…",
+                comment: "Voice picker: an unknown voice, named by the start of its ID."
+            )
     }
 
     private var selectedVoiceTitle: String {
         guard let selectedVoiceIdentifier else {
-            return "Automatic (\(voiceName(for: automaticVoiceIdentifier)))"
+            let automaticVoiceName = voiceName(for: automaticVoiceIdentifier)
+            return String(localized: "Automatic (\(automaticVoiceName))", comment: "Voice picker: title when the voice is automatic.")
         }
         if let preset = catalog.preset(withIdentifier: selectedVoiceIdentifier) {
-            return "\(preset.name) — \(preset.description)"
+            return String(
+                localized: "\(preset.name) — \(preset.description)",
+                comment: "Voice picker: a recommended voice's name and description."
+            )
         }
         return voiceName(for: selectedVoiceIdentifier)
     }
@@ -395,17 +416,35 @@ struct ElevenLabsVoicePicker: View {
     private var statusLine: String? {
         switch voiceDirectory.loadState {
         case .loading:
-            return "Loading the voices on your ElevenLabs account…"
+            return String(
+                localized: "Loading the voices on your ElevenLabs account…",
+                comment: "Voice picker: status while loading voices."
+            )
         case let .failed(message):
             return message
         case .loaded:
             let ownVoiceCount = accountVoicesNotInPresets.count
             if selectedVoiceIdentifier == nil {
-                return "Automatic: \(automaticExplanation)." + (ownVoiceCount > 0 ? " \(ownVoiceCount) of your own voices are in the menu too." : "")
+                if ownVoiceCount > 0 {
+                    return String(
+                        localized: "Automatic: \(automaticExplanation). \(ownVoiceCount) of your own voices are in the menu too.",
+                        comment: "Voice picker: status on Automatic, with how many of the user's own voices are listed."
+                    )
+                }
+                return String(localized: "Automatic: \(automaticExplanation).", comment: "Voice picker: status on Automatic.")
             }
-            return ownVoiceCount > 0 ? "\(ownVoiceCount) of your own voices are in the menu too." : nil
+            if ownVoiceCount > 0 {
+                return String(
+                    localized: "\(ownVoiceCount) of your own voices are in the menu too.",
+                    comment: "Voice picker: how many of the user's own voices are listed."
+                )
+            }
+            return nil
         case .notLoaded:
-            return selectedVoiceIdentifier == nil ? "Automatic: \(automaticExplanation)." : nil
+            if selectedVoiceIdentifier == nil {
+                return String(localized: "Automatic: \(automaticExplanation).", comment: "Voice picker: status on Automatic.")
+            }
+            return nil
         }
     }
 }

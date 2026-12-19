@@ -1124,7 +1124,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let captureBeforeStep = capture
         // Counted over the request, not the sub-task: "Step 8 of 40" once
         // earlier sub-tasks used 7, never "Step 1 of 33" again.
-        let stepDescription = "Step \(round.requestStepNumber) of \(requestBudget.totalSteps) · \(actionDescription)"
+        let stepDescription = String(
+            localized: "Step \(round.requestStepNumber) of \(requestBudget.totalSteps) · \(actionDescription)",
+            comment: "Status pill and hand-off card during a screen run: step number, total, what it does."
+        )
         var lastOutcome = ComputerUseActionOutcome.performed
         var lastReceipt: ComputerUseStepReceipt?
         // The last press that was really performed, and how many were: a
@@ -1344,7 +1347,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: "the user's turn to enter the " + kindWords)
                 let focusWatch = UsersTurnFocusWatch(startFocus: startFocus)
                 let usersTurnEnding = await waitForTheUsersTurn(
-                    text: BrowserStepRules.usersTurnText(kindWords: kindWords, site: startFocus.webPageHost ?? startFocus.applicationName ?? "this app"),
+                    text: BrowserStepRules.usersTurnText(
+                        kindWords: kindWords,
+                        site: startFocus.webPageHost
+                            ?? startFocus.applicationName
+                            ?? String(localized: "this app", comment: "Status pill: the user's turn, when the app's name is unknown.")
+                    ),
                     round: &round,
                     check: { [screen] in
                         guard let focusNow = await screen.usersTurnFocus() else { return .stillWaiting }
@@ -3128,9 +3136,15 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         if roundedSeconds >= 60 {
             let minutes = Double(roundedSeconds) / 60
             let minutesText = minutes == minutes.rounded() ? "\(Int(minutes))" : String(format: "%.1f", minutes)
-            return "waiting \(minutesText) min for the screen"
+            return String(
+                localized: "waiting \(minutesText) min for the screen",
+                comment: "Status pill while the screen agent waits. The argument is minutes, e.g. 2 or 1.5."
+            )
         }
-        return "waiting \(roundedSeconds) s for the screen"
+        return String(
+            localized: "waiting \(roundedSeconds) s for the screen",
+            comment: "Status pill while the screen agent waits. The argument is seconds."
+        )
     }
 
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {

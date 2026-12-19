@@ -18,7 +18,11 @@ enum LanguageModelFallbackListRows {
         if !configuration.model.isEmpty {
             detailParts.append(configuration.model)
         }
-        detailParts.append(configuration.supportsVision ? "sees screen" : "text only")
+        detailParts.append(
+            configuration.supportsVision
+                ? String(localized: "sees screen", comment: "Settings › Models fallback row: the model can see the screen.")
+                : String(localized: "text only", comment: "Settings › Models fallback row: the model reads text only.")
+        )
         if !isReady {
             detailParts.append(ProviderSettingsView.notReadyBadgeText(for: configuration))
         }
@@ -38,9 +42,13 @@ enum LanguageModelFallbackListRows {
 
     /// Says why the menu can't add one when it can't: the list is full, or every model set up is listed already.
     static func addMenuHelp(listedFallbackCount: Int, addableModelCount: Int) -> String {
-        if listedFallbackCount >= LanguageModelFallbackEntry.maximumCount { return "Up to 3 fallbacks" }
-        if addableModelCount == 0 { return "Set up another model first" }
-        return "Adds a model to try when the one answering can't"
+        if listedFallbackCount >= LanguageModelFallbackEntry.maximumCount {
+            return String(localized: "Up to 3 fallbacks", comment: "Help on Add a fallback when the list is full.")
+        }
+        if addableModelCount == 0 {
+            return String(localized: "Set up another model first", comment: "Help on Add a fallback when no model can be added.")
+        }
+        return String(localized: "Adds a model to try when the one answering can't", comment: "Help on the Add a fallback menu.")
     }
 }
 
@@ -65,13 +73,22 @@ struct LanguageModelFallbackListSection: View {
 
     var body: some View {
         SettingsSection(
-            title: "If it can't answer, use…",
-            caption: "Tried in order when a model can't answer. Up to 3.",
-            info: "When the model answering hits its spend limit, has had too many requests, isn't answering, reaches the ChatGPT plan's limit or has its key refused, elfhub tries these in order and tells you. Never after a refusal, a bad request or Stop, nor once it acted on your screen, ran a kit command or used a tool that changed something (a file, a task, a reminder, a memory), nor after an outage once it started answering. Side Elfs and background work use the same list; the screen agent switches only between sub-tasks. A model on this Mac or your network uses a cloud fallback only when you allow it. The first model is tried again after a few minutes, an hour for the ChatGPT plan's limit, after you fix the key or sign in, or when you raise a spend limit or the month ends."
+            title: String(localized: "If it can't answer, use…", comment: "Settings › Models: title of the fallback models section."),
+            caption: String(
+                localized: "Tried in order when a model can't answer. Up to 3.",
+                comment: "Settings › Models: fallback section caption."
+            ),
+            info: String(
+                localized: "When the model answering hits its spend limit, has had too many requests, isn't answering, reaches the ChatGPT plan's limit or has its key refused, elfhub tries these in order and tells you. Never after a refusal, a bad request or Stop, nor once it acted on your screen, ran a kit command or used a tool that changed something (a file, a task, a reminder, a memory), nor after an outage once it started answering. Side Elfs and background work use the same list; the screen agent switches only between sub-tasks. A model on this Mac or your network uses a cloud fallback only when you allow it. The first model is tried again after a few minutes, an hour for the ChatGPT plan's limit, after you fix the key or sign in, or when you raise a spend limit or the month ends.",
+                comment: "Settings › Models: fallback section explanation behind the info button."
+            )
         ) {
             let currentListedFallbacks = listedFallbacks
             if currentListedFallbacks.isEmpty {
-                SettingsRowDetail(text: "None yet: elfhub stops and tells you when a model can't answer.")
+                SettingsRowDetail(text: String(
+                    localized: "None yet: elfhub stops and tells you when a model can't answer.",
+                    comment: "Settings › Models: fallback list when empty."
+                ))
                     .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: true))
             } else {
                 ForEach(Array(currentListedFallbacks.enumerated()), id: \.element.entry.configurationIdentifier) { listIndex, listedFallback in
@@ -97,20 +114,35 @@ struct LanguageModelFallbackListSection: View {
     private func fallbackRow(_ listedFallback: ListedFallback, position: Int, isFirst: Bool, isLast: Bool) -> some View {
         let configuration = listedFallback.configuration
         SettingsLabeledRow(
-            title: "\(position). \(configuration.displayName)",
+            title: String(
+                localized: "\(position). \(configuration.displayName)",
+                comment: "Settings › Models: a fallback row. Its place in the list, then the model's name."
+            ),
             detail: LanguageModelFallbackListRows.detail(
                 for: configuration,
                 isReady: providerConfigurationStore.isReady(configuration)
             )
         ) {
             HStack(spacing: DS.Spacing.xs) {
-                fallbackRowIconButton(systemName: "chevron.up", help: "Try earlier", isEnabled: !isFirst) {
+                fallbackRowIconButton(
+                    systemName: "chevron.up",
+                    help: String(localized: "Try earlier", comment: "Settings › Models: moves a fallback up."),
+                    isEnabled: !isFirst
+                ) {
                     providerConfigurationStore.fallbackListStore.move(configurationIdentifier: configuration.id, by: -1)
                 }
-                fallbackRowIconButton(systemName: "chevron.down", help: "Try later", isEnabled: !isLast) {
+                fallbackRowIconButton(
+                    systemName: "chevron.down",
+                    help: String(localized: "Try later", comment: "Settings › Models: moves a fallback down."),
+                    isEnabled: !isLast
+                ) {
                     providerConfigurationStore.fallbackListStore.move(configurationIdentifier: configuration.id, by: 1)
                 }
-                fallbackRowIconButton(systemName: "xmark", help: "Remove from fallbacks", isEnabled: true) {
+                fallbackRowIconButton(
+                    systemName: "xmark",
+                    help: String(localized: "Remove from fallbacks", comment: "Settings › Models: removes a fallback."),
+                    isEnabled: true
+                ) {
                     providerConfigurationStore.fallbackListStore.remove(configurationIdentifier: configuration.id)
                 }
             }
@@ -120,8 +152,14 @@ struct LanguageModelFallbackListSection: View {
             // Indented under its row: the tick belongs to this fallback only.
             SettingsToggleRow(
                 iconName: "cloud",
-                title: "Also for models on this Mac or your network",
-                detail: "Off: they stop and tell you instead of using this cloud model.",
+                title: String(
+                    localized: "Also for models on this Mac or your network",
+                    comment: "Settings › Models: toggle under a cloud fallback."
+                ),
+                detail: String(
+                    localized: "Off: they stop and tell you instead of using this cloud model.",
+                    comment: "Settings › Models: detail of the cloud fallback toggle."
+                ),
                 isOn: Binding(
                     get: { listedFallback.entry.answersForModelsOnThisMacOrNetwork },
                     set: { isAllowed in

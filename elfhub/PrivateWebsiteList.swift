@@ -185,9 +185,18 @@ struct PrivateWebsiteListEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsToggleRow(
                 iconName: "lock.shield",
-                title: "Keep private websites private",
-                detail: "Out of screenshots; elfhub never reads them, and Elfs never click or type there.",
-                info: "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default. Dictate still types your own words there, but reads nothing from the page.",
+                title: String(
+                    localized: "Keep private websites private",
+                    comment: "Settings › Privacy: title of the private websites toggle."
+                ),
+                detail: String(
+                    localized: "Out of screenshots; elfhub never reads them, and Elfs never click or type there.",
+                    comment: "Settings › Privacy: detail of the private websites toggle."
+                ),
+                info: String(
+                    localized: "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default. Dictate still types your own words there, but reads nothing from the page.",
+                    comment: "Settings › Privacy: info of the private websites toggle."
+                ),
                 isOn: Binding(
                     get: { privateWebsiteList.isGuardEnabled },
                     set: { privateWebsiteList.setGuardEnabled($0) }
@@ -199,7 +208,10 @@ struct PrivateWebsiteListEditor: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
                 Button(action: WindowPositionManager.openAccessibilitySettings) {
-                    PermissionPillLabel(title: "Open System Settings")
+                    PermissionPillLabel(title: String(
+                        localized: "Open System Settings",
+                        comment: "Settings › Privacy: button that opens Accessibility settings."
+                    ))
                 }
                 .buttonStyle(.plain)
                 .pointerCursor()
@@ -230,7 +242,10 @@ struct PrivateWebsiteListEditor: View {
                 .padding(.vertical, 2)
             }
 
-            DSLabelledField(label: "Add a website") {
+            DSLabelledField(label: String(
+                localized: "Add a website",
+                comment: "Settings › Privacy: label of the field for adding a private website."
+            )) {
                 HStack(spacing: 8) {
                     TextField("Add a website", text: $newWebsiteEntry, prompt: DS.fieldPrompt("mybank.com"))
                         .dsFieldChrome()
@@ -243,7 +258,12 @@ struct PrivateWebsiteListEditor: View {
 
             HStack(spacing: 12) {
                 Button(action: { isShowingAllWebsites.toggle() }) {
-                    Text(isShowingAllWebsites ? "Show only the ones I added" : "Show the built-in list (\(PrivateWebsiteList.defaultPrivateWebsiteDomains.count))")
+                    Text(isShowingAllWebsites
+                         ? String(localized: "Show only the ones I added", comment: "Settings › Privacy: link that hides the built-in private websites.")
+                         : String(
+                             localized: "Show the built-in list (\(PrivateWebsiteList.defaultPrivateWebsiteDomains.count))",
+                             comment: "Settings › Privacy: link that shows the built-in private websites; the value is their count."
+                         ))
                         .font(DS.Typography.interface(size: 12, weight: .medium))
                         .foregroundColor(DS.Colors.accentText)
                 }

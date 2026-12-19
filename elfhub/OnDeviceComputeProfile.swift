@@ -38,7 +38,7 @@ nonisolated struct OnDeviceComputeProfile: Equatable, Sendable {
 
     /// "Apple M3 Pro · 36 GB"
     var summary: String {
-        "\(chipName) · \(memoryInGigabytes) GB"
+        String(localized: "\(chipName) · \(memoryInGigabytes) GB", comment: "Settings: this Mac's chip name and memory size.")
     }
 
     /// Whether a model that wants this much memory runs comfortably here.

@@ -395,6 +395,8 @@ nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
     // No spoken answer (spokenYesVerbKeywords stays empty): only the card's
     // buttons or typed words allow a save that runs or unlocks things later.
 
+    // Not localized: the plain words also go to the Elf, and the card's text is the exact payload, saved with a parked
+    // task and checked against a fresh rendering before the save runs.
     static func plainWords(for payload: ProtectedSave) -> String {
         "Save a file where it can run or unlock things later"
     }

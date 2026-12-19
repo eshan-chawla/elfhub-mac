@@ -32,11 +32,33 @@ struct StringCatalogTests {
         #expect(usedKeys.map(\.text) == ["Hello", "Save \u{FFFC}", "Shown \u{FFFC} times", "Opens it"])
     }
 
+    @Test func findsALocalizedStringInsideAnotherLiteralsInterpolation() {
+        let source = #"""
+        let page = "<p>\(String(localized: "You can close this tab.", comment: "Browser page."))</p>"
+        """#
+        let nestedKeys = StringCatalogScanner.localizedKeysNestedInInterpolations(inSource: source, fileName: "Sample.swift")
+        #expect(nestedKeys.map(\.text) == ["You can close this tab."])
+    }
+
     @Test func normalizesFormatSpecifiersLikeInterpolations() {
         #expect(StringCatalogScanner.normalized(catalogKey: "%lld files in %@") == "\u{FFFC} files in \u{FFFC}")
         #expect(StringCatalogScanner.normalized(catalogKey: "100%% sure, %1$@") == "100% sure, \u{FFFC}")
         #expect(StringCatalogScanner.formatSpecifierConversions(in: "%2$@ has %1$lld") == ["%lld", "%@"])
         #expect(StringCatalogScanner.formatSpecifierConversions(in: "%.1f%% of %@") == ["%f", "%@"])
+    }
+
+    @Test func readsAPluralSubstitutionAsItsArgument() throws {
+        let localization: [String: Any] = [
+            "stringUnit": ["state": "translated", "value": "Changed by %1$@, and %#@earlier@."],
+            "substitutions": ["earlier": ["argNum": 2, "formatSpecifier": "lld", "variations": ["plural": [
+                "one": ["stringUnit": ["state": "translated", "value": "%arg earlier change"]],
+                "other": ["stringUnit": ["state": "translated", "value": "%arg earlier changes"]],
+            ]]]],
+        ]
+        let values = StringCatalogScanner.stringUnitValuesForTesting(in: localization)
+        #expect(values == ["Changed by %1$@, and %2$lld."])
+        #expect(StringCatalogScanner.formatSpecifierConversions(in: values[0])
+                == StringCatalogScanner.formatSpecifierConversions(in: "Changed by %@, and %lld."))
     }
 
     // MARK: - The app's catalog

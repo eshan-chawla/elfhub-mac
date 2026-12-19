@@ -132,11 +132,25 @@ enum OpenAILiveTranscriptionProtocol {
             case "input_audio_buffer_commit_empty":
                 return .emptyCommit
             case "invalid_api_key":
-                return .failure("OpenAI didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
+                return .failure(
+                    String(
+                        localized: "OpenAI didn't accept the key for speech recognition. Check it in Settings › Providers and keys.",
+                        comment: "Speech-to-text error: OpenAI live refused the key."
+                    )
+                )
             case "insufficient_quota":
-                return .failure("Your OpenAI account is out of credit. Add credit on OpenAI, or choose another speech-to-text in Settings › Models.")
+                return .failure(String(
+                    localized: "Your OpenAI account is out of credit. Add credit on OpenAI, or choose another speech-to-text in Settings › Models.",
+                    comment: "Speech-to-text error: the OpenAI account has no credit."
+                ))
             default:
-                return .failure(fields.error?.message ?? "OpenAI live speech recognition returned an error.")
+                return .failure(
+                    fields.error?.message
+                        ?? String(
+                            localized: "OpenAI live speech recognition returned an error.",
+                            comment: "Speech-to-text error: OpenAI live failed without a reason."
+                        )
+                )
             }
         default:
             return .other
@@ -277,7 +291,12 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your OpenAI key in Settings › Providers and keys to use OpenAI live speech recognition."
+        isConfigured
+            ? nil
+            : String(
+                localized: "Add your OpenAI key in Settings › Providers and keys to use OpenAI live speech recognition.",
+                comment: "Speech-to-text error: OpenAI live has no key."
+            )
     }
 
     /// One long-lived URLSession shared by every session (a session per
@@ -311,7 +330,13 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
         guard let apiKey, !apiKey.isEmpty else {
-            throw OpenAILiveTranscriptionError(message: unavailableExplanation ?? "OpenAI live speech recognition isn't set up.")
+            throw OpenAILiveTranscriptionError(
+                message: unavailableExplanation
+                    ?? String(
+                        localized: "OpenAI live speech recognition isn't set up.",
+                        comment: "Speech-to-text error: OpenAI live isn't set up."
+                    )
+            )
         }
         let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
         let urlSession = sharedWebSocketURLSession
@@ -429,7 +454,10 @@ final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
 
     func open() async throws {
         guard let websocketURL = URL(string: OpenAILiveTranscriptionProtocol.websocketURLString) else {
-            throw OpenAILiveTranscriptionError(message: "The OpenAI live address is invalid.")
+            throw OpenAILiveTranscriptionError(message: String(
+                localized: "The OpenAI live address is invalid.",
+                comment: "Speech-to-text error: OpenAI live's address couldn't be read."
+            ))
         }
         var websocketRequest = URLRequest(url: websocketURL)
         websocketRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")

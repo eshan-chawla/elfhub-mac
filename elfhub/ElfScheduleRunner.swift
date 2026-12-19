@@ -630,7 +630,10 @@ final class ElfScheduleRunner: ObservableObject {
                 _ = await notificationPoster.post(ElfNotification(
                     identifier: "brief-waiting-\(schedule.id.uuidString)-\(Int(lookDate.timeIntervalSince1970))",
                     title: schedule.title,
-                    body: waitingSentence + ", so this one didn't run.",
+                    body: String(
+                        localized: "\(waitingSentence), so this one didn't run.",
+                        comment: "Notification body: a morning brief was skipped; why it waits."
+                    ),
                     route: .elfWork(elfIdentifier: schedule.elfIdentifier)
                 ))
             }
@@ -684,9 +687,15 @@ final class ElfScheduleRunner: ObservableObject {
         calendar.timeZone = timeZone
         let dayBeforeTheSkippedRun = calendar.date(byAdding: .day, value: -1, to: skippedDueAt) ?? skippedDueAt
         if calendar.isDate(waitingRunCreatedAt, inSameDayAs: dayBeforeTheSkippedRun) {
-            return "Yesterday's brief is waiting for your answer"
+            return String(
+                localized: "Yesterday's brief is waiting for your answer",
+                comment: "Why a morning brief was skipped: yesterday's still waits on its card."
+            )
         }
-        return "The last brief is waiting for your answer"
+        return String(
+            localized: "The last brief is waiting for your answer",
+            comment: "Why a morning brief was skipped: an older one still waits on its card."
+        )
     }
 
     /// A watch that read offline hasn't looked at anything, so its due time isn't
@@ -760,7 +769,10 @@ final class ElfScheduleRunner: ObservableObject {
     private func notifyOfFirstFailedCheck(of schedule: ElfSchedule, dueAt: Date) async {
         let postResult = await notificationPoster.post(ElfNotification(
             identifier: "watch-failed-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
-            title: "Couldn't check \(schedule.title)",
+            title: String(
+                localized: "Couldn't check \(schedule.title)",
+                comment: "Notification title when a watch couldn't read; the watch's name."
+            ),
             body: Self.watchCheckFailedBody(for: schedule),
             route: .elfWork(elfIdentifier: schedule.elfIdentifier)
         ))
@@ -771,11 +783,16 @@ final class ElfScheduleRunner: ObservableObject {
 
     /// What the first failed check says. A one-time watch has no next check, so it must not promise one.
     nonisolated static func watchCheckFailedBody(for schedule: ElfSchedule) -> String {
-        let whatHappened = "We couldn't read what this watch looks at."
         if case .once = schedule.timing {
-            return whatHappened + " It was a one-time watch, so it won't check again."
+            return String(
+                localized: "We couldn't read what this watch looks at. It was a one-time watch, so it won't check again.",
+                comment: "Notification body when a one-time watch couldn't read."
+            )
         }
-        return whatHappened + " It will try again at the next check."
+        return String(
+            localized: "We couldn't read what this watch looks at. It will try again at the next check.",
+            comment: "Notification body when a repeating watch couldn't read."
+        )
     }
 
     private func makeRunRecord(

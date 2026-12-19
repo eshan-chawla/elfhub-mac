@@ -99,7 +99,7 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
     /// "3 minutes", "50 minutes" — for the reason a run stopped.
     var activeDurationDescription: String {
         let minutes = Int((maximumActiveDurationInSeconds / 60).rounded())
-        return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        return String(localized: "\(minutes) minutes", comment: "Settings › Screen actions: the time limit per request, put into the limits sentence.")
     }
 }
 
@@ -165,6 +165,7 @@ final class ComputerUseRequestBudget {
 
     /// "24 seconds", "1 minute", "3 minutes" — never "0 minutes". Whole
     /// minutes round down, so time said to be left is never more than there is.
+    // Not localized: these go into the screen agent's prompt and the reasons it reads.
     nonisolated static func durationDescription(seconds: TimeInterval) -> String {
         let wholeSeconds = Int(max(0, seconds).rounded())
         if wholeSeconds < 60 {

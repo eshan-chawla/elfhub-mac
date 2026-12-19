@@ -269,7 +269,12 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     /// Memory never folds it, even after its Elf is deleted and it becomes a main chat. Never cleared.
     var wasImportedWithAnElf: Bool = false
 
-    static let untitledConversationTitle = "New chat"
+    static let untitledConversationTitle = String(localized: "New chat", comment: "Sidebar: title of a chat with no messages yet.")
+    /// Chats are saved with the title in the language elfhub ran in then; a chat made before a language change still
+    /// counts as untitled.
+    static func isUntitledConversationTitle(_ title: String) -> Bool {
+        title == untitledConversationTitle || title == "New chat"
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent, wasImportedWithAnElf

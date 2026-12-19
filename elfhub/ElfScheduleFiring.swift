@@ -19,12 +19,11 @@ nonisolated struct ElfReminderAnnouncement: Equatable, Sendable {
 }
 
 nonisolated enum ElfReminderText {
-    /// " (it was due at 15:00)" for a reminder that is at least as late as
-    /// the runner's on-time tolerance, else nothing.
-    private static func lateSuffix(dueAt: Date?, secondsLate: TimeInterval?, timeZone: TimeZone, locale: Locale) -> String {
-        guard let dueAt, let secondsLate, secondsLate >= ElfScheduleRunner.onTimeToleranceInSeconds else { return "" }
-        let dueTimeText = dueAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        return " (it was due at \(dueTimeText))"
+    /// "15:00" for a reminder that is at least as late as the runner's
+    /// on-time tolerance (said as "(it was due at 15:00)"), else nil.
+    private static func lateDueTimeText(dueAt: Date?, secondsLate: TimeInterval?, timeZone: TimeZone, locale: Locale) -> String? {
+        guard let dueAt, let secondsLate, secondsLate >= ElfScheduleRunner.onTimeToleranceInSeconds else { return nil }
+        return dueAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
     }
 
     static func spokenLine(
@@ -36,8 +35,26 @@ nonisolated enum ElfReminderText {
         timeZone: TimeZone,
         locale: Locale
     ) -> String {
-        let prefix = isMainElf ? "Reminder: " : "Reminder from \(elfName): "
-        return prefix + reminderText + lateSuffix(dueAt: dueAt, secondsLate: secondsLate, timeZone: timeZone, locale: locale)
+        let dueTimeText = lateDueTimeText(dueAt: dueAt, secondsLate: secondsLate, timeZone: timeZone, locale: locale)
+        switch (isMainElf, dueTimeText) {
+        case (true, nil):
+            return String(localized: "Reminder: \(reminderText)", comment: "Spoken when the main Elf's reminder comes due.")
+        case (true, let dueTimeText?):
+            return String(
+                localized: "Reminder: \(reminderText) (it was due at \(dueTimeText))",
+                comment: "Spoken when the main Elf's reminder comes due late; ends with its due time."
+            )
+        case (false, nil):
+            return String(
+                localized: "Reminder from \(elfName): \(reminderText)",
+                comment: "Spoken when a side Elf's reminder comes due; names the Elf."
+            )
+        case (false, let dueTimeText?):
+            return String(
+                localized: "Reminder from \(elfName): \(reminderText) (it was due at \(dueTimeText))",
+                comment: "Spoken when a side Elf's reminder comes due late; names the Elf and the due time."
+            )
+        }
     }
 
     static func notification(
@@ -52,6 +69,13 @@ nonisolated enum ElfReminderText {
         let reminderText: String
         if case .reminder(let text) = schedule.kind { reminderText = text } else { reminderText = schedule.title }
         let identifierTime = Int((dueAt ?? Date()).timeIntervalSince1970)
+        let dueTimeText = lateDueTimeText(dueAt: dueAt, secondsLate: secondsLate, timeZone: schedule.timeZone, locale: locale)
+        let notificationBody = dueTimeText.map { dueTimeText in
+            String(
+                localized: "\(reminderText) (it was due at \(dueTimeText))",
+                comment: "Notification body of a reminder that came due late; ends with its due time."
+            )
+        } ?? reminderText
         let route: ElfNotificationRoute
         if conversationStillExists, let originConversationIdentifier = schedule.originConversationIdentifier {
             route = .chat(conversationIdentifier: originConversationIdentifier)
@@ -60,8 +84,10 @@ nonisolated enum ElfReminderText {
         }
         return ElfNotification(
             identifier: "reminder-\(schedule.id.uuidString)-\(identifierTime)",
-            title: isMainElf ? "Reminder" : "Reminder from \(elfName)",
-            body: reminderText + lateSuffix(dueAt: dueAt, secondsLate: secondsLate, timeZone: schedule.timeZone, locale: locale),
+            title: isMainElf
+                ? String(localized: "Reminder", comment: "Notification title of the main Elf's reminder.")
+                : String(localized: "Reminder from \(elfName)", comment: "Notification title of a side Elf's reminder; names the Elf."),
+            body: notificationBody,
             route: route
         )
     }
@@ -192,7 +218,7 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                 _ = await notificationPoster.post(ElfNotification(
                     identifier: "watch-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
                     title: schedule.title,
-                    body: "Checked: no change.",
+                    body: String(localized: "Checked: no change.", comment: "Notification body when a watch found no change."),
                     route: .elfWork(elfIdentifier: schedule.elfIdentifier)
                 ))
             }

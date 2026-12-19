@@ -31,16 +31,23 @@ nonisolated enum ElfHomeError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        // Not localized: the three path errors are tool results an Elf's file tools return to the model.
         case let .pathOutsideHome(path):
             return "\(path) is outside the Elf's home folder."
         case let .textTooLong(fileDescription, characterLimit):
-            return "\(fileDescription) is longer than \(characterLimit) characters. Shorten it and try again."
+            return String(
+                localized: "\(fileDescription) is longer than \(characterLimit) characters. Shorten it and try again.",
+                comment: "Error saving an Elf's file. Arguments: which file (soul.md, a skill), the character limit."
+            )
         case let .notTextFile(path):
             return "\(path) isn't a text file."
         case let .reservedPath(path):
             return "\(path) belongs to elfhub, not the Elf."
         case .configurationUnreadable:
-            return "This Elf's elf.json couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again."
+            return String(
+                localized: "This Elf's elf.json couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again.",
+                comment: "Error saving an Elf when its elf.json file is broken."
+            )
         }
     }
 }
@@ -339,7 +346,15 @@ nonisolated struct ElfHome: Equatable, Sendable {
     func writeSkill(_ skill: ElfSkill) throws {
         let skillFileURL = try resolvedURLInsideHome("skills/\(skill.slug)/\(Self.skillFileName)")
         try FileManager.default.createDirectory(at: skillFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try writeText(skill.skillMarkdown, to: skillFileURL, characterLimit: Self.skillCharacterLimit, fileDescription: "The skill “\(skill.name)”")
+        try writeText(
+            skill.skillMarkdown,
+            to: skillFileURL,
+            characterLimit: Self.skillCharacterLimit,
+            fileDescription: String(
+                localized: "The skill “\(skill.name)”",
+                comment: "Names a skill in the error about a file being too long. The argument is the skill's name."
+            )
+        )
     }
 
     /// Removes the skill's whole folder, with anything else it carried.

@@ -34,7 +34,7 @@ enum DictationCleanupOnThisMac {
     static func providerConfiguration(ollamaModelName: String) -> ProviderConfiguration {
         ProviderConfiguration(
             kind: .openAICompatible,
-            displayName: "\(ollamaModelName) on this Mac",
+            displayName: String(localized: "\(ollamaModelName) on this Mac", comment: "Name of the dictation cleanup model run by Ollama."),
             baseURL: LocalModelServerPreset.ollama.defaultBaseURL,
             model: ollamaModelName,
             supportsVision: false,

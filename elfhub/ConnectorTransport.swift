@@ -83,6 +83,7 @@ nonisolated enum ConnectorRedirectRule {
 /// Which addresses a connector may have: https anywhere, http only on this Mac (localhost, 127.0.0.1, ::1);
 /// never a user name, password, query or fragment in it (a token goes in the Token field, kept in the Keychain).
 nonisolated enum ConnectorAddressRule {
+    // Not localized: these failures are also tool results the model reads.
     static func validatedURL(from addressText: String) -> Result<URL, ElfToolFailure> {
         let trimmedAddress = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmedAddress), let scheme = components.scheme?.lowercased(),

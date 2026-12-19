@@ -105,6 +105,7 @@ enum CompanionScreenAction: Equatable {
 
     /// Short human-readable description used in the consent card and narration,
     /// e.g. "click the save button" or "press cmd+s".
+    // Not localized: also written to the action log and run traces, and built from fragments with modifier keys.
     var humanReadableDescription: String {
         switch self {
         case let .click(_, label, _):

@@ -28,7 +28,10 @@ struct BrowserExtensionSetup {
     /// What the Settings row shows when a connected extension is another
     /// version than the one elfhub writes (an unpacked extension updates only
     /// when it's reloaded).
-    static let reloadNotice = "Reload the extension in your browser to update it."
+    static let reloadNotice = String(
+        localized: "Reload the extension in your browser to update it.",
+        comment: "Settings › Tools: browser extension row when the extension needs a reload."
+    )
 
     /// The two steps shown after Install, until that browser connects.
     /// Install has opened the browser's extensions page and copied the
@@ -36,8 +39,14 @@ struct BrowserExtensionSetup {
     /// takes it with a paste — no hunting through the hidden Library folder.
     static func loadingStepTexts(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> [String] {
         [
-            "In \(knownBrowser.applicationName), turn on Developer mode at the top right of \(knownBrowser.extensionsPageAddress).",
-            "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select.",
+            String(
+                localized: "In \(knownBrowser.applicationName), turn on Developer mode at the top right of \(knownBrowser.extensionsPageAddress).",
+                comment: "Browser extension install: first loading step. Browser name, extensions page address."
+            ),
+            String(
+                localized: "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select.",
+                comment: "Browser extension install: second loading step."
+            ),
         ]
     }
 
@@ -309,11 +318,14 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
     var statusText: String {
         switch self {
         case let .connected(browserNames):
-            return "Connected in \(Self.joinedBrowserNames(browserNames))"
+            return String(
+                localized: "Connected in \(Self.joinedBrowserNames(browserNames))",
+                comment: "Browser extension status. The argument lists browser names."
+            )
         case .setUpButNotConnected:
-            return "Set up — load it in your browser"
+            return String(localized: "Set up — load it in your browser", comment: "Browser extension status when set up but not connected.")
         case .notSetUp:
-            return "Not set up"
+            return String(localized: "Not set up", comment: "Browser extension status when not set up.")
         }
     }
 
@@ -325,9 +337,15 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
         switch lastBridgeStartError {
         case .socketInUseByAnotherApp:
             // The published app beside an Xcode build: the first one keeps it.
-            return "Another elfhub is using the browser extension."
+            return String(
+                localized: "Another elfhub is using the browser extension.",
+                comment: "Browser extension row when another elfhub copy holds the bridge."
+            )
         default:
-            return "We couldn't open the connection the extension uses."
+            return String(
+                localized: "We couldn't open the connection the extension uses.",
+                comment: "Browser extension row when the bridge could not start."
+            )
         }
     }
 
@@ -335,26 +353,48 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
     private static func joinedBrowserNames(_ browserNames: [String]) -> String {
         guard let lastBrowserName = browserNames.last else { return "" }
         guard browserNames.count > 1 else { return lastBrowserName }
-        return browserNames.dropLast().joined(separator: ", ") + " and " + lastBrowserName
+        let leadingBrowserNames = browserNames.dropLast().joined(separator: ", ")
+        return String(
+            localized: "\(leadingBrowserNames) and \(lastBrowserName)",
+            comment: "Joins browser names: the earlier names, comma-separated, and the last one."
+        )
     }
 }
 
 /// The words the Settings row and onboarding's Browser step use to say what
 /// the extension does, kept in one place so the two can't drift apart.
 nonisolated enum BrowserExtensionDescriptions {
-    static let settingsRow = "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes."
+    static let settingsRow = String(
+        localized: "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",
+        comment: "Settings › Tools: browser extension row explanation (behind the info button)."
+    )
 
     /// The one-line version of `settingsRow`; the full text sits behind the ⓘ in Settings.
-    static let settingsRowShort = "Lets your Elf read pages straight from the page. Clicks still ask."
+    static let settingsRowShort = String(
+        localized: "Lets your Elf read pages straight from the page. Clicks still ask.",
+        comment: "Settings › Tools: browser extension row detail."
+    )
 
-    static let onboardingStep = "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites."
+    static let onboardingStep = String(
+        localized: "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites.",
+        comment: "Onboarding › Browser step: what the extension does."
+    )
 
-    static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools and capabilities."
+    static let automaticSetupNote = String(
+        localized: "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools and capabilities.",
+        comment: "Onboarding › Browser step: note on automatic and manual setup."
+    )
 
-    static let noBrowserFound = "We didn't find a browser we can add the extension to on this Mac. Open your browser once, then press Show folder again."
+    static let noBrowserFound = String(
+        localized: "We didn't find a browser we can add the extension to on this Mac. Open your browser once, then press Show folder again.",
+        comment: "Browser extension setup when no Chromium browser was found."
+    )
 
     static func automaticSetupHelp(browserName: String) -> String {
-        "elfhub opens \(browserName), turns on Developer mode, loads the extension and turns on its “Allow User Scripts” switch. Takes a few seconds; don't type meanwhile."
+        String(
+            localized: "elfhub opens \(browserName), turns on Developer mode, loads the extension and turns on its “Allow User Scripts” switch. Takes a few seconds; don't type meanwhile.",
+            comment: "Help on the Set up for me button. The argument is a browser name."
+        )
     }
 }
 
@@ -388,7 +428,10 @@ struct BrowserExtensionSettingsRowState {
                 browserWaitingToLoad = chosenBrowser
             }
         } catch {
-            setupFailureText = "Couldn't set up the extension: \(error.localizedDescription)"
+            setupFailureText = String(
+                localized: "Couldn't set up the extension: \(error.localizedDescription)",
+                comment: "Browser extension row when setup failed. The argument is the error."
+            )
         }
         isSetUp = browserExtensionSetup.isSetUp
         return didSetUp
@@ -401,9 +444,15 @@ struct BrowserExtensionSettingsRowState {
             // The browser still has the extension loaded, so "Connected" would stay until it is closed here.
             // Only after every file is gone: a partial removal leaves manifests, and the extension would reconnect.
             closeConnections()
-            removedNote = "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that."
+            removedNote = String(
+                localized: "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that.",
+                comment: "Browser extension row after Remove."
+            )
         } catch {
-            setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
+            setupFailureText = String(
+                localized: "Couldn't remove the extension's files: \(error.localizedDescription)",
+                comment: "Browser extension row when removal failed. The argument is the error."
+            )
         }
         foundNoBrowserToSetUp = false
         browserWaitingToLoad = nil
@@ -419,7 +468,10 @@ struct BrowserExtensionSettingsRowState {
             try browserExtensionSetup.refreshIfAlreadySetUp()
             setupFailureText = nil
         } catch {
-            setupFailureText = "Couldn't update the extension's files: \(error.localizedDescription)"
+            setupFailureText = String(
+                localized: "Couldn't update the extension's files: \(error.localizedDescription)",
+                comment: "Browser extension row when refreshing files failed. The argument is the error."
+            )
         }
         isSetUp = browserExtensionSetup.isSetUp
     }

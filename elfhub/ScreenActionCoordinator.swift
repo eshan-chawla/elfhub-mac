@@ -342,6 +342,7 @@ struct ResolvedScreenAction {
 
     /// Plain-English description for the consent card and narration. Prefers
     /// the real element's title over the model's label.
+    // Not localized: also the action log's and the model's words for the step.
     var humanReadableDescription: String {
         Self.description(of: action, targetName: targetElementFacts?.title.map { "“\($0)”" })
     }
@@ -699,7 +700,7 @@ final class ScreenActionCoordinator: ObservableObject {
         if let onEscapePressedWhileActing {
             onEscapePressedWhileActing()
         } else {
-            stopRunningActions(spokenReason: "stopped.")
+            stopRunningActions(spokenReason: String(localized: "stopped.", comment: "Spoken when Esc stops the Elf acting on screen."))
         }
     }
 
@@ -749,6 +750,7 @@ final class ScreenActionCoordinator: ObservableObject {
             previewTarget(of: firstTargetedAction)
         }
 
+        // Not localized: the user answers with the English phrases ConsentPolicy reads, about English step summaries.
         let request: String
         if let firstEveryModeAction = resolvedActions.first(where: \.asksInEveryMode),
            let spokenYesPhrase = newPendingConsent.spokenYesPhrase {
@@ -825,6 +827,7 @@ final class ScreenActionCoordinator: ObservableObject {
             // ending, and nothing else would tell them the work stopped.
             if pendingRunApprovalContinuation != nil {
                 lastRunApprovalTimedOut = true
+                // Not localized: "continue" is a word the run listens for in English.
                 speak?(computerUseRunKeepsPausedRunOnApprovalTimeout
                     ? "i didn't hear a yes, so i paused there. say continue to carry on."
                     : "i didn't hear a yes, so i stopped there.")
@@ -948,6 +951,7 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     /// A paste types the clipboard's text, so it follows typing's rules.
+    // Not localized: the refusal is the step's result the model reads.
     nonisolated static func pasteRefusal(isSecureEventInputActive: Bool, focusedElementFacts: AccessibilityElementFacts?) -> String? {
         if isSecureEventInputActive {
             return "secure keyboard entry is on right now, usually because a password field is active, so please paste that part yourself."
@@ -1064,13 +1068,16 @@ final class ScreenActionCoordinator: ObservableObject {
             // Focus is only known now (an earlier click may have moved it), so
             // the password rules are re-checked at the moment of typing.
             if IsSecureEventInputEnabled() {
-                speak?("secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself.")
+                speak?(String(
+                    localized: "secure keyboard entry is on right now, usually because a password field is active, so please type that part yourself.",
+                    comment: "Spoken when the Elf won't type under Secure Event Input."
+                ))
                 return false
             }
             let focusedElementFacts = await AccessibilityElementLocator.focusedElementFacts()
             guard canDeliver() else { return false }
             if focusedElementFacts?.isSecureTextField == true {
-                speak?("that's a password field, so please fill it in yourself.")
+                speak?(String(localized: "that's a password field, so please fill it in yourself.", comment: "Spoken when the Elf won't type into a password field."))
                 return false
             }
             // Long text goes into a native field in one step; anything else
@@ -1101,7 +1108,10 @@ final class ScreenActionCoordinator: ObservableObject {
                 // In a run the model hears about it in the step's result
                 // and can try another way.
                 if !isFiringComputerUseRunStep {
-                    speakUnlessScreenWorkIsQuiet("i couldn't work out how to press \(comboString), so i stopped there.")
+                    speakUnlessScreenWorkIsQuiet(String(
+                        localized: "i couldn't work out how to press \(comboString), so i stopped there.",
+                        comment: "Spoken when a key combination couldn't be pressed; the argument is the keys."
+                    ))
                 }
                 return false
             }
@@ -1127,7 +1137,10 @@ final class ScreenActionCoordinator: ObservableObject {
         case let .writeClipboard(text):
             // Judged like typing, and re-checked at the moment of writing.
             if IsSecureEventInputEnabled() {
-                speak?("secure keyboard entry is on right now, usually because a password field is active, so please do that part yourself.")
+                speak?(String(
+                    localized: "secure keyboard entry is on right now, usually because a password field is active, so please do that part yourself.",
+                    comment: "Spoken when the Elf won't write the clipboard under Secure Event Input."
+                ))
                 return false
             }
             guard canDeliver() else { return false }
@@ -1519,7 +1532,10 @@ final class ScreenActionCoordinator: ObservableObject {
         return Date().timeIntervalSince(waitStartedAt)
     }
 
-    nonisolated static let waitingForTheUsersWordsSummary = "Waiting for your words before the next step"
+    nonisolated static let waitingForTheUsersWordsSummary = String(
+        localized: "Waiting for your words before the next step",
+        comment: "Status pill while the screen agent waits for the user to finish speaking."
+    )
 
     /// Called when the run ends however it ends: the pointer goes back if
     /// the user hasn't touched it, and the pill stops saying it's acting.
@@ -1693,7 +1709,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // to them: then they're working alongside it.
         if userTookOverSinceLastComputerUseStep(),
            computerUseRunInputState.noteInputBeforeStep(isElementStep: action.leavesThePointerAndKeysAlone) == .userTookOver {
-            speakUnlessScreenWorkIsQuiet("okay, you've got it.")
+            speakUnlessScreenWorkIsQuiet(String(localized: "okay, you've got it.", comment: "Spoken when the user takes over the screen."))
             return performance(.userTookOver)
         }
         // While the user works alongside, a step that needs the pointer or
@@ -2221,7 +2237,7 @@ final class ScreenActionCoordinator: ObservableObject {
         userInterruptionMonitor.onUserTookControl = { [weak self] in
             guard let self, self.isRunningActions, !self.isStopRequested else { return }
             self.stopRequestedBecauseUserTookControl = true
-            self.stopRunningActions(spokenReason: "okay, you've got it.")
+            self.stopRunningActions(spokenReason: String(localized: "okay, you've got it.", comment: "Spoken when the user takes over the screen."))
         }
         userInterruptionMonitor.isInputForElfhubWhileAddressingTheRun = { [weak self] eventType, coreGraphicsLocation in
             self?.usersInputGoesToElfhubWhileAddressingTheRun(eventType: eventType, coreGraphicsLocation: coreGraphicsLocation) ?? false
@@ -2233,7 +2249,10 @@ final class ScreenActionCoordinator: ObservableObject {
         // The first element step after the user handed over the mouse: it's
         // theirs again, and the pill says so.
         if isElementStep && computerUseRunInputState.userHandedOverTheMouse {
-            emitCompanionEvent?(.actionsStarted(summary: "back to you · " + stepDescription))
+            emitCompanionEvent?(.actionsStarted(summary: String(
+                localized: "back to you · \(stepDescription)",
+                comment: "Status pill: the mouse is the user's again; the argument is the step."
+            )))
         }
         let elementStepStartedAt = Date()
         userInterruptionMonitor.start(mode: Self.interruptionMonitorMode(forElementStep: isElementStep))

@@ -104,7 +104,7 @@ nonisolated struct ConnectorLocalCommand: Codable, Equatable, Sendable {
     var environmentDisplayLines: [String] {
         environmentVariables.map { variable in
             variable.isSecret
-                ? "\(variable.name)=•••••• (in your Keychain)"
+                ? String(localized: "\(variable.name)=•••••• (in your Keychain)", comment: "Connector command summary: a secret variable.")
                 : "\(variable.name)=" + ElfEffectPayloadText.visibleOnOneLine(variable.value ?? "")
         }
     }
@@ -195,12 +195,21 @@ nonisolated enum ConnectorCommandLine {
             characterIndex += 1
         }
         guard quoteState == .none else {
-            return .failure(ElfToolFailure("a quote isn't closed."))
+            return .failure(ElfToolFailure(String(
+                localized: "a quote isn't closed.",
+                comment: "Connector add form: why the command can't run."
+            )))
         }
         finishWord()
-        guard !words.isEmpty else { return .failure(ElfToolFailure("type the command to run.")) }
+        guard !words.isEmpty else {
+            return .failure(ElfToolFailure(String(localized: "type the command to run.", comment: "Connector add form: why the command can't run.")))
+        }
         if let wordWithControlCharacter = words.first(where: { $0.unicodeScalars.contains { isControlCharacter($0) } }) {
-            return .failure(ElfToolFailure("“\(ElfEffectPayloadText.visibleOnOneLine(wordWithControlCharacter))” holds a control character, such as a line break."))
+            let shownWord = ElfEffectPayloadText.visibleOnOneLine(wordWithControlCharacter)
+            return .failure(ElfToolFailure(String(
+                localized: "“\(shownWord)” holds a control character, such as a line break.",
+                comment: "Connector add form: why the command can't run."
+            )))
         }
         return .success(words)
     }
@@ -322,7 +331,10 @@ nonisolated enum ConnectorRunTimeDownload {
               let package = downloadedPackage(executablePath: executablePath, arguments: arguments),
               !isPinned(package, ecosystem: ecosystem) else { return nil }
         let shownPackage = ElfEffectPayloadText.visibleOnOneLine(package)
-        return "This downloads the newest version of \(shownPackage) each time it starts, so its code can change. Pin a version to keep it the same."
+        return String(
+            localized: "This downloads the newest version of \(shownPackage) each time it starts, so its code can change. Pin a version to keep it the same.",
+            comment: "Connector add card: warning about an unpinned package; the argument is the package."
+        )
     }
 
     private static let exactSemanticVersion = #"v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?"#
@@ -501,7 +513,11 @@ nonisolated struct ConnectorLocalCommandDraft: Equatable, Sendable {
         case let .failure(problem): return .failure(problem)
         }
         guard let executablePath = ConnectorCommandLine.resolvedExecutablePath(of: words[0], searchPath: searchPath) else {
-            return .failure(ElfToolFailure("there's no command called “\(ElfEffectPayloadText.visibleOnOneLine(words[0]))” in its PATH (give its full path if it lives elsewhere)."))
+            let shownCommandName = ElfEffectPayloadText.visibleOnOneLine(words[0])
+            return .failure(ElfToolFailure(String(
+                localized: "there's no command called “\(shownCommandName)” in its PATH (give its full path if it lives elsewhere).",
+                comment: "Connector add form: why the command can't run."
+            )))
         }
         var keptVariables: [ConnectorLocalEnvironmentVariable] = []
         var secretValuesByName: [String: String] = [:]
@@ -509,16 +525,29 @@ nonisolated struct ConnectorLocalCommandDraft: Equatable, Sendable {
             let name = variableDraft.name.trimmingCharacters(in: .whitespaces)
             if name.isEmpty && variableDraft.value.isEmpty { continue }
             guard ConnectorLocalEnvironment.isVariableName(name) else {
-                return .failure(ElfToolFailure("“\(ElfEffectPayloadText.visibleOnOneLine(name))” isn't a variable name (letters, digits and _, not starting with a digit)."))
+                let shownName = ElfEffectPayloadText.visibleOnOneLine(name)
+                return .failure(ElfToolFailure(String(
+                    localized: "“\(shownName)” isn't a variable name (letters, digits and _, not starting with a digit).",
+                    comment: "Connector add form: why the command can't run."
+                )))
             }
             guard !ConnectorLocalEnvironment.namesTheUserCantSet.contains(name) else {
-                return .failure(ElfToolFailure("PATH is set for you (it's shown below); leave it out."))
+                return .failure(ElfToolFailure(String(
+                    localized: "PATH is set for you (it's shown below); leave it out.",
+                    comment: "Connector add form: why the command can't run."
+                )))
             }
             guard !keptVariables.contains(where: { $0.name == name }) else {
-                return .failure(ElfToolFailure("\(name) is there twice."))
+                return .failure(ElfToolFailure(String(
+                    localized: "\(name) is there twice.",
+                    comment: "Connector add form: why the command can't run."
+                )))
             }
             guard !variableDraft.value.unicodeScalars.contains(where: { $0.value == 0 }) else {
-                return .failure(ElfToolFailure("\(name)'s value holds a NUL character."))
+                return .failure(ElfToolFailure(String(
+                    localized: "\(name)'s value holds a NUL character.",
+                    comment: "Connector add form: why the command can't run."
+                )))
             }
             if variableDraft.isSecret {
                 keptVariables.append(ConnectorLocalEnvironmentVariable(name: name, value: nil, isSecret: true))

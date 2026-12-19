@@ -22,9 +22,12 @@ enum ModelProviderAddGroup: String, CaseIterable, Identifiable {
 
     var displayTitle: String {
         switch self {
-        case .chatGPTPlan: return "Your ChatGPT plan"
-        case .cloud: return "Cloud (your key)"
-        case .onThisMac: return "On this Mac (nothing leaves it)"
+        case .chatGPTPlan: return String(localized: "Your ChatGPT plan", comment: "Settings › Models: Add grid group for the ChatGPT plan.")
+        case .cloud: return String(localized: "Cloud (your key)", comment: "Settings › Models: Add grid group for cloud services.")
+        case .onThisMac: return String(
+            localized: "On this Mac (nothing leaves it)",
+            comment: "Settings › Models: Add grid group for models on this Mac."
+        )
         }
     }
 }
@@ -49,18 +52,27 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
 
     var title: String {
         switch self {
-        case .chatGPTPlan: return "ChatGPT plan"
+        case .chatGPTPlan: return String(localized: "ChatGPT plan", comment: "Settings › Models: Add a model option for the ChatGPT plan.")
         case let .preset(preset): return preset.displayName
-        case .customEndpoint: return "Custom URL"
+        case .customEndpoint: return String(
+            localized: "Custom URL",
+            comment: "Settings › Models: Add a model option for any compatible address."
+        )
         }
     }
 
     /// One line under the title in the "Add a model" search results.
     var summary: String {
         switch self {
-        case .chatGPTPlan: return "Sign in · no API key"
+        case .chatGPTPlan: return String(
+            localized: "Sign in · no API key",
+            comment: "Settings › Models: line under the ChatGPT plan option."
+        )
         case let .preset(preset): return preset.summary
-        case .customEndpoint: return "Any OpenAI-compatible address, with its key"
+        case .customEndpoint: return String(
+            localized: "Any OpenAI-compatible address, with its key",
+            comment: "Settings › Models: line under the Custom URL option."
+        )
         }
     }
 
@@ -103,27 +115,36 @@ enum LanguageModelAddChoices {
         let reasonText: String
         switch cooldown.reason {
         case .chatGPTPlanUnavailable(.usageLimitReached):
-            reasonText = "usage limit"
+            reasonText = String(localized: "usage limit", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .chatGPTPlanUnavailable(.notEligible):
-            reasonText = "can't be used here"
+            reasonText = String(localized: "can't be used here", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .chatGPTPlanUnavailable(.usageTemporarilyUnavailable):
-            reasonText = "not answering"
+            reasonText = String(localized: "not answering", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .chatGPTPlanUnavailable:
-            reasonText = "sign-in needs attention"
+            reasonText = String(
+                localized: "sign-in needs attention",
+                comment: "Settings › Models: badge on a model cooling down after failing."
+            )
         case .rateLimited:
-            reasonText = "too many requests"
+            reasonText = String(localized: "too many requests", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .outage:
-            reasonText = "not answering"
+            reasonText = String(localized: "not answering", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .keyRejected:
-            reasonText = "key refused"
+            reasonText = String(localized: "key refused", comment: "Settings › Models: badge on a model cooling down after failing.")
         case .spendLimitReached:
             // Never a cooldown (the live spend-limit check decides); worded so every reason has words.
-            reasonText = "spend limit reached"
+            reasonText = String(
+                localized: "spend limit reached",
+                comment: "Settings › Models: badge on a model cooling down after failing."
+            )
         case .notReady:
-            reasonText = "not set up"
+            reasonText = String(localized: "not set up", comment: "Settings › Models: badge on a model cooling down after failing.")
         }
         guard let answeringInsteadName else { return reasonText }
-        return reasonText + " · using \(answeringInsteadName)"
+        return String(
+            localized: "\(reasonText) · using \(answeringInsteadName)",
+            comment: "Settings › Models: cooldown badge. Why the model rests, then which model answers instead."
+        )
     }
 }
 
@@ -166,8 +187,14 @@ enum TextToSpeechAddChoice: String, CaseIterable, Identifiable {
         switch self {
         case .elevenLabs: return "ElevenLabs"
         case .openAI: return "OpenAI"
-        case .localKokoro: return "Kokoro server"
-        case .onDeviceModel: return "Download a voice"
+        case .localKokoro: return String(
+            localized: "Kokoro server",
+            comment: "Settings › Models: Add a voice tile for a Kokoro server on this Mac."
+        )
+        case .onDeviceModel: return String(
+            localized: "Download a voice",
+            comment: "Settings › Models: Add a voice tile for a downloadable voice."
+        )
         }
     }
 
@@ -226,10 +253,13 @@ enum TextToSpeechProviderList {
     /// when its service's key is already in Providers and keys.
     static func tileSubtitle(for addChoice: TextToSpeechAddChoice, setupState: TextToSpeechSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
-            return "replaces \(replacedEndpointTitle)"
+            return String(
+                localized: "replaces \(replacedEndpointTitle)",
+                comment: "Settings › Models: Add tile line naming the endpoint it would replace."
+            )
         }
         if let accountProvider = addChoice.accountProvider, setupState.providersWithSavedKeys.contains(accountProvider) {
-            return "key saved"
+            return String(localized: "key saved", comment: "Settings › Models: Add tile line when its key is already saved.")
         }
         return nil
     }
@@ -239,16 +269,20 @@ enum TextToSpeechProviderList {
         if let matchingPreset = SpeechSynthesisEndpointPreset.allCases.first(where: { $0.baseURL == baseURL }) {
             return matchingPreset.displayName
         }
-        return "Voice endpoint (\(URL(string: baseURL)?.host ?? baseURL))"
+        let endpointHost = URL(string: baseURL)?.host ?? baseURL
+        return String(
+            localized: "Voice endpoint (\(endpointHost))",
+            comment: "Settings › Models: voice row for an endpoint. The argument is its host."
+        )
     }
 
     static func title(for mode: SpeechOutputMode, openAICompatibleBaseURL: String) -> String {
         switch mode {
-        case .system: return "Apple voices"
+        case .system: return String(localized: "Apple voices", comment: "Settings › Models: voice row for Apple's voices.")
         case .elevenLabs: return "ElevenLabs"
         case .openAICompatibleSpeech: return openAICompatibleTitle(baseURL: openAICompatibleBaseURL)
-        case .onDeviceModel: return "Downloaded voice"
-        case .off: return "Don't speak"
+        case .onDeviceModel: return String(localized: "Downloaded voice", comment: "Settings › Models: voice row for a downloaded voice.")
+        case .off: return String(localized: "Don't speak", comment: "Settings › Models: voice row that turns speaking off.")
         }
     }
 
@@ -315,10 +349,16 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
         case .assemblyAI: return "AssemblyAI"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
         case .openAIWhisper: return "OpenAI"
-        case .openAILive: return "OpenAI live"
+        case .openAILive: return String(localized: "OpenAI live", comment: "Settings › Models: OpenAI live speech-to-text.")
         case .groqWhisper: return "Groq"
-        case .localWhisperServer: return "Whisper server"
-        case .onDeviceModel: return "Download a speech model"
+        case .localWhisperServer: return String(
+            localized: "Whisper server",
+            comment: "Settings › Models: Add speech recognition tile for a Whisper server."
+        )
+        case .onDeviceModel: return String(
+            localized: "Download a speech model",
+            comment: "Settings › Models: Add speech recognition tile for a downloadable model."
+        )
         }
     }
 
@@ -386,10 +426,13 @@ enum SpeechToTextProviderList {
     /// saved" when its service's key is already in Providers and keys.
     static func tileSubtitle(for addChoice: SpeechToTextAddChoice, setupState: SpeechToTextSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
-            return "replaces \(replacedEndpointTitle)"
+            return String(
+                localized: "replaces \(replacedEndpointTitle)",
+                comment: "Settings › Models: Add tile line naming the endpoint it would replace."
+            )
         }
         if let accountProvider = addChoice.accountProvider, setupState.providersWithSavedKeys.contains(accountProvider) {
-            return "key saved"
+            return String(localized: "key saved", comment: "Settings › Models: Add tile line when its key is already saved.")
         }
         return nil
     }
@@ -397,19 +440,34 @@ enum SpeechToTextProviderList {
     /// The Whisper row's name, from the endpoint it points at.
     static func whisperTitle(baseURL: String) -> String {
         if let matchingPreset = WhisperTranscriptionEndpointPreset.allCases.first(where: { $0.baseURL == baseURL }) {
-            return matchingPreset == .localFasterWhisper ? "Whisper server (this Mac)" : "\(matchingPreset.displayName) Whisper"
+            return matchingPreset == .localFasterWhisper
+                ? String(
+                    localized: "Whisper server (this Mac)",
+                    comment: "Settings › Models: speech-to-text row for a Whisper server on this Mac."
+                )
+                : "\(matchingPreset.displayName) Whisper"
         }
-        return "Whisper endpoint (\(URL(string: baseURL)?.host ?? baseURL))"
+        let endpointHost = URL(string: baseURL)?.host ?? baseURL
+        return String(
+            localized: "Whisper endpoint (\(endpointHost))",
+            comment: "Settings › Models: speech-to-text row for an endpoint. The argument is its host."
+        )
     }
 
     static func title(for choice: TranscriptionProviderChoice, whisperBaseURL: String) -> String {
         switch choice {
-        case .appleOnDevice: return "Apple speech recognition"
+        case .appleOnDevice: return String(
+            localized: "Apple speech recognition",
+            comment: "Settings › Models: speech-to-text row for Apple's recognition."
+        )
         case .assemblyAI: return "AssemblyAI"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
-        case .openAILive: return "OpenAI live"
+        case .openAILive: return String(localized: "OpenAI live", comment: "Settings › Models: OpenAI live speech-to-text.")
         case .openAICompatibleWhisper: return whisperTitle(baseURL: whisperBaseURL)
-        case .onDeviceModel: return "Downloaded speech model"
+        case .onDeviceModel: return String(
+            localized: "Downloaded speech model",
+            comment: "Settings › Models: speech-to-text row for a downloaded model."
+        )
         }
     }
 

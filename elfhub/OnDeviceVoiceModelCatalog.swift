@@ -20,8 +20,8 @@ nonisolated enum OnDeviceVoiceModelKind: String, Codable, CaseIterable, Sendable
 
     var displayName: String {
         switch self {
-        case .speechToText: return "Speech-to-text"
-        case .textToSpeech: return "Voice"
+        case .speechToText: return String(localized: "Speech-to-text", comment: "Kind of on-device model.")
+        case .textToSpeech: return String(localized: "Voice", comment: "Kind of on-device model.")
         }
     }
 }
@@ -64,8 +64,14 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 0.4,
             recommendedMemoryInGigabytes: 8,
             bestFitTiers: [.compact, .standard],
-            summary: "Fast and natural, with dozens of voices. Starts talking almost instantly.",
-            languagesSummary: "English, Spanish, French, Hindi, Italian, Japanese, Portuguese, Mandarin",
+            summary: String(
+                localized: "Fast and natural, with dozens of voices. Starts talking almost instantly.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(
+                localized: "English, Spanish, French, Hindi, Italian, Japanese, Portuguese, Mandarin",
+                comment: "On-device model card: the languages it handles."
+            ),
             licenseName: "Apache-2.0",
             creditLine: nil,
             builtInVoices: [],
@@ -78,13 +84,16 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 0.7,
             recommendedMemoryInGigabytes: 16,
             bestFitTiers: [],
-            summary: "Conversational and expressive, made for speaking in real time.",
-            languagesSummary: "English",
+            summary: String(
+                localized: "Conversational and expressive, made for speaking in real time.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(localized: "English", comment: "On-device model card: the languages it handles."),
             licenseName: "Apache-2.0",
             creditLine: nil,
             builtInVoices: [
-                OnDeviceModelVoice(id: "conversational_a", displayName: "Conversational A"),
-                OnDeviceModelVoice(id: "conversational_b", displayName: "Conversational B"),
+                OnDeviceModelVoice(id: "conversational_a", displayName: String(localized: "Conversational A", comment: "Name of a Marvis on-device voice.")),
+                OnDeviceModelVoice(id: "conversational_b", displayName: String(localized: "Conversational B", comment: "Name of a Marvis on-device voice.")),
             ],
             defaultVoiceIdentifier: "conversational_a"
         ),
@@ -95,8 +104,14 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 2.0,
             recommendedMemoryInGigabytes: 16,
             bestFitTiers: [.roomy],
-            summary: "Very natural speech. Takes a little longer to start each sentence.",
-            languagesSummary: "English, Mandarin, Japanese, Korean, German, French and more",
+            summary: String(
+                localized: "Very natural speech. Takes a little longer to start each sentence.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(
+                localized: "English, Mandarin, Japanese, Korean, German, French and more",
+                comment: "On-device model card: the languages it handles."
+            ),
             licenseName: "Apache-2.0",
             creditLine: nil,
             builtInVoices: qwen3TextToSpeechVoices,
@@ -109,8 +124,14 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 3.1,
             recommendedMemoryInGigabytes: 32,
             bestFitTiers: [.workstation],
-            summary: "The most natural voice here, for Macs with plenty of memory.",
-            languagesSummary: "English, Mandarin, Japanese, Korean, German, French and more",
+            summary: String(
+                localized: "The most natural voice here, for Macs with plenty of memory.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(
+                localized: "English, Mandarin, Japanese, Korean, German, French and more",
+                comment: "On-device model card: the languages it handles."
+            ),
             licenseName: "Apache-2.0",
             creditLine: nil,
             builtInVoices: qwen3TextToSpeechVoices,
@@ -125,8 +146,11 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 0.5,
             recommendedMemoryInGigabytes: 8,
             bestFitTiers: [.compact],
-            summary: "Accurate in many languages at a small size.",
-            languagesSummary: "Around 100 languages",
+            summary: String(
+                localized: "Accurate in many languages at a small size.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(localized: "Around 100 languages", comment: "On-device model card: the languages it handles."),
             licenseName: "MIT",
             creditLine: nil,
             builtInVoices: [],
@@ -139,8 +163,14 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 2.5,
             recommendedMemoryInGigabytes: 16,
             bestFitTiers: [.standard, .roomy, .workstation],
-            summary: "Very fast and very accurate, with punctuation.",
-            languagesSummary: "25 European languages, including English",
+            summary: String(
+                localized: "Very fast and very accurate, with punctuation.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(
+                localized: "25 European languages, including English",
+                comment: "On-device model card: the languages it handles."
+            ),
             licenseName: "CC-BY-4.0",
             creditLine: "Parakeet TDT 0.6B v3 by NVIDIA, CC-BY-4.0",
             builtInVoices: [],
@@ -153,8 +183,11 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 1.0,
             recommendedMemoryInGigabytes: 16,
             bestFitTiers: [],
-            summary: "Strong across many languages and accents.",
-            languagesSummary: "52 languages and dialects",
+            summary: String(
+                localized: "Strong across many languages and accents.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(localized: "52 languages and dialects", comment: "On-device model card: the languages it handles."),
             licenseName: "Apache-2.0",
             creditLine: nil,
             builtInVoices: [],
@@ -167,8 +200,11 @@ nonisolated enum OnDeviceVoiceModelCatalog {
             approximateDownloadSizeInGigabytes: 1.6,
             recommendedMemoryInGigabytes: 32,
             bestFitTiers: [],
-            summary: "Whisper at full precision, the most accurate Whisper here.",
-            languagesSummary: "Around 100 languages",
+            summary: String(
+                localized: "Whisper at full precision, the most accurate Whisper here.",
+                comment: "On-device model card: what the model is like."
+            ),
+            languagesSummary: String(localized: "Around 100 languages", comment: "On-device model card: the languages it handles."),
             licenseName: "MIT",
             creditLine: nil,
             builtInVoices: [],
@@ -298,14 +334,27 @@ nonisolated enum OnDeviceVoiceModelCatalog {
         let languageLetter = nameParts[0].first!
         let genderLetter = nameParts[0].last!
         let languageNamesByLetter: [Character: String] = [
-            "a": "American English", "b": "British English", "e": "Spanish", "f": "French",
-            "h": "Hindi", "i": "Italian", "j": "Japanese", "p": "Brazilian Portuguese", "z": "Mandarin",
+            "a": String(localized: "American English", comment: "Language of a Kokoro on-device voice."),
+            "b": String(localized: "British English", comment: "Language of a Kokoro on-device voice."),
+            "e": String(localized: "Spanish", comment: "Language of a Kokoro on-device voice."),
+            "f": String(localized: "French", comment: "Language of a Kokoro on-device voice."),
+            "h": String(localized: "Hindi", comment: "Language of a Kokoro on-device voice."),
+            "i": String(localized: "Italian", comment: "Language of a Kokoro on-device voice."),
+            "j": String(localized: "Japanese", comment: "Language of a Kokoro on-device voice."),
+            "p": String(localized: "Brazilian Portuguese", comment: "Language of a Kokoro on-device voice."),
+            "z": String(localized: "Mandarin", comment: "Language of a Kokoro on-device voice."),
         ]
-        let genderNamesByLetter: [Character: String] = ["f": "female", "m": "male"]
+        let genderNamesByLetter: [Character: String] = [
+            "f": String(localized: "female", comment: "Kokoro on-device voice: a female voice."),
+            "m": String(localized: "male", comment: "Kokoro on-device voice: a male voice."),
+        ]
         guard let languageName = languageNamesByLetter[languageLetter],
               let genderName = genderNamesByLetter[genderLetter] else {
             return voiceIdentifier.replacingOccurrences(of: "_", with: " ").capitalized
         }
-        return "\(nameParts[1].capitalized) · \(languageName), \(genderName)"
+        return String(
+            localized: "\(nameParts[1].capitalized) · \(languageName), \(genderName)",
+            comment: "Kokoro on-device voice name; arguments: name, language, gender."
+        )
     }
 }

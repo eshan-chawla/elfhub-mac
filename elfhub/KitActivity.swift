@@ -129,7 +129,10 @@ final class KitActivityReport {
 
     func markHandedToScreenAgent() {
         activity.wasHandedToScreenAgent = true
-        activity.addProgressLine("handed to the screen agent")
+        activity.addProgressLine(String(
+            localized: "handed to the screen agent",
+            comment: "Kit activity card: a step line when the kit's work went to the screen agent."
+        ))
         send(activity)
     }
 
@@ -145,13 +148,30 @@ final class KitActivityReport {
 enum KitActivityWording {
     /// "Ran linkedin/pending-invitations · Web page · 2 s".
     static func headerText(for activity: SavedKitActivity) -> String {
-        let verb: String
+        let activityTitle = activity.title
+        let verbAndTitle: String
         switch activity.purpose {
-        case .run: verb = activity.status == .running ? "Running" : "Ran"
-        case .save: verb = activity.status == .running ? "Saving" : (activity.status == .done ? "Saved" : "Tried to save")
-        case .inspect: verb = activity.status == .running ? "Inspecting" : "Inspected"
+        case .run:
+            verbAndTitle = activity.status == .running
+                ? String(localized: "Running \(activityTitle)", comment: "Kit activity card header: a kit command is running.")
+                : String(localized: "Ran \(activityTitle)", comment: "Kit activity card header: a kit command ran.")
+        case .save:
+            if activity.status == .running {
+                verbAndTitle = String(localized: "Saving \(activityTitle)", comment: "Kit activity card header: a kit command is being saved.")
+            } else if activity.status == .done {
+                verbAndTitle = String(localized: "Saved \(activityTitle)", comment: "Kit activity card header: a kit command was saved.")
+            } else {
+                verbAndTitle = String(
+                    localized: "Tried to save \(activityTitle)",
+                    comment: "Kit activity card header: saving a kit command didn't work."
+                )
+            }
+        case .inspect:
+            verbAndTitle = activity.status == .running
+                ? String(localized: "Inspecting \(activityTitle)", comment: "Kit activity card header: a page is being inspected.")
+                : String(localized: "Inspected \(activityTitle)", comment: "Kit activity card header: a page was inspected.")
         }
-        var parts = ["\(verb) \(activity.title)"]
+        var parts = [verbAndTitle]
         if let kindName = activity.kindName { parts.append(kindName) }
         if let finishedAt = activity.finishedAt {
             parts.append(ScreenAgentRunWording.compactDuration(seconds: finishedAt.timeIntervalSince(activity.startedAt)))
@@ -161,11 +181,14 @@ enum KitActivityWording {
 
     static func statusWords(for activity: SavedKitActivity) -> String {
         switch activity.status {
-        case .running: return "Running…"
-        case .done: return activity.wasHandedToScreenAgent ? "Done by the screen agent" : "Done"
-        case .failed: return "Didn't work"
-        case .stopped: return "You stopped it"
-        case .interrupted: return "Interrupted"
+        case .running: return String(localized: "Running…", comment: "Kit activity card status badge.")
+        case .done:
+            return activity.wasHandedToScreenAgent
+                ? String(localized: "Done by the screen agent", comment: "Kit activity card status badge.")
+                : String(localized: "Done", comment: "Kit activity card status badge.")
+        case .failed: return String(localized: "Didn't work", comment: "Kit activity card status badge.")
+        case .stopped: return String(localized: "You stopped it", comment: "Kit activity card status badge.")
+        case .interrupted: return String(localized: "Interrupted", comment: "Kit activity card status badge.")
         }
     }
 
@@ -231,7 +254,11 @@ struct KitActivityCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isExpanded ? "Hide what the kit did" : "Show what the kit did")
+            .help(
+                isExpanded
+                    ? String(localized: "Hide what the kit did", comment: "Tooltip of an open kit activity card's header.")
+                    : String(localized: "Show what the kit did", comment: "Tooltip of a closed kit activity card's header.")
+            )
             .onHover { isHeaderHovered = $0 }
             .pointerCursor()
 
@@ -253,7 +280,11 @@ struct KitActivityCard: View {
                     }
                     if !activity.resultPreview.isEmpty {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: activity.status == .done ? "Result" : "Why")
+                            Text(
+                                verbatim: activity.status == .done
+                                    ? String(localized: "Result", comment: "Kit activity card: heading over a finished command's result.")
+                                    : String(localized: "Why", comment: "Kit activity card: heading over why a command didn't finish.")
+                            )
                                 .font(DS.Typography.interface(size: 11, weight: .semibold))
                                 .foregroundColor(DS.Colors.textTertiary)
                             Text(verbatim: activity.resultPreview)

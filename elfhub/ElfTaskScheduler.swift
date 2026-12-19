@@ -138,6 +138,7 @@ final class ElfTaskScheduler: ObservableObject {
     static let stoppedBeforeFinishingText = ElfTask.stoppedBeforeFinishingText
 
     /// What a task asks after the user stopped it on the screen.
+    // Not localized: a task's questions and notes are saved in its record and go back to its model with the answer.
     static let stoppedOnTheScreenQuestion = "You stopped me while I was using your screen. Should I carry on another way, or leave it there?"
 
     /// `languageModelProviderForWorker` gives the model an elf works with in

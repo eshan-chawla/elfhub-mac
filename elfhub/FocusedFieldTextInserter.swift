@@ -81,27 +81,60 @@ enum DictationInsertionRefusal: Equatable {
     func userFacingExplanation(isPasteFallbackEnabled: Bool) -> String {
         switch self {
         case .nothingToInsert:
-            return "Didn't catch any words."
+            return String(
+                localized: "Didn't catch any words.",
+                comment: "Status pill when a dictation take had no words."
+            )
         case .screenLockedOrAway:
-            return "The screen is locked, so nothing was typed."
+            return String(
+                localized: "The screen is locked, so nothing was typed.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .targetApplicationNoLongerInFront:
-            return "You switched apps, so it wasn't typed. Copy it from the menu bar."
+            return String(
+                localized: "You switched apps, so it wasn't typed. Copy it from the menu bar.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .secureEventInput:
-            return "Secure typing is on, so it wasn't typed. Copy it from the menu bar."
+            return String(
+                localized: "Secure typing is on, so it wasn't typed. Copy it from the menu bar.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .passwordField:
-            return "That's a password field, so it wasn't typed."
+            return String(
+                localized: "That's a password field, so it wasn't typed.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .privacyBlockedApplication:
-            return "That app is private, so it wasn't typed. Copy it from the menu bar."
+            return String(
+                localized: "That app is private, so it wasn't typed. Copy it from the menu bar.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .noTextField:
             return isPasteFallbackEnabled
-                ? "Couldn't find a text field here. Copy it from the menu bar."
-                : "Couldn't find a text field here. Copy it from the menu bar, or turn on Paste in Settings."
+                ? String(
+                    localized: "Couldn't find a text field here. Copy it from the menu bar.",
+                    comment: "Status pill when dictation found no text field (Paste on)."
+                )
+                : String(
+                    localized: "Couldn't find a text field here. Copy it from the menu bar, or turn on Paste in Settings.",
+                    comment: "Status pill when dictation found no text field (Paste off)."
+                )
         case .modifierKeysHeld:
-            return "A key is still held, so it wasn't typed. Copy it from the menu bar."
+            return String(
+                localized: "A key is still held, so it wasn't typed. Copy it from the menu bar.",
+                comment: "Status pill when a dictation take couldn't be typed."
+            )
         case .secureEventInputStoppedTyping:
-            return "Secure typing turned on, so typing stopped. Copy it from the menu bar."
+            return String(
+                localized: "Secure typing turned on, so typing stopped. Copy it from the menu bar.",
+                comment: "Status pill when dictation typing stopped partway."
+            )
         case .modifierKeyHeldWhileTyping:
-            return "Typing stopped: a key was held. Copy it from the menu bar."
+            return String(
+                localized: "Typing stopped: a key was held. Copy it from the menu bar.",
+                comment: "Status pill when dictation typing stopped partway."
+            )
         }
     }
 }
@@ -251,7 +284,10 @@ enum DictationInsertionOutcome: Equatable {
 
 extension DictationInsertionOutcome {
     /// The pill's words after a ⌘V the app hasn't read yet.
-    static let unreadPastePillMessage = "It may still paste. If it doesn't, copy it from the menu bar."
+    static let unreadPastePillMessage = String(
+        localized: "It may still paste. If it doesn't, copy it from the menu bar.",
+        comment: "Status pill after a dictation paste the app has not read yet."
+    )
 }
 
 /// How one method of the ladder went.

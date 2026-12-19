@@ -256,7 +256,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// "Juniper is acting: clicking Save" when a side elf holds the screen.
     static func actingSummary(_ summary: String, screenHolderElfName: String?) -> String {
         guard let screenHolderElfName else { return summary }
-        return "\(screenHolderElfName) is acting: \(summary)"
+        return String(localized: "\(screenHolderElfName) is acting: \(summary)", comment: "Status pill while a side Elf acts on screen.")
     }
 
     /// The user's ink stays this long after the reply, so it can be read

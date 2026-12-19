@@ -28,28 +28,63 @@ nonisolated enum ElfTaskReportDelivery: Equatable, Sendable {
 /// What the user is told about a task, spoken and in chat.
 nonisolated enum ElfTaskReportText {
     static func report(for elfTask: ElfTask, elfName: String) -> String {
-        let quotedInstruction = "“\(elfTask.displayTitle)”"
+        let displayTitle = elfTask.displayTitle
+        let quotedInstruction = String(localized: "“\(displayTitle)”", comment: "Task report: the task's title in quotes.")
         switch elfTask.status {
         case .done:
             // A scheduled run says only what changed on its schedule's page since the run began.
             // What it didn't carry out is said after the page's wording (the summary already holds it).
             if let resultPageChanges = elfTask.resultPageChanges {
-                let notCarriedOutText = elfTask.notCarriedOutNote.map { " " + $0 } ?? ""
+                let pageChangesText = resultPageChanges.spokenText
                 guard !resultPageChanges.isEmpty else {
-                    return "\(elfName) finished \(quotedInstruction): nothing on its page changed.\(notCarriedOutText)"
+                    if let notCarriedOutNote = elfTask.notCarriedOutNote {
+                        return String(
+                            localized: "\(elfName) finished \(quotedInstruction): nothing on its page changed. \(notCarriedOutNote)",
+                            comment: "Task report: a scheduled run changed nothing on its page; ends with what it didn't do."
+                        )
+                    }
+                    return String(
+                        localized: "\(elfName) finished \(quotedInstruction): nothing on its page changed.",
+                        comment: "Task report: a scheduled run changed nothing on its page."
+                    )
                 }
-                return "\(elfName) finished \(quotedInstruction). On its page: \(resultPageChanges.spokenText).\(notCarriedOutText)"
+                if let notCarriedOutNote = elfTask.notCarriedOutNote {
+                    return String(
+                        localized: "\(elfName) finished \(quotedInstruction). On its page: \(pageChangesText). \(notCarriedOutNote)",
+                        comment: "Task report: a scheduled run's page changes; ends with what it didn't do."
+                    )
+                }
+                return String(
+                    localized: "\(elfName) finished \(quotedInstruction). On its page: \(pageChangesText).",
+                    comment: "Task report: a scheduled run's page changes."
+                )
             }
-            return "\(elfName) finished \(quotedInstruction): \(elfTask.result?.summary ?? "done.")"
+            let resultSummary = elfTask.result?.summary ?? String(
+                localized: "done.",
+                comment: "Task report: stands in for a missing result summary."
+            )
+            return String(
+                localized: "\(elfName) finished \(quotedInstruction): \(resultSummary)",
+                comment: "Task report: an Elf finished a task; ends with its summary."
+            )
         case .failed:
-            let failureReason = (elfTask.failureReason ?? "it stopped").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            return "\(elfName) couldn't finish \(quotedInstruction): \(failureReason)."
+            let untrimmedFailureReason = elfTask.failureReason
+                ?? String(localized: "it stopped", comment: "Task report: stands in for a missing failure reason.")
+            let failureReason = untrimmedFailureReason.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return String(
+                localized: "\(elfName) couldn't finish \(quotedInstruction): \(failureReason).",
+                comment: "Task report: an Elf couldn't finish a task; ends with the reason."
+            )
         case .needsInput:
-            return "\(elfName) asks about \(quotedInstruction): \(elfTask.pendingQuestion ?? "")"
+            let pendingQuestion = elfTask.pendingQuestion ?? ""
+            return String(
+                localized: "\(elfName) asks about \(quotedInstruction): \(pendingQuestion)",
+                comment: "Task report: an Elf asks the user a question about a task."
+            )
         case .cancelled:
-            return "\(elfName) stopped \(quotedInstruction)."
+            return String(localized: "\(elfName) stopped \(quotedInstruction).", comment: "Task report: a task was stopped.")
         case .queued, .running:
-            return "\(elfName) is working on \(quotedInstruction)."
+            return String(localized: "\(elfName) is working on \(quotedInstruction).", comment: "Task report: an Elf is working on a task.")
         }
     }
 }
@@ -68,8 +103,11 @@ nonisolated enum ElfTaskBudgetLine {
     }
 
     private static func costText(estimatedCostInUSD: Double) -> String {
-        guard estimatedCostInUSD >= 0.005 else { return "under $0.01" }
-        return "about $" + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), estimatedCostInUSD)
+        guard estimatedCostInUSD >= 0.005 else {
+            return String(localized: "under $0.01", comment: "Task details: cost below one cent.")
+        }
+        let dollarAmountText = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), estimatedCostInUSD)
+        return String(localized: "about $\(dollarAmountText)", comment: "Task details: estimated cost in US dollars.")
     }
 
     /// `budgetUsage.rounds` adds up every run's rounds, so it reads "so far"
@@ -78,18 +116,33 @@ nonisolated enum ElfTaskBudgetLine {
     /// beside it. The cost is left out when no price is known.
     static func text(for elfTask: ElfTask) -> String {
         let budgetUsage = elfTask.budgetUsage
-        let roundsText = "\(groupedNumberText(budgetUsage.rounds)) \(budgetUsage.rounds == 1 ? "round" : "rounds") so far"
+        let roundCountText = groupedNumberText(budgetUsage.rounds)
+        let roundsText = budgetUsage.rounds == 1
+            ? String(localized: "\(roundCountText) round so far", comment: "Task details: rounds used, singular.")
+            : String(localized: "\(roundCountText) rounds so far", comment: "Task details: rounds used, plural.")
         let limitText = groupedNumberText(ElfTaskScheduler.maximumOutputTokensPerTask)
-        let outputTokensText = elfTask.outputTokensAtLastContinuation > 0
-            ? "\(groupedNumberText(elfTask.outputTokensSinceLastContinuation)) of \(limitText) output tokens since the last follow-up (\(groupedNumberText(budgetUsage.outputTokens)) in all)"
-            : "\(groupedNumberText(budgetUsage.outputTokens)) of \(limitText) output tokens"
+        let outputTokensText: String
+        if elfTask.outputTokensAtLastContinuation > 0 {
+            let outputTokensSinceFollowUpText = groupedNumberText(elfTask.outputTokensSinceLastContinuation)
+            let outputTokensInAllText = groupedNumberText(budgetUsage.outputTokens)
+            outputTokensText = String(
+                localized: "\(outputTokensSinceFollowUpText) of \(limitText) output tokens since the last follow-up (\(outputTokensInAllText) in all)",
+                comment: "Task details: output tokens used since the last follow-up, of the limit."
+            )
+        } else {
+            let outputTokensUsedText = groupedNumberText(budgetUsage.outputTokens)
+            outputTokensText = String(
+                localized: "\(outputTokensUsedText) of \(limitText) output tokens",
+                comment: "Task details: output tokens used, of the limit."
+            )
+        }
         var lineParts = [roundsText, outputTokensText]
         if budgetUsage.ranOnChatGPTPlan {
-            lineParts.append("on your ChatGPT plan")
+            lineParts.append(String(localized: "on your ChatGPT plan", comment: "Task details: the task ran on the ChatGPT plan."))
         } else if let estimatedCostInUSD = budgetUsage.estimatedCostInUSD {
             lineParts.append(costText(estimatedCostInUSD: estimatedCostInUSD))
         } else if budgetUsage.ranOnThisMac {
-            lineParts.append("free · on this Mac")
+            lineParts.append(String(localized: "free · on this Mac", comment: "Task details: the task ran free on this Mac."))
         }
         return lineParts.joined(separator: " · ")
     }
@@ -114,12 +167,12 @@ nonisolated enum ElfTaskFileOpening {
 nonisolated enum ElfTaskRunSummary {
     static func endReasonText(_ endReason: ElfTaskRunEndReason) -> String {
         switch endReason {
-        case .finished: return "finished"
-        case .askedAQuestion: return "asked you a question"
-        case .outOfBudget: return "ran out of time or room"
-        case .stopped: return "stopped"
-        case let .failed(failureText): return "failed: \(failureText)"
-        case .interrupted: return "cut off (elfhub quit)"
+        case .finished: return String(localized: "finished", comment: "Task details: how a run ended.")
+        case .askedAQuestion: return String(localized: "asked you a question", comment: "Task details: how a run ended.")
+        case .outOfBudget: return String(localized: "ran out of time or room", comment: "Task details: how a run ended.")
+        case .stopped: return String(localized: "stopped", comment: "Task details: how a run ended.")
+        case let .failed(failureText): return String(localized: "failed: \(failureText)", comment: "Task details: a run failed, with why.")
+        case .interrupted: return String(localized: "cut off (elfhub quit)", comment: "Task details: a run ended because elfhub quit.")
         }
     }
 
@@ -132,20 +185,27 @@ nonisolated enum ElfTaskRunSummary {
             switch journalEntry.event {
             case let .runStarted(runNumber):
                 currentRunNumber = runNumber
-                runLines.append("Run \(runNumber): running")
+                runLines.append(String(localized: "Run \(runNumber): running", comment: "Task details: a run still going, by its number."))
                 currentRunLineIndex = runLines.count - 1
             case let .runEnded(endReason):
                 if let currentRunLineIndex {
-                    runLines[currentRunLineIndex] = "Run \(currentRunNumber): \(endReasonText(endReason))"
+                    let endReasonDescription = endReasonText(endReason)
+                    runLines[currentRunLineIndex] = String(
+                        localized: "Run \(currentRunNumber): \(endReasonDescription)",
+                        comment: "Task details: a run by its number, and how it ended."
+                    )
                 }
             case let .outsideEffect(_, summary):
                 runLines.append("  · \(summary)")
             case let .followUpAdded(summary):
-                runLines.append("Follow-up: \(summary)")
+                runLines.append(String(localized: "Follow-up: \(summary)", comment: "Task details: a follow-up the user added."))
             case let .told(summary):
-                runLines.append("Told: \(summary)")
+                runLines.append(String(localized: "Told: \(summary)", comment: "Task details: something the user told the running task."))
             case let .toldButNotRead(summary):
-                runLines.append("Told, but the run ended before reading it: \(summary)")
+                runLines.append(String(
+                    localized: "Told, but the run ended before reading it: \(summary)",
+                    comment: "Task details: something the user told the task that it never read."
+                ))
             default:
                 break
             }

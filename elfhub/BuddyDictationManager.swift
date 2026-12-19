@@ -33,19 +33,19 @@ enum BuddyPushToTalkShortcut {
         var displayText: String {
             switch self {
             case .function:
-                return "Fn"
+                return String(localized: "Fn", comment: "Name of the Fn (Globe) key.")
             case .rightOption:
-                return "Right Option"
+                return String(localized: "Right Option", comment: "Name of the right-hand Option key.")
             case .shiftFunction:
-                return "Shift + Fn"
+                return String(localized: "Shift + Fn", comment: "A push-to-talk or Dictate key combination.")
             case .controlOption:
-                return "Control + Option"
+                return String(localized: "Control + Option", comment: "A push-to-talk or Dictate key combination.")
             case .shiftControl:
-                return "Shift + Control"
+                return String(localized: "Shift + Control", comment: "A push-to-talk or Dictate key combination.")
             case .controlOptionSpace:
-                return "Control + Option + Space"
+                return String(localized: "Control + Option + Space", comment: "A push-to-talk or Dictate key combination.")
             case .shiftControlSpace:
-                return "Shift + Control + Space"
+                return String(localized: "Shift + Control + Space", comment: "A push-to-talk or Dictate key combination.")
             }
         }
 
@@ -53,19 +53,36 @@ enum BuddyPushToTalkShortcut {
         var keyCapsuleLabels: [String] {
             switch self {
             case .function:
-                return ["Fn"]
+                return [String(localized: "Fn", comment: "Name of the Fn (Globe) key.")]
             case .rightOption:
-                return ["Right Option"]
+                return [String(localized: "Right Option", comment: "Name of the right-hand Option key.")]
             case .shiftFunction:
-                return ["Shift", "Fn"]
+                return [
+                    String(localized: "Shift", comment: "Name of the Shift key."),
+                    String(localized: "Fn", comment: "Name of the Fn (Globe) key.")
+                ]
             case .controlOption:
-                return ["Control", "Option"]
+                return [
+                    String(localized: "Control", comment: "Name of the Control key."),
+                    String(localized: "Option", comment: "Name of the Option key.")
+                ]
             case .shiftControl:
-                return ["Shift", "Control"]
+                return [
+                    String(localized: "Shift", comment: "Name of the Shift key."),
+                    String(localized: "Control", comment: "Name of the Control key.")
+                ]
             case .controlOptionSpace:
-                return ["Control", "Option", "Space"]
+                return [
+                    String(localized: "Control", comment: "Name of the Control key."),
+                    String(localized: "Option", comment: "Name of the Option key."),
+                    String(localized: "Space", comment: "Name of the Space bar.")
+                ]
             case .shiftControlSpace:
-                return ["Shift", "Control", "Space"]
+                return [
+                    String(localized: "Shift", comment: "Name of the Shift key."),
+                    String(localized: "Control", comment: "Name of the Control key."),
+                    String(localized: "Space", comment: "Name of the Space bar.")
+                ]
             }
         }
 
@@ -410,7 +427,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// How long a take let go while connecting waits for the connection.
     private static let sessionStartWaitAfterReleaseSeconds: TimeInterval = 15
     /// Shown when that wait runs out, so the take doesn't end without a word.
-    private static let sessionStartWaitRanOutMessage = "The speech service didn't answer in time."
+    private static let sessionStartWaitRanOutMessage = String(
+        localized: "The speech service didn't answer in time.",
+        comment: "Status pill when the speech service didn't connect in time."
+    )
     private var activeStartSource: BuddyDictationStartSource?
     private var draftCallbacks: BuddyDictationDraftCallbacks?
     /// Everything heard so far, as it's heard (for the overlay).
@@ -744,7 +764,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             isPreparingToRecord = false
             lastErrorMessage = userFacingErrorMessage(
                 from: error,
-                fallback: "couldn't start voice input. try again."
+                fallback: String(localized: "couldn't start voice input. try again.", comment: "Status pill: voice input failed to start.")
             )
             print("❌ BuddyDictationManager: failed to start recognition session (\(transcriptionProvider.displayName)): \(error)")
             resetSessionState()
@@ -949,7 +969,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             print("❌ Buddy dictation error (\(transcriptionProvider.displayName)): \(error)")
             lastErrorMessage = userFacingErrorMessage(
                 from: error,
-                fallback: "couldn't transcribe that. try again."
+                fallback: String(localized: "couldn't transcribe that. try again.", comment: "Status pill when transcription fails.")
             )
             cancelCurrentDictation(preserveDraftText: false)
         }
@@ -1107,8 +1127,14 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
     /// What the pill says when push-to-talk can't start for a missing permission. Only the pill (and a Dictate take's result)
     /// reads `lastErrorMessage`, so these are written as sentences.
-    static let microphonePermissionRequiredMessage = "Microphone permission is required for push to talk."
-    static let speechRecognitionPermissionRequiredMessage = "Speech recognition permission is required for push to talk."
+    static let microphonePermissionRequiredMessage = String(
+        localized: "Microphone permission is required for push to talk.",
+        comment: "Status pill when push-to-talk lacks the microphone permission."
+    )
+    static let speechRecognitionPermissionRequiredMessage = String(
+        localized: "Speech recognition permission is required for push to talk.",
+        comment: "Status pill when push-to-talk lacks the speech recognition permission."
+    )
 
     private func requestMicrophoneAndSpeechPermissionsIfNeeded() async -> Bool {
         let hasMicrophonePermission = await requestMicrophonePermissionIfNeeded()

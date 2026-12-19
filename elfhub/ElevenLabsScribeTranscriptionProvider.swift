@@ -115,7 +115,9 @@ enum ElevenLabsScribeProtocol {
     /// `languageCode` (ISO 639-1) fixes the language; nil lets Scribe detect it.
     static func websocketURL(keyterms: [String], languageCode: String? = nil, model: Model = defaultModel) throws -> URL {
         guard var websocketURLComponents = URLComponents(string: websocketBaseURLString) else {
-            throw ElevenLabsScribeTranscriptionError(message: "The ElevenLabs Scribe address is invalid.")
+            throw ElevenLabsScribeTranscriptionError(
+                message: String(localized: "The ElevenLabs Scribe address is invalid.", comment: "Speech-to-text error shown to the user.")
+            )
         }
         var queryItems = [
             URLQueryItem(name: "model_id", value: model.rawValue),
@@ -130,7 +132,9 @@ enum ElevenLabsScribeProtocol {
         }
         websocketURLComponents.queryItems = queryItems
         guard let websocketURL = websocketURLComponents.url else {
-            throw ElevenLabsScribeTranscriptionError(message: "The ElevenLabs Scribe address couldn't be made.")
+            throw ElevenLabsScribeTranscriptionError(
+                message: String(localized: "The ElevenLabs Scribe address couldn't be made.", comment: "Speech-to-text error shown to the user.")
+            )
         }
         return websocketURL
     }
@@ -204,12 +208,21 @@ enum ElevenLabsScribeProtocol {
             return .advisory(messageType)
         case let messageType where errorMessageTypes.contains(messageType):
             if messageType == "auth_error" {
-                return .failure("ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.")
+                return .failure(String(
+                    localized: "ElevenLabs didn't accept the key for speech recognition. Check it in Settings › Providers and keys.",
+                    comment: "Speech-to-text error when ElevenLabs refuses the key."
+                ))
             }
             if messageType == "quota_exceeded" {
-                return .failure("Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.")
+                return .failure(String(
+                    localized: "Your ElevenLabs quota is used up. Add credit on ElevenLabs, or choose another speech-to-text in Settings › Models.",
+                    comment: "Speech-to-text error when the ElevenLabs quota is used up."
+                ))
             }
-            return .failure(fields.error ?? "ElevenLabs Scribe returned an error (\(messageType)).")
+            return .failure(fields.error ?? String(
+                localized: "ElevenLabs Scribe returned an error (\(messageType)).",
+                comment: "Speech-to-text error; the parenthesis holds ElevenLabs' error code."
+            ))
         default:
             return .other
         }
@@ -287,7 +300,10 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your ElevenLabs key in Settings › Providers and keys to use ElevenLabs Scribe."
+        isConfigured ? nil : String(
+            localized: "Add your ElevenLabs key in Settings › Providers and keys to use ElevenLabs Scribe.",
+            comment: "Why ElevenLabs Scribe speech-to-text can't be used yet."
+        )
     }
 
     /// One long-lived URLSession shared by every session (a session per
@@ -322,7 +338,9 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
         guard let apiKey, !apiKey.isEmpty else {
-            throw ElevenLabsScribeTranscriptionError(message: unavailableExplanation ?? "ElevenLabs Scribe isn't set up.")
+            throw ElevenLabsScribeTranscriptionError(
+                message: unavailableExplanation ?? String(localized: "ElevenLabs Scribe isn't set up.", comment: "Speech-to-text error shown to the user.")
+            )
         }
         let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
         // Read once, so the stream and its usage name the same model.

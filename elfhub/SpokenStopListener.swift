@@ -91,17 +91,29 @@ final class SpokenStopListener {
     static var unavailableReason: String? {
         switch SFSpeechRecognizer.authorizationStatus() {
         case .denied, .restricted:
-            return "Speech Recognition is off for elfhub. Turn it on in System Settings › Privacy & Security › Speech Recognition."
+            return String(
+                localized: "Speech Recognition is off for elfhub. Turn it on in System Settings › Privacy & Security › Speech Recognition.",
+                comment: "Settings: why listening for a spoken stop can't work (permission denied)."
+            )
         case .notDetermined:
-            return "elfhub needs Speech Recognition for this."
+            return String(
+                localized: "elfhub needs Speech Recognition for this.",
+                comment: "Settings: why listening for a spoken stop can't work (not asked yet)."
+            )
         default:
             break
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            return "elfhub needs the microphone for this. Turn it on in System Settings › Privacy & Security › Microphone."
+            return String(
+                localized: "elfhub needs the microphone for this. Turn it on in System Settings › Privacy & Security › Microphone.",
+                comment: "Settings: why listening for a spoken stop can't work (no microphone access)."
+            )
         }
         guard canRecognizeOnThisMac else {
-            return "On-device speech recognition isn't available on this Mac for your language, so this can't listen."
+            return String(
+                localized: "On-device speech recognition isn't available on this Mac for your language, so this can't listen.",
+                comment: "Settings: why listening for a spoken stop can't work (no on-device recognizer)."
+            )
         }
         return nil
     }

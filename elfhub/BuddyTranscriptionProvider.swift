@@ -63,7 +63,10 @@ struct TranscriptionStreamOpenTimeoutError: LocalizedError {
     let serviceName: String
 
     var errorDescription: String? {
-        "\(serviceName) didn't connect in time. Check your connection and try again."
+        String(
+            localized: "\(serviceName) didn't connect in time. Check your connection and try again.",
+            comment: "Error when the speech-to-text service doesn't connect in time."
+        )
     }
 }
 
@@ -146,12 +149,20 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
 
     var displayLabel: String {
         switch self {
-        case .appleOnDevice: return "On-device (Apple)"
+        case .appleOnDevice: return String(localized: "On-device (Apple)", comment: "Speech-to-text choice: Apple's on-device recognition.")
         case .assemblyAI: return "AssemblyAI"
-        case .openAICompatibleWhisper: return "Whisper / OpenAI-compatible"
-        case .onDeviceModel: return "On-device model"
+        case .openAICompatibleWhisper:
+            return String(
+                localized: "Whisper / OpenAI-compatible",
+                comment: "Speech-to-text choice: a Whisper or OpenAI-compatible service."
+            )
+        case .onDeviceModel:
+            return String(
+                localized: "On-device model",
+                comment: "Speech-to-text choice: a downloaded speech model on this Mac."
+            )
         case .elevenLabsScribe: return "ElevenLabs Scribe"
-        case .openAILive: return "OpenAI live"
+        case .openAILive: return String(localized: "OpenAI live", comment: "Speech-to-text choice: OpenAI's live recognition.")
         }
     }
 
@@ -159,17 +170,35 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
     var explanation: String {
         switch self {
         case .appleOnDevice:
-            return "Private and free: your voice never leaves this Mac."
+            return String(
+                localized: "Private and free: your voice never leaves this Mac.",
+                comment: "Speech-to-text picker: explanation of Apple's on-device recognition."
+            )
         case .assemblyAI:
-            return "Fast streaming recognition with your AssemblyAI key."
+            return String(
+                localized: "Fast streaming recognition with your AssemblyAI key.",
+                comment: "Speech-to-text picker: explanation of AssemblyAI."
+            )
         case .openAICompatibleWhisper:
-            return "OpenAI, Groq, or a Whisper server running on this Mac."
+            return String(
+                localized: "OpenAI, Groq, or a Whisper server running on this Mac.",
+                comment: "Speech-to-text picker: explanation of Whisper / OpenAI-compatible."
+            )
         case .onDeviceModel:
-            return "A speech model you download (Whisper, Parakeet and others) runs on this Mac. Private, and works offline."
+            return String(
+                localized: "A speech model you download (Whisper, Parakeet and others) runs on this Mac. Private, and works offline.",
+                comment: "Speech-to-text picker: explanation of an on-device speech model."
+            )
         case .elevenLabsScribe:
-            return "Fast streaming recognition with your ElevenLabs key, the same one the ElevenLabs voice uses."
+            return String(
+                localized: "Fast streaming recognition with your ElevenLabs key, the same one the ElevenLabs voice uses.",
+                comment: "Speech-to-text picker: explanation of ElevenLabs Scribe."
+            )
         case .openAILive:
-            return "OpenAI's live recognition (gpt-live-transcribe) with your OpenAI key: words appear while you speak."
+            return String(
+                localized: "OpenAI's live recognition (gpt-live-transcribe) with your OpenAI key: words appear while you speak.",
+                comment: "Speech-to-text picker: explanation of OpenAI live."
+            )
         }
     }
 
@@ -188,7 +217,8 @@ enum WhisperTranscriptionEndpointPreset: String, CaseIterable, Identifiable {
         switch self {
         case .openAI: return "OpenAI"
         case .groq: return "Groq"
-        case .localFasterWhisper: return "Local Whisper server"
+        case .localFasterWhisper:
+            return String(localized: "Local Whisper server", comment: "Whisper endpoint preset: a Whisper server on this Mac.")
         }
     }
 
@@ -453,7 +483,11 @@ enum SpeechRecognitionLanguageSettings {
     ) -> String {
         switch transcriptionProviderChoice {
         case .assemblyAI, .onDeviceModel:
-            return "\(transcriptionProviderChoice.displayLabel) picks the language itself."
+            let serviceDisplayLabel = transcriptionProviderChoice.displayLabel
+            return String(
+                localized: "\(serviceDisplayLabel) picks the language itself.",
+                comment: "Settings › Speech language: short line when the service detects the language."
+            )
         default:
             return explanation(for: transcriptionProviderChoice, chosenLanguageCode: chosenLanguageCode)
         }
@@ -471,23 +505,42 @@ enum SpeechRecognitionLanguageSettings {
             let serviceName: String
             switch transcriptionProviderChoice {
             case .elevenLabsScribe: serviceName = "ElevenLabs Scribe"
-            case .openAILive: serviceName = "OpenAI live"
+            case .openAILive: serviceName = String(localized: "OpenAI live", comment: "Speech-to-text choice: OpenAI's live recognition.")
             default: serviceName = "Whisper"
             }
             if let chosenLanguageName {
-                return "\(serviceName) listens for \(chosenLanguageName) only."
+                return String(
+                    localized: "\(serviceName) listens for \(chosenLanguageName) only.",
+                    comment: "Settings › Speech language: the service listens only for the chosen language."
+                )
             }
-            return "\(serviceName) works out the language each time. Pick yours if it guesses wrong."
+            return String(
+                localized: "\(serviceName) works out the language each time. Pick yours if it guesses wrong.",
+                comment: "Settings › Speech language: the service detects the language (Automatic)."
+            )
         case .appleOnDevice:
             let macLanguageName = Locale.current.localizedString(
                 forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en"
-            )?.localizedCapitalized ?? "your Mac's language"
+            )?.localizedCapitalized ?? String(
+                localized: "your Mac's language",
+                comment: "Settings › Speech language: stands in for the Mac's language name when unknown."
+            )
             if let chosenLanguageName {
-                return "Apple's recognition listens for \(chosenLanguageName) (or \(macLanguageName) if it can't)."
+                return String(
+                    localized: "Apple's recognition listens for \(chosenLanguageName) (or \(macLanguageName) if it can't).",
+                    comment: "Settings › Speech language: Apple's recognition with a chosen language."
+                )
             }
-            return "Apple's recognition listens for your Mac's language, \(macLanguageName)."
+            return String(
+                localized: "Apple's recognition listens for your Mac's language, \(macLanguageName).",
+                comment: "Settings › Speech language: Apple's recognition on Automatic."
+            )
         case .assemblyAI, .onDeviceModel:
-            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, OpenAI, Whisper and Apple's recognition."
+            let serviceDisplayLabel = transcriptionProviderChoice.displayLabel
+            return String(
+                localized: "\(serviceDisplayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, OpenAI, Whisper and Apple's recognition.",
+                comment: "Settings › Speech language: info when the service detects the language itself."
+            )
         }
     }
 }

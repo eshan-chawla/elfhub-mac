@@ -35,6 +35,6 @@ nonisolated enum ElfVoicePreview {
     static func sentence(forElfName elfName: String) -> String {
         let trimmedName = elfName.trimmingCharacters(in: .whitespacesAndNewlines)
         let spokenName = trimmedName.isEmpty ? ElfConfiguration.Identity().name : trimmedName
-        return "Hi, I'm \(spokenName). This is how I'll sound."
+        return String(localized: "Hi, I'm \(spokenName). This is how I'll sound.", comment: "Spoken voice preview, in the Elf's name.")
     }
 }

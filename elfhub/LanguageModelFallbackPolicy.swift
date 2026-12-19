@@ -75,7 +75,9 @@ extension LanguageModelFallbackSwitch {
 
     /// The original as the notices name it: always "ChatGPT plan" for the plan, whatever its row is called.
     var originalNameInNotices: String {
-        originalIsChatGPTPlan ? "ChatGPT plan" : originalModelName
+        originalIsChatGPTPlan
+            ? String(localized: "ChatGPT plan", comment: "Model switch notices: the ChatGPT plan named as the model that couldn't answer.")
+            : originalModelName
     }
 
     /// Said only when the user loses something: the original could see the screen and the fallback can't.
@@ -113,15 +115,28 @@ enum LanguageModelSwitchNotice: Equatable {
         switch self {
         case .switchedToFallback(let fallbackSwitch):
             let wording = Self.wording(for: fallbackSwitch)
-            let screenSentence = fallbackSwitch.fallbackCantSeeTheScreen ? " It can't see your screen." : ""
-            return "\(wording.messageCause) — answering with \(fallbackSwitch.fallbackModelName)."
+            let screenSentence = fallbackSwitch.fallbackCantSeeTheScreen
+                ? String(
+                    localized: " It can't see your screen.",
+                    comment: "Model switch banner: added when the fallback model can't see the screen. Keep the leading space."
+                )
+                : ""
+            let fallbackModelName = fallbackSwitch.fallbackModelName
+            return String(
+                localized: "\(wording.messageCause) — answering with \(fallbackModelName).",
+                comment: "Model switch banner: why the chosen model couldn't answer, then the fallback model's name."
+            )
                 + screenSentence
                 + wording.messageTail
         case .returnedToOriginal(let modelName, let isChatGPTPlan):
-            return isChatGPTPlan ? "Back on your ChatGPT plan." : "Back on \(modelName)."
+            return isChatGPTPlan
+                ? String(localized: "Back on your ChatGPT plan.", comment: "Model switch banner and pill: the ChatGPT plan answers again.")
+                : String(localized: "Back on \(modelName).", comment: "Model switch banner and pill: the chosen model answers again.")
         case .cloudFallbacksNotAllowed(let originalModelName):
-            return "\(originalModelName) can't answer, and your fallbacks are cloud models it may not use."
-                + " You can allow them in Settings › Models."
+            return String(
+                localized: "\(originalModelName) can't answer, and your fallbacks are cloud models it may not use. You can allow them in Settings › Models.",
+                comment: "Model switch banner: a local model failed and no cloud fallback may stand in."
+            )
         }
     }
 
@@ -130,12 +145,27 @@ enum LanguageModelSwitchNotice: Equatable {
         switch self {
         case .switchedToFallback(let fallbackSwitch):
             let wording = Self.wording(for: fallbackSwitch)
-            let screenNote = fallbackSwitch.fallbackCantSeeTheScreen ? " (it can't see your screen)" : ""
-            return "\(wording.pillCause), answering with \(fallbackSwitch.fallbackModelName)" + screenNote + "."
+            let pillCause = wording.pillCause
+            let fallbackModelName = fallbackSwitch.fallbackModelName
+            if fallbackSwitch.fallbackCantSeeTheScreen {
+                return String(
+                    localized: "\(pillCause), answering with \(fallbackModelName) (it can't see your screen).",
+                    comment: "Status pill: why the chosen model couldn't answer, then the fallback, which can't see the screen."
+                )
+            }
+            return String(
+                localized: "\(pillCause), answering with \(fallbackModelName).",
+                comment: "Status pill: why the chosen model couldn't answer, then the fallback model's name."
+            )
         case .returnedToOriginal(let modelName, let isChatGPTPlan):
-            return isChatGPTPlan ? "Back on your ChatGPT plan." : "Back on \(modelName)."
+            return isChatGPTPlan
+                ? String(localized: "Back on your ChatGPT plan.", comment: "Model switch banner and pill: the ChatGPT plan answers again.")
+                : String(localized: "Back on \(modelName).", comment: "Model switch banner and pill: the chosen model answers again.")
         case .cloudFallbacksNotAllowed(let originalModelName):
-            return "\(originalModelName) can't answer, and cloud fallbacks aren't allowed for it."
+            return String(
+                localized: "\(originalModelName) can't answer, and cloud fallbacks aren't allowed for it.",
+                comment: "Status pill: a local model failed and no cloud fallback may stand in."
+            )
         }
     }
 
@@ -169,13 +199,15 @@ enum LanguageModelSwitchNotice: Equatable {
     var actionTitle: String? {
         guard let action else { return nil }
         switch action {
-        case .manageChatGPTUsage: return "Manage usage"
-        case .fixKey: return "Fix key"
-        case .signInToChatGPT: return "Sign in"
-        case .spendLimit(.raiseLimit): return "Raise limit"
-        case .spendLimit(.openUsageAndLimits): return "Open Usage and limits"
-        case .spendLimit(.switchModel), .spendLimit(.switchElfModel): return "Switch model"
-        case .openModelSettings: return "Open Models"
+        case .manageChatGPTUsage: return String(localized: "Manage usage", comment: "Model switch banner button: ChatGPT's usage settings.")
+        case .fixKey: return String(localized: "Fix key", comment: "Model switch banner button: Settings › Providers and keys.")
+        case .signInToChatGPT: return String(localized: "Sign in", comment: "Model switch banner button: sign in to the ChatGPT plan.")
+        case .spendLimit(.raiseLimit): return String(localized: "Raise limit", comment: "Model switch banner button: raise a spend limit.")
+        case .spendLimit(.openUsageAndLimits):
+            return String(localized: "Open Usage and limits", comment: "Model switch banner button: opens Settings › Usage and limits.")
+        case .spendLimit(.switchModel), .spendLimit(.switchElfModel):
+            return String(localized: "Switch model", comment: "Model switch banner button: choose another model.")
+        case .openModelSettings: return String(localized: "Open Models", comment: "Model switch banner button: opens Settings › Models.")
         }
     }
 
@@ -196,73 +228,164 @@ enum LanguageModelSwitchNotice: Equatable {
             switch planUsageError {
             case .usageLimitReached:
                 return (
-                    "Your ChatGPT plan's usage limit is reached",
-                    " elfhub will try ChatGPT again in about an hour.",
-                    "Your ChatGPT plan's limit is reached"
+                    String(
+                        localized: "Your ChatGPT plan's usage limit is reached",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    ),
+                    String(
+                        localized: " elfhub will try ChatGPT again in about an hour.",
+                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    ),
+                    String(
+                        localized: "Your ChatGPT plan's limit is reached",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    )
                 )
             case .notEligible:
                 return (
-                    "Your ChatGPT plan can't be used here",
-                    " elfhub will try ChatGPT again in about an hour.",
-                    "Your ChatGPT plan can't be used here"
+                    String(
+                        localized: "Your ChatGPT plan can't be used here",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    ),
+                    String(
+                        localized: " elfhub will try ChatGPT again in about an hour.",
+                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    ),
+                    String(
+                        localized: "Your ChatGPT plan can't be used here",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    )
                 )
             case .usageTemporarilyUnavailable:
                 return (
-                    "Your ChatGPT plan isn't available right now",
-                    " elfhub will try ChatGPT again in a few minutes.",
-                    "Your ChatGPT plan isn't available"
+                    String(
+                        localized: "Your ChatGPT plan isn't available right now",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    ),
+                    String(
+                        localized: " elfhub will try ChatGPT again in a few minutes.",
+                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    ),
+                    String(
+                        localized: "Your ChatGPT plan isn't available",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    )
                 )
             case .credentialRejected, .planUsageNotEnabled:
                 return (
-                    "Your ChatGPT sign-in needs attention in Settings",
-                    " elfhub will use ChatGPT again after you sign in.",
-                    "Your ChatGPT sign-in needs attention"
+                    String(
+                        localized: "Your ChatGPT sign-in needs attention in Settings",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    ),
+                    String(
+                        localized: " elfhub will use ChatGPT again after you sign in.",
+                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    ),
+                    String(
+                        localized: "Your ChatGPT sign-in needs attention",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    )
                 )
             case .unsupportedCapability, .requestNotAuthorized:
                 // Never a reason to switch (`switchesToFallbackModel` is false); worded only so every case has words.
                 return (
-                    "Your ChatGPT plan couldn't answer",
-                    " elfhub will try ChatGPT again on your next message.",
-                    "Your ChatGPT plan couldn't answer"
+                    String(
+                        localized: "Your ChatGPT plan couldn't answer",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    ),
+                    String(
+                        localized: " elfhub will try ChatGPT again on your next message.",
+                        comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                    ),
+                    String(
+                        localized: "Your ChatGPT plan couldn't answer",
+                        comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                    )
                 )
             }
         case .rateLimited:
             return (
-                "\(originalName) has had too many requests for now",
-                " elfhub will try \(originalName) again in a few minutes.",
-                "\(originalName) has had too many requests"
+                String(
+                    localized: "\(originalName) has had too many requests for now",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                ),
+                String(
+                    localized: " elfhub will try \(originalName) again in a few minutes.",
+                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                ),
+                String(
+                    localized: "\(originalName) has had too many requests",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                )
             )
         case .outage(.offline):
             // This Mac, not the model's service: the next message tries the original again.
             return (
-                "This Mac seems to be offline",
-                " elfhub will try \(originalName) again on your next message.",
-                "This Mac seems to be offline"
+                String(
+                    localized: "This Mac seems to be offline",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                ),
+                String(
+                    localized: " elfhub will try \(originalName) again on your next message.",
+                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                ),
+                String(
+                    localized: "This Mac seems to be offline",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                )
             )
         case .outage:
             return (
-                "\(originalName) isn't answering right now",
-                " elfhub will try \(originalName) again in a few minutes.",
-                "\(originalName) isn't answering"
+                String(
+                    localized: "\(originalName) isn't answering right now",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                ),
+                String(
+                    localized: " elfhub will try \(originalName) again in a few minutes.",
+                    comment: "Model switch banner: when the chosen model is tried again. Keep the leading space."
+                ),
+                String(
+                    localized: "\(originalName) isn't answering",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                )
             )
         case .keyRejected:
             return (
-                "\(originalName) didn't accept its key",
-                " Fix the key in Settings › Providers and keys.",
-                "\(originalName) didn't accept its key"
+                String(
+                    localized: "\(originalName) didn't accept its key",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                ),
+                String(
+                    localized: " Fix the key in Settings › Providers and keys.",
+                    comment: "Model switch banner: what to do next. Keep the leading space."
+                ),
+                String(
+                    localized: "\(originalName) didn't accept its key",
+                    comment: "Model switch banner and pill: why the chosen model couldn't answer."
+                )
             )
         case .spendLimitReached(let spendLimitReachedError):
             let causeStartingWithACapital = spendLimitReachedError.shortReasonStartingWithACapital
             let messageTail: String
             switch spendLimitReachedError.stopReason {
             case .limitReached:
-                messageTail = " elfhub will use \(originalName) again when you raise the limit or the month ends."
+                messageTail = String(
+                    localized: " elfhub will use \(originalName) again when you raise the limit or the month ends.",
+                    comment: "Model switch banner: when the chosen model is used again. Keep the leading space."
+                )
             case .monthSpendUnknown:
-                messageTail = " Open Usage and limits to choose."
+                messageTail = String(
+                    localized: " Open Usage and limits to choose.",
+                    comment: "Model switch banner: what to do next. Keep the leading space."
+                )
             }
             return (causeStartingWithACapital, messageTail, causeStartingWithACapital)
         case .notReady:
-            return ("\(originalName) isn't set up", "", "\(originalName) isn't set up")
+            let notSetUpCause = String(
+                localized: "\(originalName) isn't set up",
+                comment: "Model switch banner and pill: the chosen model isn't set up."
+            )
+            return (notSetUpCause, "", notSetUpCause)
         }
     }
 }

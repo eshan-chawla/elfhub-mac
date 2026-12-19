@@ -129,6 +129,7 @@ nonisolated enum TerminalLineReading: Equatable, Sendable {
 }
 
 nonisolated enum TerminalCommandRules {
+    // Not localized: these reasons go back to the screen agent's model.
     /// What the screen agent (and the user, through it) is told when the line can't be read.
     static let unreadableLineReason = "I can't read the command — your step"
     /// The line changed between the card and the moment of pressing.
@@ -360,18 +361,28 @@ nonisolated enum TerminalCommandEffect: ElfEffectKindDefinition {
     static let spokenYesVerbKeywords = ["run"]
 
     static func plainWords(for payload: TerminalCommandLine) -> String {
-        "Run a command in a terminal"
+        String(
+            localized: "Run a command in a terminal",
+            comment: "Approval card title for a line the screen agent would run in a terminal."
+        )
     }
 
     static func displayText(for payload: TerminalCommandLine) -> String {
-        var placeLine = "In " + ElfEffectPayloadText.visibleOnOneLine(payload.applicationName)
-        if let workingFolderPath = payload.workingFolderPath {
-            placeLine += ", in the folder " + ElfEffectPayloadText.visibleOnOneLine(workingFolderPath)
-        }
+        let shownApplicationName = ElfEffectPayloadText.visibleOnOneLine(payload.applicationName)
         let shownLine = payload.commandLineText.isEmpty
-            ? "(an empty line)"
+            ? String(localized: "(an empty line)", comment: "Terminal approval card: shown in place of an empty command line.")
             : ElfEffectPayloadText.visibleOnOneLine(payload.commandLineText)
-        return placeLine + ", Return would run this line:\n" + shownLine
+        if let workingFolderPath = payload.workingFolderPath {
+            let shownWorkingFolderPath = ElfEffectPayloadText.visibleOnOneLine(workingFolderPath)
+            return String(
+                localized: "In \(shownApplicationName), in the folder \(shownWorkingFolderPath), Return would run this line:\n\(shownLine)",
+                comment: "Terminal approval card: the app, its folder, then the line Return would run."
+            )
+        }
+        return String(
+            localized: "In \(shownApplicationName), Return would run this line:\n\(shownLine)",
+            comment: "Terminal approval card: the app, then the line Return would run."
+        )
     }
 
     /// Never offered: the screen agent read the screen to get here, and Always allow applies only where nothing

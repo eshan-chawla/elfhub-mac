@@ -28,17 +28,29 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .invalidName(nameProblems):
-            return nameProblems.first?.message ?? "That name can't be used."
+            return nameProblems.first?.message
+                ?? String(localized: "That name can't be used.", comment: "Elf editor error when a name is rejected.")
         case let .invalidAlias(alias, aliasProblems):
-            return "“\(alias)”: " + (aliasProblems.first?.message ?? "That name can't be used.")
+            let aliasProblemMessage = aliasProblems.first?.message
+                ?? String(localized: "That name can't be used.", comment: "Elf editor error when a name is rejected.")
+            return String(
+                localized: "“\(alias)”: \(aliasProblemMessage)",
+                comment: "Elf editor error: a rejected other name, then why it was rejected."
+            )
         case let .tooManyAliases(limit):
-            return "An Elf can have up to \(limit) other names."
+            return String(localized: "An Elf can have up to \(limit) other names.", comment: "Elf editor error: too many other names.")
         case .cannotDeleteMainElf:
-            return "The main Elf can't be deleted. You can rename it instead."
+            return String(
+                localized: "The main Elf can't be deleted. You can rename it instead.",
+                comment: "Error when the user tries to delete the main Elf."
+            )
         case let .unknownElf(elfIdentifier):
-            return "There's no Elf called \(elfIdentifier)."
+            return String(localized: "There's no Elf called \(elfIdentifier).", comment: "Error when an Elf can't be found.")
         case let .skillAlreadyExists(skillName):
-            return "There's already a skill called \(skillName). Pick another name."
+            return String(
+                localized: "There's already a skill called \(skillName). Pick another name.",
+                comment: "Elf editor error: a skill with that name already exists."
+            )
         }
     }
 }

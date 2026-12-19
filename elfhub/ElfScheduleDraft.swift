@@ -43,27 +43,71 @@ nonisolated enum ElfScheduleDraftError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .emptyTitle: "Give it a name."
-        case .emptyText: "Say what it should do."
-        case .onceIsInThePast: "That time has passed. Pick a later one."
-        case .watchPageNeedsAHost: "Type a web address with a site name, like example.com/news."
-        case .watchFileNeeded: "Type the path of the file to watch."
+        case .emptyTitle: String(localized: "Give it a name.", comment: "Schedule form error: the name is empty.")
+        case .emptyText: String(localized: "Say what it should do.", comment: "Schedule form error: the instruction is empty.")
+        case .onceIsInThePast:
+            String(
+                localized: "That time has passed. Pick a later one.",
+                comment: "Schedule form error: one-time date is past."
+            )
+        case .watchPageNeedsAHost:
+            String(
+                localized: "Type a web address with a site name, like example.com/news.",
+                comment: "Schedule form error: the watched address has no site name."
+            )
+        case .watchFileNeeded: String(localized: "Type the path of the file to watch.", comment: "Schedule form error: no file path.")
         case .watchTargetRefused(let problem): Self.wording(for: problem)
-        case .holdsASecret: "That has a key, password, or a card, health or insurance number in it. Leave it out."
-        case .tooManySchedules: "This Elf already has \(ElfScheduleRunner.maximumSchedulesPerElf) schedules. Delete some first."
-        case .morningBriefAlreadyExists: "This Elf already has a Morning brief. Edit it instead."
+        case .holdsASecret:
+            String(
+                localized: "That has a key, password, or a card, health or insurance number in it. Leave it out.",
+                comment: "Schedule form error: the text holds a secret."
+            )
+        case .tooManySchedules:
+            String(
+                localized: "This Elf already has \(ElfScheduleRunner.maximumSchedulesPerElf) schedules. Delete some first.",
+                comment: "Schedule form error: the Elf has the most schedules allowed."
+            )
+        case .morningBriefAlreadyExists:
+            String(
+                localized: "This Elf already has a Morning brief. Edit it instead.",
+                comment: "Schedule form error: the Elf already has a Morning brief."
+            )
         }
     }
 
     /// The watch problems are worded for the model elsewhere; the form speaks to the person.
     private static func wording(for problem: ElfScheduleWatchProblem) -> String {
         switch problem {
-        case .notInAGrantedFolder: "That file isn't in a folder you've shared with this Elf."
-        case .notAReadableFile: "We can't read that as a text file. Type the path of a text file."
-        case .notGivenByTheUser: "Type a web address that starts with http or https."
-        case .privateAddress: "That address is on your own Mac or network. An Elf can only watch pages on the internet."
-        case .webIsOff: "The web is switched off for this Elf, so it can't watch a page."
-        case .fetchFailed, .offline: "We couldn't reach that target. Check it and try again."
+        case .notInAGrantedFolder:
+            String(
+                localized: "That file isn't in a folder you've shared with this Elf.",
+                comment: "Schedule form error: the watched file is outside the Elf's shared folders."
+            )
+        case .notAReadableFile:
+            String(
+                localized: "We can't read that as a text file. Type the path of a text file.",
+                comment: "Schedule form error: the watched file isn't readable text."
+            )
+        case .notGivenByTheUser:
+            String(
+                localized: "Type a web address that starts with http or https.",
+                comment: "Schedule form error: the watched address isn't http or https."
+            )
+        case .privateAddress:
+            String(
+                localized: "That address is on your own Mac or network. An Elf can only watch pages on the internet.",
+                comment: "Schedule form error: the watched address is private."
+            )
+        case .webIsOff:
+            String(
+                localized: "The web is switched off for this Elf, so it can't watch a page.",
+                comment: "Schedule form error: the Elf's web access is off."
+            )
+        case .fetchFailed, .offline:
+            String(
+                localized: "We couldn't reach that target. Check it and try again.",
+                comment: "Schedule form error: the watched page or file couldn't be reached."
+            )
         }
     }
 }
@@ -74,6 +118,15 @@ nonisolated enum ElfScheduleDraftKind: String, CaseIterable, Identifiable, Equat
     case watch = "Watch"
 
     var id: String { rawValue }
+
+    /// The choice's name in the Add schedule sheet's Kind picker.
+    var displayName: String {
+        switch self {
+        case .reminder: return String(localized: "Reminder", comment: "Add schedule sheet: Kind picker choice.")
+        case .task: return String(localized: "Task", comment: "Add schedule sheet: Kind picker choice.")
+        case .watch: return String(localized: "Watch", comment: "Add schedule sheet: Kind picker choice (watch a page or file).")
+        }
+    }
 }
 
 nonisolated enum ElfScheduleDraftWatchTargetChoice: String, CaseIterable, Identifiable, Equatable {
@@ -81,6 +134,14 @@ nonisolated enum ElfScheduleDraftWatchTargetChoice: String, CaseIterable, Identi
     case file = "File"
 
     var id: String { rawValue }
+
+    /// The choice's name in the Add schedule sheet's Watch picker.
+    var displayName: String {
+        switch self {
+        case .page: return String(localized: "Web page", comment: "Add schedule sheet: what a watch checks.")
+        case .file: return String(localized: "File", comment: "Add schedule sheet: what a watch checks.")
+        }
+    }
 }
 
 nonisolated struct ElfScheduleDraft {

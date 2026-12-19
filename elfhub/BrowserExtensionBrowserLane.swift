@@ -190,6 +190,7 @@ nonisolated enum BrowserLaneError: Error, Equatable {
     case extensionReported(String)
 
     /// The words elfhub shows (or hands the screen agent).
+    // Not localized: these reasons go to the screen agent's model as step results.
     var explanation: String {
         switch self {
         case let .extensionNeedsReload(browserName, version):

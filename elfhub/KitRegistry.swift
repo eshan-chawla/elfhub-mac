@@ -72,25 +72,52 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .unreachable(reason):
-            return "Couldn't reach the official registry on GitHub: \(reason) Try again later."
+            return String(
+                localized: "Couldn't reach the official registry on GitHub: \(reason) Try again later.",
+                comment: "Settings › Kits: the official registry couldn't be reached; the reason."
+            )
         case .notAnHTTPSAddress:
-            return "Couldn't reach the official registry on GitHub: it isn't an HTTPS address."
+            return String(
+                localized: "Couldn't reach the official registry on GitHub: it isn't an HTTPS address.",
+                comment: "Settings › Kits: the official registry's address isn't HTTPS."
+            )
         case .notAnIndex:
-            return "The official registry's list isn't one elfhub can read. Try again later."
+            return String(
+                localized: "The official registry's list isn't one elfhub can read. Try again later.",
+                comment: "Settings › Kits: the official registry's list couldn't be read."
+            )
         case .madeByANewerElfhub:
-            return "The official registry needs a newer elfhub. Update elfhub to add kits from it."
+            return String(
+                localized: "The official registry needs a newer elfhub. Update elfhub to add kits from it.",
+                comment: "Settings › Kits: the official registry needs a newer app version."
+            )
         case .tooLarge:
-            return "That kit is larger than elfhub accepts."
+            return String(localized: "That kit is larger than elfhub accepts.", comment: "Settings › Kits: an official kit is too large.")
         case .packageChanged:
-            return "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added. Try again later."
+            return String(
+                localized: "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added. Try again later.",
+                comment: "Settings › Kits: an official kit's file doesn't match its registry entry."
+            )
         case .packageDoesNotMatchItsEntry:
-            return "That kit's file names a different kit or version than the registry lists, so it wasn't added. Try again later."
+            return String(
+                localized: "That kit's file names a different kit or version than the registry lists, so it wasn't added. Try again later.",
+                comment: "Settings › Kits: an official kit's file names another kit or version."
+            )
         case .namesABuiltInKit:
-            return "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added."
+            return String(
+                localized: "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added.",
+                comment: "Settings › Kits: an official kit is named like a built-in kit."
+            )
         case let .unreadablePackage(reason):
-            return "That kit couldn't be read: \(reason)"
+            return String(
+                localized: "That kit couldn't be read: \(reason)",
+                comment: "Settings › Kits: an official kit couldn't be read; the reason."
+            )
         case .entryHasNoKitAddress:
-            return "That kit's entry in the registry doesn't point at a kit file, so it wasn't added."
+            return String(
+                localized: "That kit's entry in the registry doesn't point at a kit file, so it wasn't added.",
+                comment: "Settings › Kits: an official kit's registry entry has no file address."
+            )
         }
     }
 }
@@ -156,10 +183,16 @@ nonisolated struct LiveKitRegistryDownloader: KitRegistryDownloading {
         request.httpMethod = "GET"
         let (responseBytes, response) = try await Self.session.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw KitRegistryProblem.unreachable("GitHub didn't answer.")
+            throw KitRegistryProblem.unreachable(String(
+                localized: "GitHub didn't answer.",
+                comment: "Settings › Kits: reason the official registry couldn't be reached."
+            ))
         }
         guard httpResponse.statusCode == 200 else {
-            throw KitRegistryProblem.unreachable("GitHub answered \(httpResponse.statusCode).")
+            throw KitRegistryProblem.unreachable(String(
+                localized: "GitHub answered \(httpResponse.statusCode).",
+                comment: "Settings › Kits: reason the registry couldn't be reached; the HTTP status code."
+            ))
         }
         guard httpResponse.expectedContentLength <= Int64(maximumBytes) else { throw KitRegistryProblem.tooLarge }
         var downloadedData = Data()

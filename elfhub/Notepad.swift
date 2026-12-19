@@ -31,7 +31,7 @@ nonisolated enum NotepadItem: Equatable {
 // nonisolated: pure, and also used by the nonisolated guidance decoding.
 nonisolated enum NotepadTagParser {
 
-    static let defaultNotepadTitle = "Notes"
+    static let defaultNotepadTitle = String(localized: "Notes", comment: "Title of the floating notepad when the Elf gave none.")
     /// Keeps a runaway reply from filling the screen.
     static let maximumNotepadLines = 40
 

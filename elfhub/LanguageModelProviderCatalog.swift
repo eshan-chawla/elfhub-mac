@@ -22,8 +22,9 @@ enum LanguageModelProviderPresetCategory: String, CaseIterable, Identifiable {
 
     var displayTitle: String {
         switch self {
-        case .cloudAPI: return "Cloud APIs (your key)"
-        case .onThisMac: return "On this Mac (no key, nothing leaves your Mac)"
+        case .cloudAPI: return String(localized: "Cloud APIs (your key)", comment: "Add a model: group heading for cloud providers.")
+        case .onThisMac: return String(localized: "On this Mac (no key, nothing leaves your Mac)",
+            comment: "Add a model: group heading for providers that run on this Mac.")
         }
     }
 }
@@ -79,8 +80,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Claude models can see your screen and point precisely.",
-            summary: "Claude models · see your screen and point precisely",
+            setupHint: String(localized: "Claude models can see your screen and point precisely.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Claude models · see your screen and point precisely",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["claude"]
         ),
         LanguageModelProviderPreset(
@@ -94,8 +97,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Paste your key, then pick a model.",
-            summary: "GPT models, with an OpenAI API key",
+            setupHint: String(localized: "Paste your key, then pick a model.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "GPT models, with an OpenAI API key",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["gpt"]
         ),
         LanguageModelProviderPreset(
@@ -109,8 +114,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Gemini models see images and answer screen positions on a 0–999 grid.",
-            summary: "Gemini models, with a Google AI Studio key",
+            setupHint: String(localized: "Gemini models see images and answer screen positions on a 0–999 grid.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Gemini models, with a Google AI Studio key",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["google"]
         ),
         LanguageModelProviderPreset(
@@ -124,8 +131,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "One key for hundreds of models. Pick one that accepts images to share your screen.",
-            summary: "One key for hundreds of models, Grok and Claude included",
+            setupHint: String(localized: "One key for hundreds of models. Pick one that accepts images to share your screen.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "One key for hundreds of models, Grok and Claude included",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["grok", "claude", "llama", "router"]
         ),
         LanguageModelProviderPreset(
@@ -139,8 +148,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Pick a Mistral model that accepts images to share your screen.",
-            summary: "Mistral models",
+            setupHint: String(localized: "Pick a Mistral model that accepts images to share your screen.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Mistral models", comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: []
         ),
         LanguageModelProviderPreset(
@@ -154,8 +164,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Pick a Grok model that accepts images to share your screen.",
-            summary: "Grok models, with an xAI API key",
+            setupHint: String(localized: "Pick a Grok model that accepts images to share your screen.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Grok models, with an xAI API key",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["grok", "x.ai"]
         ),
         LanguageModelProviderPreset(
@@ -169,8 +181,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Very fast. Most Groq models are text-only.",
-            summary: "Fast open models: Llama, Qwen, gpt-oss (not Grok)",
+            setupHint: String(localized: "Very fast. Most Groq models are text-only.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Fast open models: Llama, Qwen, gpt-oss (not Grok)",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["llama", "qwen", "gpt-oss"]
         ),
         LanguageModelProviderPreset(
@@ -184,8 +198,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Text-only: elfhub can talk and chat, but won't see your screen or point.",
-            summary: "DeepSeek models · text only",
+            setupHint: String(localized: "Text-only: elfhub can talk and chat, but won't see your screen or point.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "DeepSeek models · text only",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: []
         ),
         LanguageModelProviderPreset(
@@ -199,8 +215,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Open models in the cloud.",
-            summary: "Open models in the cloud",
+            setupHint: String(localized: "Open models in the cloud.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Open models in the cloud", comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["llama", "qwen"]
         ),
         LanguageModelProviderPreset(
@@ -214,8 +231,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Start Ollama, then pick a model you already have.",
-            summary: "Download open models that run on this Mac",
+            setupHint: String(localized: "Start Ollama, then pick a model you already have.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "Download open models that run on this Mac",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["local", "offline"]
         ),
         LanguageModelProviderPreset(
@@ -229,8 +248,9 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Start the local server in LM Studio (Developer tab) first.",
-            summary: "LM Studio's local server",
+            setupHint: String(localized: "Start the local server in LM Studio (Developer tab) first.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "LM Studio's local server", comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["local"]
         ),
         LanguageModelProviderPreset(
@@ -244,8 +264,10 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Run llama-server first, with its --mmproj file for a vision model.",
-            summary: "A llama-server on this Mac",
+            setupHint: String(localized: "Run llama-server first, with its --mmproj file for a vision model.",
+                comment: "Settings › Models: setup hint for a language model provider preset."),
+            summary: String(localized: "A llama-server on this Mac",
+                comment: "Add a model search: one line under a provider preset’s name."),
             searchAliases: ["local", "gguf"]
         ),
     ]

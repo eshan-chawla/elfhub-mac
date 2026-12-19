@@ -69,6 +69,7 @@ nonisolated enum ElfTaskError: LocalizedError, Equatable {
     /// Its schedule's template is a newer elfhub's, whose limits this build doesn't know.
     case madeByANewerElfhub
 
+    // Not localized: shown on the Work tab and also returned to the main Elf's task tools.
     var errorDescription: String? {
         switch self {
         case let .statusMoveNotAllowed(currentStatus, newStatus):

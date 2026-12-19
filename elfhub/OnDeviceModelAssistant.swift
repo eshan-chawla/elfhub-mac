@@ -42,7 +42,10 @@ enum OnDeviceModelCatalog {
             recommendedMemoryInGigabytes: 16,
             seesScreen: true,
             coordinateConvention: .normalizedTo1000,
-            summary: "Best for pointing at things on screen."
+            summary: String(
+                localized: "Best for pointing at things on screen.",
+                comment: "Settings › Models: summary of a recommended on-device model."
+            )
         ),
         RecommendedOnDeviceModel(
             id: "qwen2.5vl:7b",
@@ -51,7 +54,10 @@ enum OnDeviceModelCatalog {
             recommendedMemoryInGigabytes: 16,
             seesScreen: true,
             coordinateConvention: .imagePixels,
-            summary: "Strong screen understanding and pointing."
+            summary: String(
+                localized: "Strong screen understanding and pointing.",
+                comment: "Settings › Models: summary of a recommended on-device model."
+            )
         ),
         RecommendedOnDeviceModel(
             id: "gemma3:4b",
@@ -60,7 +66,10 @@ enum OnDeviceModelCatalog {
             recommendedMemoryInGigabytes: 8,
             seesScreen: true,
             coordinateConvention: .imagePixels,
-            summary: "Small and quick. Sees your screen; pointing is rough."
+            summary: String(
+                localized: "Small and quick. Sees your screen; pointing is rough.",
+                comment: "Settings › Models: summary of a recommended on-device model."
+            )
         ),
         RecommendedOnDeviceModel(
             id: "gemma3:12b",
@@ -69,16 +78,25 @@ enum OnDeviceModelCatalog {
             recommendedMemoryInGigabytes: 24,
             seesScreen: true,
             coordinateConvention: .imagePixels,
-            summary: "Better answers about what's on screen, needs more memory."
+            summary: String(
+                localized: "Better answers about what's on screen, needs more memory.",
+                comment: "Settings › Models: summary of a recommended on-device model."
+            )
         ),
         RecommendedOnDeviceModel(
             id: "llama3.2:3b",
-            displayName: "Llama 3.2 3B (text only)",
+            displayName: String(
+                localized: "Llama 3.2 3B (text only)",
+                comment: "Settings › Models: name of an on-device model that can't see images."
+            ),
             approximateDownloadSizeInGigabytes: 2.0,
             recommendedMemoryInGigabytes: 8,
             seesScreen: false,
             coordinateConvention: .imagePixels,
-            summary: "Fast voice and chat answers; can't see your screen."
+            summary: String(
+                localized: "Fast voice and chat answers; can't see your screen.",
+                comment: "Settings › Models: summary of a recommended on-device model."
+            )
         ),
     ]
 
@@ -132,7 +150,10 @@ struct OllamaDownloadProgress: Equatable {
 struct OllamaPullProgressAccumulator {
     private var totalBytesByLayerDigest: [String: Int64] = [:]
     private var completedBytesByLayerDigest: [String: Int64] = [:]
-    private(set) var latestStatusText = "Starting download…"
+    private(set) var latestStatusText = String(
+        localized: "Starting download…",
+        comment: "Settings › Models: status as an on-device model download begins."
+    )
     private(set) var didSucceed = false
     private(set) var errorMessage: String?
 
@@ -172,11 +193,21 @@ struct OllamaPullProgressAccumulator {
 
     /// Ollama reports "pulling 6a0746a1ec1a"; show something readable.
     static func friendlyStatusText(for ollamaStatusText: String) -> String {
-        if ollamaStatusText.hasPrefix("pulling manifest") { return "Preparing…" }
-        if ollamaStatusText.hasPrefix("pulling") { return "Downloading…" }
-        if ollamaStatusText.hasPrefix("verifying") { return "Verifying…" }
-        if ollamaStatusText.hasPrefix("writing") { return "Finishing…" }
-        if ollamaStatusText == "success" { return "Downloaded" }
+        if ollamaStatusText.hasPrefix("pulling manifest") {
+            return String(localized: "Preparing…", comment: "Settings › Models: Ollama download status, preparing.")
+        }
+        if ollamaStatusText.hasPrefix("pulling") {
+            return String(localized: "Downloading…", comment: "Settings › Models: Ollama download status, downloading.")
+        }
+        if ollamaStatusText.hasPrefix("verifying") {
+            return String(localized: "Verifying…", comment: "Settings › Models: Ollama download status, verifying.")
+        }
+        if ollamaStatusText.hasPrefix("writing") {
+            return String(localized: "Finishing…", comment: "Settings › Models: Ollama download status, finishing.")
+        }
+        if ollamaStatusText == "success" {
+            return String(localized: "Downloaded", comment: "Settings › Models: Ollama download status, done.")
+        }
         return ollamaStatusText.prefix(1).uppercased() + ollamaStatusText.dropFirst()
     }
 }
@@ -346,7 +377,10 @@ final class OnDeviceModelAssistant: ObservableObject {
         guard !trimmedModelName.isEmpty, downloadTasksByModelName[trimmedModelName] == nil else { return }
         lastProblemDescription = nil
         activeDownloadProgressByModelName[trimmedModelName] = OllamaDownloadProgress(
-            statusText: "Starting download…",
+            statusText: String(
+                localized: "Starting download…",
+                comment: "Settings › Models: status as an on-device model download begins."
+            ),
             completedBytes: 0,
             totalBytes: 0
         )
@@ -377,7 +411,10 @@ final class OnDeviceModelAssistant: ObservableObject {
 
             let (responseLines, response) = try await URLSession.shared.bytes(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                lastProblemDescription = "Ollama couldn't start downloading \(modelName)."
+                lastProblemDescription = String(
+                    localized: "Ollama couldn't start downloading \(modelName).",
+                    comment: "Settings › Models: Ollama refused to start a model download."
+                )
                 return
             }
 
@@ -385,19 +422,28 @@ final class OnDeviceModelAssistant: ObservableObject {
             for try await pullResponseLine in responseLines.lines {
                 pullProgressAccumulator.apply(pullResponseLine: pullResponseLine)
                 if let pullErrorMessage = pullProgressAccumulator.errorMessage {
-                    lastProblemDescription = "Couldn't download \(modelName): \(pullErrorMessage)"
+                    lastProblemDescription = String(
+                        localized: "Couldn't download \(modelName): \(pullErrorMessage)",
+                        comment: "Settings › Models: a model download failed; Ollama's reason."
+                    )
                     return
                 }
                 activeDownloadProgressByModelName[modelName] = pullProgressAccumulator.progress
             }
             if !pullProgressAccumulator.didSucceed && !Task.isCancelled {
-                lastProblemDescription = "The download of \(modelName) stopped before it finished."
+                lastProblemDescription = String(
+                    localized: "The download of \(modelName) stopped before it finished.",
+                    comment: "Settings › Models: a model download ended early."
+                )
             }
         } catch is CancellationError {
             // The user cancelled; nothing to report.
         } catch {
             if !Task.isCancelled {
-                lastProblemDescription = "Couldn't download \(modelName): \(error.localizedDescription)"
+                lastProblemDescription = String(
+                    localized: "Couldn't download \(modelName): \(error.localizedDescription)",
+                    comment: "Settings › Models: a model download failed; the error."
+                )
             }
         }
         await refreshInstalledLanguageModels()
@@ -485,7 +531,10 @@ final class OnDeviceModelAssistant: ObservableObject {
                     }
                 }
             } catch {
-                self?.lastProblemDescription = "Couldn't download Apple's speech model: \(error.localizedDescription)"
+                self?.lastProblemDescription = String(
+                    localized: "Couldn't download Apple's speech model: \(error.localizedDescription)",
+                    comment: "Settings › Models: Apple's speech model download failed."
+                )
             }
             self?.appleSpeechModelDownloadFraction = nil
             await self?.refreshAppleSpeechModelStatus()

@@ -175,6 +175,7 @@ nonisolated enum BrowserStepRules {
     static let notOfferedReason = "browser steps aren't offered in this sub-task (it didn't start in a browser that can take them). use read_page and click_element, or the screenshot."
     static let noOutlineYetReason = "call browser_outline first, then use a number from it."
     static let missingNumberReason = "give the element's number from the latest browser_outline."
+    // Not localized: these reasons are spoken to the user and also returned to the model as tool results.
     static let privateWebsiteUsersStepReason = "that's a website i keep private, like a bank or a patient portal, so you'll need to do that part yourself."
     static let wentToPrivateWebsiteUsersStepReason = "the page went to a website i keep private, like a bank or a patient portal, so you'll need to take it from here."
     static let maximumFillCharacters = BrowserLaneRules.fillMaximumCharacters
@@ -312,6 +313,7 @@ nonisolated enum BrowserStepRules {
     static let usersTurnCheckIntervalSeconds: TimeInterval = 0.5
 
     /// What a secret field is, in the user's turn's words.
+    // Not localized: also goes into the model's tool results and the run trace.
     static func usersTurnKindWords(_ sensitiveField: BrowserLaneSensitiveField) -> String {
         switch sensitiveField {
         case .password: return "password"
@@ -324,13 +326,17 @@ nonisolated enum BrowserStepRules {
 
     /// The pill's and the chat's words: the kind and the site, never a value.
     static func usersTurnText(kindWords: String, site: String) -> String {
-        "Your turn: enter the \(kindWords) in \(site) — I'll pick up when the page moves on"
+        String(
+            localized: "Your turn: enter the \(kindWords) in \(site) — I'll pick up when the page moves on",
+            comment: "Status pill and chat when a secret field is the user's to fill. Field kind, site."
+        )
     }
 
     /// The Mac slept or the screen locked while the user's turn waited: the
     /// run is paused for the screen ("continue" picks it up), not stopped.
     static func usersTurnPausedForTheScreenText(_ unavailability: ComputerUseScreenUnavailability) -> String {
         let reasonWithoutFullStop = unavailability.reason.hasSuffix(".") ? String(unavailability.reason.dropLast()) : unavailability.reason
+        // Not localized: spoken to the user and also returned to the model as a tool result.
         return "paused: \(reasonWithoutFullStop) — I'll pick up when you're back"
     }
 

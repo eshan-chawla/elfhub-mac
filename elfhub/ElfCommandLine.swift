@@ -215,6 +215,7 @@ nonisolated enum ElfCommandStaticFlags {
         pattern: #"(?:^|[\s;&|(`])(?:[^\s;&|(`]*/)?(security|osascript|launchctl|shutdown|reboot|halt)(?=$|[\s;&|)`])"#
     )
 
+    // Not localized: these reasons also go to the model in tool results.
     private static func reason(forToolNamed toolName: String) -> String {
         switch toolName {
         case "security": return "uses security, which reaches your keychain"
@@ -416,8 +417,14 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
     var label: String {
         let shownPattern = ElfEffectPayloadText.visibleOnOneLine(displayText)
         return allowsMoreArguments
-            ? "Run “\(shownPattern)”: those words, then any plain words (no options)"
-            : "Run “\(shownPattern)”: exactly these words"
+            ? String(
+                localized: "Run “\(shownPattern)”: those words, then any plain words (no options)",
+                comment: "Elf page and approval card: an allowed command pattern ending in *."
+            )
+            : String(
+                localized: "Run “\(shownPattern)”: exactly these words",
+                comment: "Elf page and approval card: an allowed command pattern of exact words."
+            )
     }
 
     /// Whether a plain line's words are this pattern: the same executable
@@ -440,7 +447,10 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
         var trimmedText = patternText.trimmingCharacters(in: .whitespaces)
         var allowsMoreArguments = false
         if trimmedText == "*" {
-            return .failure(ElfToolFailure("start the pattern with the command, like “ls *”."))
+            return .failure(ElfToolFailure(String(
+                localized: "start the pattern with the command, like “ls *”.",
+                comment: "Elf settings: why a typed command pattern of only * wasn't added."
+            )))
         }
         if trimmedText.hasSuffix(" *") {
             allowsMoreArguments = true
@@ -451,13 +461,20 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
         case let .failure(problem):
             return .failure(problem)
         case .success(.needsTheShell(let reasons)):
-            return .failure(ElfToolFailure("a pattern is plain words only, with at most a * at the end; this one has \(reasons.joined(separator: ", "))."))
+            // The reasons stay English: the same reasons go to the model in tool results.
+            return .failure(ElfToolFailure(String(
+                localized: "a pattern is plain words only, with at most a * at the end; this one has \(reasons.joined(separator: ", ")).",
+                comment: "Elf settings: why a typed command pattern wasn't added; English reasons follow."
+            )))
         case let .success(.plainWords(plainWords)):
             words = plainWords
         }
         let alwaysAskReasons = ElfCommandStaticFlags.reasons(commandLine: trimmedText, plainWords: words)
         guard alwaysAskReasons.isEmpty else {
-            return .failure(ElfToolFailure("that always asks on the card: it \(alwaysAskReasons.joined(separator: "; "))."))
+            return .failure(ElfToolFailure(String(
+                localized: "that always asks on the card: it \(alwaysAskReasons.joined(separator: "; ")).",
+                comment: "Elf settings: why a typed command pattern wasn't added; English reasons follow."
+            )))
         }
         return .success(CommandPattern(executable: words[0], fixedArguments: Array(words.dropFirst()), allowsMoreArguments: allowsMoreArguments))
     }

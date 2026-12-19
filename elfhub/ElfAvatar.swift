@@ -76,9 +76,16 @@ nonisolated enum ElfAvatarPictureError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreadableImage:
-            return "That file isn't a picture elfhub can open. Try a PNG, JPEG or HEIC image."
+            return String(
+                localized: "That file isn't a picture elfhub can open. Try a PNG, JPEG or HEIC image.",
+                comment: "Error when the chosen Elf picture can't be read."
+            )
         case let .fileTooLarge(byteLimit):
-            return "That picture is larger than \(byteLimit / 1_000_000) MB. Pick a smaller one."
+            let megabyteLimit = byteLimit / 1_000_000
+            return String(
+                localized: "That picture is larger than \(megabyteLimit) MB. Pick a smaller one.",
+                comment: "Error when the chosen Elf picture is too large; the value is megabytes."
+            )
         }
     }
 }
@@ -305,7 +312,12 @@ struct ElfAvatarPictureButtons: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Button(hasPicture ? "Change picture…" : "Choose picture…", action: choosePicture)
+                Button(
+                    hasPicture
+                        ? String(localized: "Change picture…", comment: "Elf picture button when the Elf has a picture.")
+                        : String(localized: "Choose picture…", comment: "Elf picture button when the Elf has no picture."),
+                    action: choosePicture
+                )
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(isSavingPicture)
                 if hasPicture {
@@ -328,8 +340,8 @@ struct ElfAvatarPictureButtons: View {
 
     private func choosePicture() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Choose a picture for your Elf"
-        openPanel.prompt = "Use picture"
+        openPanel.title = String(localized: "Choose a picture for your Elf", comment: "Open panel title for choosing an Elf picture.")
+        openPanel.prompt = String(localized: "Use picture", comment: "Open panel button for choosing an Elf picture.")
         openPanel.allowedContentTypes = [.image]
         openPanel.canChooseDirectories = false
         openPanel.allowsMultipleSelection = false

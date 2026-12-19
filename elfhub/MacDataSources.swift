@@ -49,6 +49,7 @@ nonisolated struct MacDataRecurrence: Codable, Equatable, Sendable {
     let interval: Int
 
     /// "every week", "every 2 months".
+    // Not localized: the Elf reads it in Calendar and Reminders results, and the card shows the same words.
     var description: String {
         let unitName: String
         switch frequency {
@@ -187,6 +188,7 @@ nonisolated enum MacDataSourceError: LocalizedError, Equatable {
     case couldNotSave(String)
     case couldNotRead(String)
 
+    // Not localized: these reasons go back to the Elf as tool results.
     var errorDescription: String? {
         switch self {
         case .noAccess: return "elfhub doesn't have full access to it in System Settings."

@@ -713,7 +713,10 @@ enum ClaudeAPIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .refused:
-            return "Claude declined this request. Ask in different words, or choose another model."
+            return String(
+                localized: "Claude declined this request. Ask in different words, or choose another model.",
+                comment: "Error shown when Claude refuses a request."
+            )
         }
     }
 

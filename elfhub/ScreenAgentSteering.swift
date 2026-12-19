@@ -110,7 +110,7 @@ final class ScreenAgentSteering {
 
     /// The note shown in the chat and the pill.
     nonisolated static func noteText(for words: String) -> String {
-        "Told the screen agent: " + words
+        String(localized: "Told the screen agent: \(words)", comment: "Status pill: what the user said to the screen agent while it worked.")
     }
 
     /// What the Elf is told with the screen agent's report.

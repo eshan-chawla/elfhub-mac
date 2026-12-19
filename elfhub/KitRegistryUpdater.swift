@@ -68,11 +68,25 @@ nonisolated enum KitRegistryUpdatePlanning {
     static func notes(about installResult: KitOfficialInstallResult, kitName: String) -> [String] {
         var notes: [String] = []
         if !installResult.keptUserChanges.isEmpty {
-            notes.append("\(kitName): kept your changes to \(installResult.keptUserChanges.joined(separator: ", ")).")
+            let keptCommandNames = installResult.keptUserChanges.joined(separator: ", ")
+            notes.append(String(
+                localized: "\(kitName): kept your changes to \(keptCommandNames).",
+                comment: "Settings › Kits: an official kit update kept the user's changes."
+            ))
         }
         if !installResult.leftOutAsSimilar.isEmpty {
-            let commandWord = installResult.leftOutAsSimilar.count == 1 ? "a command" : "commands"
-            notes.append("\(kitName): left out \(installResult.leftOutAsSimilar.joined(separator: ", ")), like \(commandWord) you have.")
+            let leftOutCommandNames = installResult.leftOutAsSimilar.joined(separator: ", ")
+            if installResult.leftOutAsSimilar.count == 1 {
+                notes.append(String(
+                    localized: "\(kitName): left out \(leftOutCommandNames), like a command you have.",
+                    comment: "Settings › Kits: an official kit update skipped a command like the user's."
+                ))
+            } else {
+                notes.append(String(
+                    localized: "\(kitName): left out \(leftOutCommandNames), like commands you have.",
+                    comment: "Settings › Kits: an official kit update skipped commands like the user's."
+                ))
+            }
         }
         return notes
     }
@@ -178,7 +192,10 @@ final class KitRegistryUpdater: ObservableObject {
                     }
                     report.notes += KitRegistryUpdatePlanning.notes(about: installResult, kitName: registryEntry.name)
                 } catch {
-                    report.problems.append("\(registryEntry.name): \(error.localizedDescription)")
+                    report.problems.append(String(
+                        localized: "\(registryEntry.name): \(error.localizedDescription)",
+                        comment: "Settings › Kits: an official kit's name and why it couldn't be added."
+                    ))
                 }
             }
         } catch {

@@ -21,6 +21,7 @@ nonisolated enum ElfStarterTemplate: String, CaseIterable, Identifiable, Sendabl
     /// Writer when they want one.
     static let chosenByDefaultInOnboarding: Set<ElfStarterTemplate> = []
 
+    // Not localized: written into the new Elf's elf.json, and its name is how the user calls it.
     var identity: ElfConfiguration.Identity {
         switch self {
         case .researcher:

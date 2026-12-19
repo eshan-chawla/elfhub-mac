@@ -17,7 +17,8 @@ import Foundation
 /// screen"): only then is it known whether the card is whole.
 struct SpeakableMarkdownFilter {
 
-    static let codeBlockAnnouncement = "(the code is in the chat)"
+    static let codeBlockAnnouncement = String(localized: "(the code is in the chat)",
+        comment: "Spoken and captioned in place of a code block in a reply.")
 
     /// Where a card whose fence has just closed is shown, given its kind and
     /// its place among the reply's cards (0 for the first card block): asked

@@ -138,8 +138,14 @@ final class ComputerUseAuditLog: ObservableObject {
     /// What the empty log's row says: what goes there, or — with the log off, when nothing ever would — which switch starts it.
     nonisolated static func noActionsLoggedText(isLoggingEnabled: Bool) -> String {
         isLoggingEnabled
-            ? "No actions logged yet. Clicks and typing elfhub does for you are listed here."
-            : "No actions logged. Turn on Keep a log of actions to list them here."
+            ? String(
+                localized: "No actions logged yet. Clicks and typing elfhub does for you are listed here.",
+                comment: "Settings: empty action log while logging is on."
+            )
+            : String(
+                localized: "No actions logged. Turn on Keep a log of actions to list them here.",
+                comment: "Settings: empty action log while logging is off."
+            )
     }
 
     /// On by default: it's local, and it's how the user can check what elfhub did.

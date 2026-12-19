@@ -17,7 +17,7 @@ import Speech
 
 @available(macOS 26, *)
 final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
-    let displayName = "On-device (Apple)"
+    let displayName = String(localized: "On-device (Apple)", comment: "Speech-to-text choice: Apple's on-device speech recognition.")
     let requiresSpeechRecognitionPermission = true
     let isConfigured = true
     let unavailableExplanation: String? = nil
@@ -102,7 +102,10 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
         }
 
         guard let analyzerAudioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [speechTranscriber]) else {
-            throw AppleSpeechTranscriptionProviderError(message: "on-device transcription isn't available for this language.")
+            throw AppleSpeechTranscriptionProviderError(message: String(
+                localized: "on-device transcription isn't available for this language.",
+                comment: "Speech-to-text error: Apple's on-device recognition lacks the chosen language."
+            ))
         }
 
         let transcriptionSession = SpeechAnalyzerTranscriptionSession(

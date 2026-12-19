@@ -40,6 +40,7 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
 
         let endpoint = "\(baseURL)/models/\(model):streamGenerateContent?alt=sse"
         guard let url = URL(string: endpoint) else {
+            // Not localized: the detail also goes to an Elf (`wordingForAnElf`).
             throw LanguageModelProviderError.missingConfiguration("invalid Gemini base URL")
         }
 

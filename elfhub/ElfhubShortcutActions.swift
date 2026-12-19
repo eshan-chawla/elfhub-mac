@@ -47,8 +47,14 @@ nonisolated enum ShortcutReadiness {
     /// conservative reading: the user who just opened elfhub runs it again.
     static let secondsAfterLaunchARunCountsAsHavingStartedElfhub: TimeInterval = 10
 
-    static let openElfhubFirstMessage = "Open elfhub first, then run this Shortcut again."
-    static let finishSetupFirstMessage = "Finish setting up elfhub first, then run this Shortcut again."
+    static let openElfhubFirstMessage = String(
+        localized: "Open elfhub first, then run this Shortcut again.",
+        comment: "Shortcuts result when elfhub isn't running."
+    )
+    static let finishSetupFirstMessage = String(
+        localized: "Finish setting up elfhub first, then run this Shortcut again.",
+        comment: "Shortcuts result when onboarding isn't finished."
+    )
 
     /// Nil when the action may run, else what it says instead.
     static func refusalMessage(
@@ -83,7 +89,10 @@ final class ElfhubShortcutActions {
     /// waiting on the user's answer doesn't count (it calls no model).
     nonisolated static let maximumShortcutTasksAtOnce = 5
     nonisolated static let tooManyShortcutTasksMessage =
-        "Five Shortcut tasks are already waiting or running in elfhub. Run this again when one has finished."
+        String(
+            localized: "Five Shortcut tasks are already waiting or running in elfhub. Run this again when one has finished.",
+            comment: "Shortcuts result when too many Shortcut tasks are running."
+        )
 
     private let elfManager: ElfManager
     private let elfTaskScheduler: ElfTaskScheduler
@@ -181,7 +190,10 @@ final class ElfhubShortcutActions {
                 break
             }
         }
-        return "\(elfName) is still working on it. The answer will appear in its chat in elfhub."
+        return String(
+            localized: "\(elfName) is still working on it. The answer will appear in its chat in elfhub.",
+            comment: "Shortcuts result of Ask an Elf when the answer takes too long."
+        )
     }
 
     /// Start a task: the Elf works on the instruction in the background,
@@ -190,7 +202,10 @@ final class ElfhubShortcutActions {
         switch startShortcutTask(elfIdentifier: elfIdentifier, text: instruction) {
         case .refused(let refusalMessage): return refusalMessage
         case .started(let task):
-            return "\(elfName(forIdentifier: task.elfIdentifier)) started it. Its report will appear in its chat in elfhub."
+            return String(
+                localized: "\(elfName(forIdentifier: task.elfIdentifier)) started it. Its report will appear in its chat in elfhub.",
+                comment: "Shortcuts result when a task started; the value is the Elf's name."
+            )
         }
     }
 
@@ -200,15 +215,17 @@ final class ElfhubShortcutActions {
     func runScheduleNow(scheduleIdentifier: UUID) async -> String {
         if let readinessRefusalMessage = readinessRefusal() { return readinessRefusalMessage }
         guard let schedule = elfScheduleRunner.schedule(withIdentifier: scheduleIdentifier) else {
-            return "That schedule is gone."
+            return String(localized: "That schedule is gone.", comment: "Shortcuts result when the picked schedule was deleted.")
         }
         // Paused by the user: a Shortcut doesn't run it behind their back.
         // Run now in elfhub itself still can.
-        guard !schedule.isPaused else { return "“\(schedule.title)” is paused." }
+        guard !schedule.isPaused else {
+            return String(localized: "“\(schedule.title)” is paused.", comment: "Shortcuts result when the picked schedule is paused.")
+        }
         // A reminder calls no language model; a task or a watch does.
         if !schedule.kind.isReminder {
             guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {
-                return "That schedule's Elf is gone."
+                return String(localized: "That schedule's Elf is gone.", comment: "Shortcuts result when the schedule's Elf was deleted.")
             }
             if let backgroundWorkRefusal = whyBackgroundWorkCantStart(scheduleElf) { return backgroundWorkRefusal }
         }
@@ -226,9 +243,14 @@ final class ElfhubShortcutActions {
     private func startShortcutTask(elfIdentifier: String?, text: String) -> ShortcutTaskStart {
         if let readinessRefusalMessage = readinessRefusal() { return .refused(readinessRefusalMessage) }
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedText.isEmpty else { return .refused("There's no text to send.") }
+        guard !trimmedText.isEmpty else {
+            return .refused(String(localized: "There's no text to send.", comment: "Shortcuts result when the Shortcut passed empty text."))
+        }
         guard trimmedText.count <= Self.maximumShortcutTextCharacters else {
-            return .refused("That text is longer than 8,000 characters, so it wasn't sent. Shorten it and run the Shortcut again.")
+            return .refused(String(
+                localized: "That text is longer than 8,000 characters, so it wasn't sent. Shorten it and run the Shortcut again.",
+                comment: "Shortcuts result when the passed text is too long."
+            ))
         }
         let shortcutTasksWaitingOrRunning = elfTaskScheduler.tasks.filter { listedTask in
             listedTask.instructionCameFromAShortcut && (listedTask.status == .queued || listedTask.status == .running)
@@ -238,7 +260,9 @@ final class ElfhubShortcutActions {
         }
         let workingElf: Elf
         if let elfIdentifier {
-            guard let pickedElf = elfManager.elf(withIdentifier: elfIdentifier) else { return .refused("That Elf is gone.") }
+            guard let pickedElf = elfManager.elf(withIdentifier: elfIdentifier) else {
+                return .refused(String(localized: "That Elf is gone.", comment: "Shortcuts result when the picked Elf was deleted."))
+            }
             workingElf = pickedElf
         } else {
             workingElf = elfManager.mainElf
@@ -259,7 +283,10 @@ final class ElfhubShortcutActions {
                 instructionCameFromAShortcut: true
             )
         } catch {
-            return .refused("It couldn't start: \(error.localizedDescription)")
+            return .refused(String(
+                localized: "It couldn't start: \(error.localizedDescription)",
+                comment: "Shortcuts result when a task couldn't be queued; the value is the error."
+            ))
         }
         // No suspension since the enqueue, so the run can't have reported yet.
         recordShortcutRunStarted(ShortcutRunStartedBubble(
@@ -285,34 +312,67 @@ final class ElfhubShortcutActions {
     static func answer(for elfTask: ElfTask, elfName: String) -> String? {
         switch elfTask.status {
         case .done:
-            return elfTask.result?.summary ?? "Done."
+            return elfTask.result?.summary ?? String(
+                localized: "Done.",
+                comment: "Shortcuts result of Ask an Elf when the task finished without a summary."
+            )
         case .failed:
-            let failureReason = (elfTask.failureReason ?? "it stopped").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            return "\(elfName) couldn't finish it: \(failureReason)."
+            let failureReason = (elfTask.failureReason ?? String(
+                localized: "it stopped",
+                comment: "Shortcuts result: fallback reason a task failed, inside a sentence."
+            )).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return String(
+                localized: "\(elfName) couldn't finish it: \(failureReason).",
+                comment: "Shortcuts result of Ask an Elf when the task failed."
+            )
         case .needsInput:
-            return "\(elfName) asks: \(elfTask.pendingQuestion ?? "") Answer in elfhub."
+            let pendingQuestion = elfTask.pendingQuestion ?? ""
+            return String(
+                localized: "\(elfName) asks: \(pendingQuestion) Answer in elfhub.",
+                comment: "Shortcuts result of Ask an Elf when the Elf asks the user something."
+            )
         case .cancelled:
-            return "\(elfName) stopped."
+            return String(localized: "\(elfName) stopped.", comment: "Shortcuts result of Ask an Elf when the task was stopped.")
         case .queued, .running:
             return nil
         }
     }
 
     static func runNowMessage(for runRecord: ElfScheduleRunRecord?, scheduleTitle: String) -> String {
-        guard let runRecord else { return "“\(scheduleTitle)” is already running." }
+        guard let runRecord else {
+            return String(
+                localized: "“\(scheduleTitle)” is already running.",
+                comment: "Shortcuts result of Run schedule now when it is already running."
+            )
+        }
         switch runRecord.outcome {
         case .checkedNoChange:
-            return "Checked “\(scheduleTitle)”: nothing new."
+            return String(
+                localized: "Checked “\(scheduleTitle)”: nothing new.",
+                comment: "Shortcuts result of Run schedule now when a watch saw no change."
+            )
         case .checkFailed(let reason):
-            return "“\(scheduleTitle)” couldn't check: \(reason)"
+            return String(
+                localized: "“\(scheduleTitle)” couldn't check: \(reason)",
+                comment: "Shortcuts result of Run schedule now when a watch failed."
+            )
         case .skipped(.couldNotStart(let reason)):
-            return "“\(scheduleTitle)” couldn't start: \(reason)"
+            return String(
+                localized: "“\(scheduleTitle)” couldn't start: \(reason)",
+                comment: "Shortcuts result of Run schedule now when the run couldn't start."
+            )
         case .skipped:
-            return "“\(scheduleTitle)” didn't run."
+            return String(
+                localized: "“\(scheduleTitle)” didn't run.",
+                comment: "Shortcuts result of Run schedule now when the run was skipped."
+            )
         case .ranNow, .firedOnTime, .firedLate:
             return runRecord.taskIdentifier == nil
-                ? "Ran “\(scheduleTitle)”."
-                : "Started “\(scheduleTitle)”. Its report will appear in elfhub."
+                ? String(localized: "Ran “\(scheduleTitle)”.", comment: "Shortcuts result of Run schedule now after a reminder.")
+                : String(
+                    localized: "Started “\(scheduleTitle)”. Its report will appear in elfhub.",
+                    comment: "Shortcuts result of Run schedule now after a task started."
+                )
         }
     }
 

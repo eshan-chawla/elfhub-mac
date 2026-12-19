@@ -33,11 +33,11 @@ enum SpeechOutputMode: String, CaseIterable, Identifiable {
 
     var displayLabel: String {
         switch self {
-        case .system: return "On-device (Apple)"
+        case .system: return String(localized: "On-device (Apple)", comment: "Voice choice: Apple's system voices.")
         case .elevenLabs: return "ElevenLabs"
-        case .openAICompatibleSpeech: return "OpenAI-compatible"
-        case .onDeviceModel: return "On-device model"
-        case .off: return "Off"
+        case .openAICompatibleSpeech: return String(localized: "OpenAI-compatible", comment: "Voice choice: an OpenAI-compatible speech server.")
+        case .onDeviceModel: return String(localized: "On-device model", comment: "Voice choice: a downloaded voice model.")
+        case .off: return String(localized: "Off", comment: "Voice choice: replies aren't spoken.")
         }
     }
 
@@ -45,15 +45,21 @@ enum SpeechOutputMode: String, CaseIterable, Identifiable {
     var explanation: String {
         switch self {
         case .system:
-            return "Private and free: Apple's voices, spoken on this Mac."
+            return String(localized: "Private and free: Apple's voices, spoken on this Mac.", comment: "Voice choice explanation: Apple voices.")
         case .elevenLabs:
-            return "Natural voices with your ElevenLabs key."
+            return String(localized: "Natural voices with your ElevenLabs key.", comment: "Voice choice explanation: ElevenLabs.")
         case .openAICompatibleSpeech:
-            return "OpenAI voices, or a speech server running on this Mac (for example Kokoro)."
+            return String(
+                localized: "OpenAI voices, or a speech server running on this Mac (for example Kokoro).",
+                comment: "Voice choice explanation: OpenAI-compatible."
+            )
         case .onDeviceModel:
-            return "A voice model you download (Kokoro, Qwen3-TTS and others) speaks on this Mac. Private, and works offline."
+            return String(
+                localized: "A voice model you download (Kokoro, Qwen3-TTS and others) speaks on this Mac. Private, and works offline.",
+                comment: "Voice choice explanation: on-device voice model."
+            )
         case .off:
-            return "Silent: replies show as captions only."
+            return String(localized: "Silent: replies show as captions only.", comment: "Voice choice explanation: Off.")
         }
     }
 }
@@ -68,7 +74,7 @@ enum SpeechSynthesisEndpointPreset: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .openAI: return "OpenAI"
-        case .localKokoro: return "Kokoro (on this Mac)"
+        case .localKokoro: return String(localized: "Kokoro (on this Mac)", comment: "OpenAI-compatible voice preset: Kokoro on this Mac.")
         }
     }
 

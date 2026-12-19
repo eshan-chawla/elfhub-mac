@@ -657,7 +657,10 @@ final class KitCommandRunner {
             return "\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user."
         case .userPress:
             // The user reads this one, as the first step would have said it.
-            return "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility)."
+            return String(
+                localized: "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility).",
+                comment: "Kits: why the user's own button can't run a screen command."
+            )
         }
     }
 

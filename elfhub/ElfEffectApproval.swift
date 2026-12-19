@@ -168,8 +168,14 @@ nonisolated struct ElfEffectApprovalAnsweredCards: Equatable, Sendable {
 
 /// What a person reads when their answer on a parked task's card didn't reach it.
 nonisolated enum ElfEffectApprovalAnswerProblemText {
-    static let alreadyAnsweredText = "That card was answered already, so nothing more was done."
-    static let didNotReachText = "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab."
+    static let alreadyAnsweredText = String(
+        localized: "That card was answered already, so nothing more was done.",
+        comment: "Approval card: the user's answer came after the card was already answered."
+    )
+    static let didNotReachText = String(
+        localized: "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab.",
+        comment: "Approval card: the user's answer didn't reach the waiting task."
+    )
 
     static func plainSentence(for answerError: Error) -> String {
         switch answerError as? ElfTaskError {
@@ -588,16 +594,22 @@ nonisolated struct ElfEffectApprovalCard: Identifiable, Equatable, Sendable {
 
     var id: UUID { request.id }
     var offersAlwaysAllow: Bool { ElfEffectApprovalPolicy.cardOffersAlwaysAllow(request) }
-    var title: String { "\(request.elfName) needs your OK" }
+    var title: String { String(localized: "\(request.elfName) needs your OK", comment: "Approval card title; the Elf's name.") }
     /// What Always allow would cover, shown with its button so the user sees its scope.
     var alwaysAllowScopeText: String? {
         guard offersAlwaysAllow, let alwaysAllowOffer = request.alwaysAllowOffer else { return nil }
-        return "Always allow covers: \(alwaysAllowOffer.label)"
+        return String(
+            localized: "Always allow covers: \(alwaysAllowOffer.label)",
+            comment: "Approval card: what the Always allow button would cover."
+        )
     }
     /// Shown when the feature offers Always allow but this turn read something, so the user knows why it's missing.
     var withheldAlwaysAllowNote: String? {
         guard request.alwaysAllowOffer != nil, !offersAlwaysAllow else { return nil }
-        return "Always allow is off here: this chat or task read something from outside (a page, a file, your screen or your data)."
+        return String(
+            localized: "Always allow is off here: this chat or task read something from outside (a page, a file, your screen or your data).",
+            comment: "Approval card: why Always allow isn't offered."
+        )
     }
 
     /// The card of a task parked on one; nil for any other task.

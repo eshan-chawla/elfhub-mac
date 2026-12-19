@@ -98,7 +98,10 @@ enum ElfImporter {
         }
         var modelHint: String?
         if matchingConfiguration == nil, let preferredModelName = preferredModels?.languageModelName, !preferredModelName.isEmpty {
-            modelHint = "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one on its page."
+            modelHint = String(
+                localized: "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one on its page.",
+                comment: "Elf import preview: the imported Elf's model isn't set up here; the model's name."
+            )
         }
 
         return ElfImportPreview(

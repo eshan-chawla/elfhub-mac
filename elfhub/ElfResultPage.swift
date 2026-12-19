@@ -483,9 +483,15 @@ nonisolated struct ElfResultPageChanges: Codable, Equatable, Sendable {
                 .joined(separator: ", ")
         }
         var parts: [String] = []
-        if !added.isEmpty { parts.append("added \(readable(added))") }
-        if !changed.isEmpty { parts.append("changed \(readable(changed))") }
-        if !removed.isEmpty { parts.append("removed \(readable(removed))") }
+        if !added.isEmpty {
+            parts.append(String(localized: "added \(readable(added))", comment: "Task report: sections added to a result page."))
+        }
+        if !changed.isEmpty {
+            parts.append(String(localized: "changed \(readable(changed))", comment: "Task report: sections changed on a result page."))
+        }
+        if !removed.isEmpty {
+            parts.append(String(localized: "removed \(readable(removed))", comment: "Task report: sections removed from a result page."))
+        }
         return parts.joined(separator: "; ")
     }
 }

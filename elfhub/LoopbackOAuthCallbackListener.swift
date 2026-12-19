@@ -213,12 +213,18 @@ final class LoopbackOAuthCallbackListener {
     <html><head><meta charset="utf-8"><title>elfhub</title>
     <style>body{font:16px -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;margin:0;color:#222;background:#fafafa}
     @media (prefers-color-scheme: dark){body{color:#eee;background:#1e1e1e}}</style></head>
-    <body><p>You can close this tab and go back to elfhub.</p></body></html>
+    <body><p>\(String(
+        localized: "You can close this tab and go back to elfhub.",
+        comment: "Browser page after the ChatGPT sign-in finished."
+    ))</p></body></html>
     """
 
     private static let unexpectedSignInPage = """
     <!doctype html>
     <html><head><meta charset="utf-8"><title>elfhub</title></head>
-    <body><p>This sign-in link doesn't belong to the sign-in elfhub is waiting for. Start again from elfhub.</p></body></html>
+    <body><p>\(String(
+        localized: "This sign-in link doesn't belong to the sign-in elfhub is waiting for. Start again from elfhub.",
+        comment: "Browser page when a sign-in link doesn't match the sign-in in progress."
+    ))</p></body></html>
     """
 }

@@ -388,8 +388,15 @@ final class CompanionManager: ObservableObject {
     /// wrong, damaged or changed file is helped by checking it; a refusal about what the file is (made by another build,
     /// too large, too many files) says what happened and stops — a newer elfhub's already says to update.
     nonisolated static func unreadableImportFileAlertText(fileName: String, error: Error) -> String {
-        let whatWasWrong = "\(fileName): \(error.localizedDescription)"
-        return checkingTheFileCanHelp(with: error) ? whatWasWrong + " Check the file and try again." : whatWasWrong
+        let errorDescription = error.localizedDescription
+        guard checkingTheFileCanHelp(with: error) else {
+            return String(localized: "\(fileName): \(errorDescription)",
+                comment: "Alert text for an import file that couldn't be read: file name, then why.")
+        }
+        return String(
+            localized: "\(fileName): \(errorDescription) Check the file and try again.",
+            comment: "Alert text for an import file that couldn't be read, with what to do."
+        )
     }
 
     nonisolated private static func checkingTheFileCanHelp(with error: Error) -> Bool {
@@ -442,7 +449,8 @@ final class CompanionManager: ObservableObject {
                 self.noteKitLibraryChanged()
             }
         } catch {
-            kitImportErrorMessage = "Couldn't add it: \(error.localizedDescription)"
+            kitImportErrorMessage = String(localized: "Couldn't add it: \(error.localizedDescription)",
+                comment: "Alert text when a .kit file couldn't be added, with the error.")
         }
         showNextKitImportIfReady()
     }
@@ -494,7 +502,8 @@ final class CompanionManager: ObservableObject {
             self?.pushToTalkShortcutOption.displayText ?? BuddyPushToTalkShortcut.pushToTalkDisplayText
         }
         guidedTutorialController.dictateKeyText = { [weak self] in
-            self?.focusedFieldDictationController.dictationShortcutOption?.displayText ?? "the Dictate key"
+            self?.focusedFieldDictationController.dictationShortcutOption?.displayText ?? String(localized: "the Dictate key",
+                comment: "Guided tour fallback name for the Dictate key.")
         }
         return guidedTutorialController
     }()
@@ -847,7 +856,8 @@ final class CompanionManager: ObservableObject {
                 requestedMainAppSection = .elf(importedElf.id)
             }
         } catch {
-            elfImportErrorMessage = "Couldn't import it: \(error.localizedDescription)"
+            elfImportErrorMessage = String(localized: "Couldn't import it: \(error.localizedDescription)",
+                comment: "Alert text when a .elf file couldn't be imported, with the error.")
         }
         showNextElfImportIfReady()
     }
@@ -1098,7 +1108,8 @@ final class CompanionManager: ObservableObject {
     /// background; the task's result page shows under it.
     private static func backgroundTaskTurnResult(elfIdentifier: String, startedTaskIdentifier: UUID) -> CompanionTurnPipeline.TurnResult {
         CompanionTurnPipeline.TurnResult(
-            spokenText: "on it. i'll let you know when it's done.",
+            spokenText: String(localized: "on it. i'll let you know when it's done.",
+                comment: "Spoken reply when a side Elf starts a background task."),
             consentCardIsPending: false,
             originalScreenshotJPEGData: nil,
             shownUserInk: nil,
@@ -1271,7 +1282,8 @@ final class CompanionManager: ObservableObject {
         whyBackgroundWorkCantStart: { [weak self] workingElf in
             guard let self else { return ShortcutReadiness.openElfhubFirstMessage }
             guard self.workerSelectionForBackgroundWork(of: workingElf) != nil else {
-                return "\(workingElf.configuration.identity.name) has no model that can use tools. Choose one in Settings › Models."
+                return String(localized: "\(workingElf.configuration.identity.name) has no model that can use tools. Choose one in Settings › Models.",
+                    comment: "Shortcuts: why an Elf's background work can't start without a tool model.")
             }
             // The same words a turn shows at a spend limit; nothing is sent.
             if let spendLimitReachedError = self.spendLimitStopForBackgroundWork(of: workingElf) {
@@ -1502,9 +1514,9 @@ final class CompanionManager: ObservableObject {
 
         var displayLabel: String {
             switch self {
-            case .voice: return "Voice"
-            case .textOnly: return "Text"
-            case .both: return "Both"
+            case .voice: return String(localized: "Voice", comment: "Interaction mode option: voice input only.")
+            case .textOnly: return String(localized: "Text", comment: "Interaction mode option: text input only.")
+            case .both: return String(localized: "Both", comment: "Interaction mode option: voice and text.")
             }
         }
 
@@ -1710,13 +1722,20 @@ final class CompanionManager: ObservableObject {
         case .elevenLabs:
             return ServiceAccountStore.shared.key(for: .elevenLabsVoice)?.isEmpty == false
                 ? nil
-                : "Add your ElevenLabs key. Until then elfhub uses the on-device voice."
+                : String(localized: "Add your ElevenLabs key. Until then elfhub uses the on-device voice.",
+                    comment: "Settings › Models: ElevenLabs voice needs a key.")
         case .openAICompatibleSpeech:
             return OpenAICompatibleSpeechSettings.isReady
                 ? nil
-                : "Add your key (or a local speech server URL). Until then elfhub uses the on-device voice."
+                : String(localized: "Add your key (or a local speech server URL). Until then elfhub uses the on-device voice.",
+                    comment: "Settings › Models: OpenAI-compatible voice needs a key or server URL.")
         case .onDeviceModel:
-            return OnDeviceVoiceModelLayers.shared.unavailableExplanation(kind: .textToSpeech).map { $0 + " Until then elfhub uses Apple's on-device voice." }
+            return OnDeviceVoiceModelLayers.shared.unavailableExplanation(kind: .textToSpeech).map { modelUnavailableExplanation in
+                String(
+                    localized: "\(modelUnavailableExplanation) Until then elfhub uses Apple's on-device voice.",
+                    comment: "Settings › Models: why the on-device voice model isn't ready, then the fallback."
+                )
+            }
         }
     }
 
@@ -2585,8 +2604,10 @@ final class CompanionManager: ObservableObject {
 
     private func showGettingStartedHint() {
         let hintText = interactionInputMode.isVoiceInputEnabled
-            ? "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen."
-            : "Open chat from the menu bar and ask me anything about your screen."
+            ? String(localized: "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) and ask me anything about your screen.",
+                comment: "Status pill hint after setup when voice input is on.")
+            : String(localized: "Open chat from the menu bar and ask me anything about your screen.",
+                comment: "Status pill hint after setup when only text input is on.")
         companionEventBus.emit(.hintRequested(hintText))
     }
 
@@ -3041,7 +3062,8 @@ final class CompanionManager: ObservableObject {
         focusedFieldDictationController.reasonDictationCannotStart = { [weak self] in
             guard let self else { return nil }
             if self.screenActionCoordinator.isComputerUseRunActive {
-                return "An Elf is using the screen. Dictate when it's done, or press Esc."
+                return String(localized: "An Elf is using the screen. Dictate when it's done, or press Esc.",
+                    comment: "Status pill: dictation refused while an Elf uses the screen.")
             }
             // The same speech-to-text service push-to-talk uses (and, for Scribe v3, the same ElevenLabs account).
             return self.speechToTextSpendLimitCheckForKeyDown().speechToTextRefusalPillText
@@ -3072,7 +3094,8 @@ final class CompanionManager: ObservableObject {
             guard let self, !Self.isRunningUnitTests else {
                 return DictationCleanupResult(
                     textToInsert: rawTranscript,
-                    noteForThePill: "No language model to clean up with. Typed as heard."
+                    noteForThePill: String(localized: "No language model to clean up with. Typed as heard.",
+                        comment: "Status pill: dictation typed without cleanup, no model available.")
                 )
             }
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
@@ -3090,8 +3113,10 @@ final class CompanionManager: ObservableObject {
             let noCleanupModelResult = DictationCleanupResult(
                 textToInsert: rawTranscript,
                 noteForThePill: runsOnThisMac
-                    ? "No model on this Mac picked for cleanup. Typed as heard."
-                    : "No language model to clean up with. Typed as heard."
+                    ? String(localized: "No model on this Mac picked for cleanup. Typed as heard.",
+                        comment: "Status pill: dictation typed without cleanup, no local model picked.")
+                    : String(localized: "No language model to clean up with. Typed as heard.",
+                        comment: "Status pill: dictation typed without cleanup, no model available.")
             )
             guard let cleanupConfiguration else { return noCleanupModelResult }
             // Checked before the provider is made, so the pill names the limit
@@ -3781,7 +3806,8 @@ final class CompanionManager: ObservableObject {
     static func handsFreeRefusalEvent(for handling: HandsFreeTranscriptHandling, pushToTalkShortcutText: String) -> CompanionEvent? {
         switch handling {
         case .refuseToAnswerTheCard:
-            return .hintRequested("Answer the card with \(pushToTalkShortcutText) held, or click it.")
+            return .hintRequested(String(localized: "Answer the card with \(pushToTalkShortcutText) held, or click it.",
+                comment: "Status pill hint: how to answer a consent card hands-free."))
         case .refuseToAnswerTheApprovalCard:
             return .effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint)
         case .drop, .takeAsATurn:
@@ -4172,17 +4198,19 @@ final class CompanionManager: ObservableObject {
     /// What elfhub says when a turn fails.
     nonisolated static func spokenErrorUtterance(for error: Error) -> String {
         if case let LanguageModelProviderError.missingConfiguration(detail) = error {
-            return "I can't answer yet: \(detail)."
+            return String(localized: "I can't answer yet: \(detail).", comment: "Spoken error when no model is set up, with the reason.")
         } else if error is ClaudeAPIError {
-            return "The model declined that request."
+            return String(localized: "The model declined that request.", comment: "Spoken error when the model refused the request.")
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
-            return planUsageError.errorDescription ?? "Your ChatGPT plan didn't answer. Check your connection and try again."
+            return planUsageError.errorDescription ?? String(localized: "Your ChatGPT plan didn't answer. Check your connection and try again.",
+                comment: "Spoken error when the ChatGPT plan didn't answer.")
         } else if let spendLimitReachedError = error as? SpendLimitReachedError {
             // Which limit stopped it; the chat banner says how to raise it.
             return spendLimitReachedError.spokenText
         } else {
-            return "I couldn't get a response. Check your connection or model settings and try again."
+            return String(localized: "I couldn't get a response. Check your connection or model settings and try again.",
+                comment: "Spoken error when no response came back.")
         }
     }
 

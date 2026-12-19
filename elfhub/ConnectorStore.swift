@@ -42,6 +42,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     /// not known to be changed, so it's off only until the user reviews it and saves it again, once.
     var needsLaunchReview = false
 
+    // Not localized: shown on the connector's row and also told to the Elf in its tool results.
     static let changedOutsideElfhubProblem = "Changed outside elfhub — review and add it again"
     static let needsLaunchReviewProblem = "saved before elfhub checked commands — review it and save it again"
 
@@ -95,6 +96,7 @@ nonisolated struct ConnectorServer: Codable, Equatable, Identifiable, Sendable {
     }
 
     var hostText: String {
+        // Not localized: also part of the connector tool's description the model reads.
         if localCommand != nil { return "this Mac" }
         return URL(string: address)?.host ?? address
     }
@@ -163,9 +165,17 @@ final class ConnectorStore: ObservableObject {
             let unreadableBytes = (try? Data(contentsOf: fileURL)) ?? Data()
             (lostServersInUnreadableFile, unreadableFileNamedEveryServer) = ConnectorLostServer.servers(namedIn: unreadableBytes)
             if let keptCopyName = keepCopyAside(of: unreadableBytes) {
-                loadProblem = "Connectors.json couldn't be read (\(readProblem)). A copy was kept as \(keptCopyName)."
+                let readProblemText = String(describing: readProblem)
+                loadProblem = String(
+                    localized: "Connectors.json couldn't be read (\(readProblemText)). A copy was kept as \(keptCopyName).",
+                    comment: "Settings › Connectors: the connectors file is unreadable; a copy was kept."
+                )
             } else {
-                loadProblem = "Connectors.json couldn't be read (\(readProblem)), and no copy could be kept: look at it before you choose Start over."
+                let readProblemText = String(describing: readProblem)
+                loadProblem = String(
+                    localized: "Connectors.json couldn't be read (\(readProblemText)), and no copy could be kept: look at it before you choose Start over.",
+                    comment: "Settings › Connectors: the connectors file is unreadable and no copy was kept."
+                )
             }
         }
     }
@@ -200,8 +210,18 @@ final class ConnectorStore: ObservableObject {
         if unreadableFileNamedEveryServer {
             startOverNote = nil
         } else {
-            let unnamedServers = lostServersInUnreadableFile.isEmpty ? "" : " (it named \(lostServersInUnreadableFile.map(\.name).joined(separator: ", ")))"
-            startOverNote = "Some lost connectors couldn't be named\(unnamedServers), so their Keychain items stay: in Keychain Access they start with “connector-”."
+            if lostServersInUnreadableFile.isEmpty {
+                startOverNote = String(
+                    localized: "Some lost connectors couldn't be named, so their Keychain items stay: in Keychain Access they start with “connector-”.",
+                    comment: "Settings › Connectors after Start over: some lost connectors' Keychain items remain."
+                )
+            } else {
+                let namedServers = lostServersInUnreadableFile.map(\.name).joined(separator: ", ")
+                startOverNote = String(
+                    localized: "Some lost connectors couldn't be named (it named \(namedServers)), so their Keychain items stay: in Keychain Access they start with “connector-”.",
+                    comment: "Settings › Connectors after Start over; the names the file still held."
+                )
+            }
         }
         lostServersInUnreadableFile = []
         unreadableFileNamedEveryServer = true
@@ -258,8 +278,18 @@ final class ConnectorStore: ObservableObject {
     /// The name as it will be kept, or why it can't be: checked before the server is ever asked for its tools.
     nonisolated static func validatedName(_ name: String) throws -> String {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { throw ElfToolFailure("give the connector a name.") }
-        guard trimmedName.count <= maximumNameCharacters else { throw ElfToolFailure("a connector's name can be at most \(maximumNameCharacters) characters.") }
+        guard !trimmedName.isEmpty else {
+            throw ElfToolFailure(String(
+                localized: "give the connector a name.",
+                comment: "Settings › Connectors add card: the name is empty."
+            ))
+        }
+        guard trimmedName.count <= maximumNameCharacters else {
+            throw ElfToolFailure(String(
+                localized: "a connector's name can be at most \(maximumNameCharacters) characters.",
+                comment: "Settings › Connectors add card: the name is too long."
+            ))
+        }
         return ElfEffectPayloadText.visibleOnOneLine(trimmedName)
     }
 
@@ -269,10 +299,18 @@ final class ConnectorStore: ObservableObject {
         name: String, address: String, token: String?, listing: ConnectorToolListing, serverIdentifier: UUID = UUID()
     ) throws -> ConnectorServer {
         guard loadProblem == nil else {
-            throw ElfToolFailure("Connectors.json couldn't be read; choose Start over or Read again in Settings first.")
+            throw ElfToolFailure(String(
+                localized: "Connectors.json couldn't be read; choose Start over or Read again in Settings first.",
+                comment: "Settings › Connectors add card: the connectors file is unreadable."
+            ))
         }
         let keptName = try Self.validatedName(name)
-        guard servers.count < Self.maximumServers else { throw ElfToolFailure("you can add at most \(Self.maximumServers) connectors.") }
+        guard servers.count < Self.maximumServers else {
+            throw ElfToolFailure(String(
+                localized: "you can add at most \(Self.maximumServers) connectors.",
+                comment: "Settings › Connectors add card: the connector limit is reached."
+            ))
+        }
         let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
         let addedServer = ConnectorServer(
             id: serverIdentifier, name: keptName, address: validatedURL.absoluteString,
@@ -281,7 +319,10 @@ final class ConnectorStore: ObservableObject {
         let trimmedToken = token?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !trimmedToken.isEmpty {
             guard secretStorage.setSecret(trimmedToken, forKeychainAccount: addedServer.tokenKeychainAccount) else {
-                throw ElfToolFailure("the token couldn't be saved in the Keychain, so the connector wasn't added.")
+                throw ElfToolFailure(String(
+                    localized: "the token couldn't be saved in the Keychain, so the connector wasn't added.",
+                    comment: "Settings › Connectors add card: saving the token failed."
+                ))
             }
         }
         servers.append(addedServer)
@@ -293,10 +334,18 @@ final class ConnectorStore: ObservableObject {
     @discardableResult
     func addLocal(name: String, draft: ConnectorLocalCommandDraft, listing: ConnectorToolListing) throws -> ConnectorServer {
         guard loadProblem == nil else {
-            throw ElfToolFailure("Connectors.json couldn't be read; choose Start over or Read again in Settings first.")
+            throw ElfToolFailure(String(
+                localized: "Connectors.json couldn't be read; choose Start over or Read again in Settings first.",
+                comment: "Settings › Connectors add card: the connectors file is unreadable."
+            ))
         }
         let keptName = try Self.validatedName(name)
-        guard servers.count < Self.maximumServers else { throw ElfToolFailure("you can add at most \(Self.maximumServers) connectors.") }
+        guard servers.count < Self.maximumServers else {
+            throw ElfToolFailure(String(
+                localized: "you can add at most \(Self.maximumServers) connectors.",
+                comment: "Settings › Connectors add card: the connector limit is reached."
+            ))
+        }
         let addedServer = ConnectorServer(
             id: draft.serverIdentifier, name: keptName, address: draft.command.displayText,
             listing: listing, addedAt: Date(), listedAt: Date(), needsSignIn: false, localCommand: draft.command
@@ -306,14 +355,20 @@ final class ConnectorStore: ObservableObject {
             let keychainAccount = ConnectorServer.environmentSecretKeychainAccount(forServerIdentifier: draft.serverIdentifier, variableName: variableName)
             guard secretStorage.setSecret(secretValue, forKeychainAccount: keychainAccount) else {
                 for savedKeychainAccount in savedKeychainAccounts { secretStorage.setSecret(nil, forKeychainAccount: savedKeychainAccount) }
-                throw ElfToolFailure("\(variableName) couldn't be saved in the Keychain, so the connector wasn't added.")
+                throw ElfToolFailure(String(
+                    localized: "\(variableName) couldn't be saved in the Keychain, so the connector wasn't added.",
+                    comment: "Settings › Connectors add card: saving a secret variable failed; its name."
+                ))
             }
             savedKeychainAccounts.append(keychainAccount)
         }
         let launchKeychainAccount = ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: draft.serverIdentifier)
         guard secretStorage.setSecret(draft.command.launchFingerprint, forKeychainAccount: launchKeychainAccount) else {
             for savedKeychainAccount in savedKeychainAccounts { secretStorage.setSecret(nil, forKeychainAccount: savedKeychainAccount) }
-            throw ElfToolFailure("its fingerprint couldn't be saved in the Keychain, so the connector wasn't added.")
+            throw ElfToolFailure(String(
+                localized: "its fingerprint couldn't be saved in the Keychain, so the connector wasn't added.",
+                comment: "Settings › Connectors add card: saving the command's fingerprint failed."
+            ))
         }
         servers.append(addedServer)
         save()
@@ -348,10 +403,18 @@ final class ConnectorStore: ObservableObject {
               let reviewedCommand = servers[serverIndex].localCommand else { return }
         var reviewedServer = servers[serverIndex]
         reviewedServer.needsLaunchReview = false
-        if let otherProblem = reviewedServer.addressProblem { throw ElfToolFailure("it can't be turned on: \(otherProblem).") }
+        if let otherProblem = reviewedServer.addressProblem {
+            throw ElfToolFailure(String(
+                localized: "it can't be turned on: \(otherProblem).",
+                comment: "Settings › Connectors, Save again: the connector still has a problem."
+            ))
+        }
         let launchKeychainAccount = ConnectorServer.launchFingerprintKeychainAccount(forServerIdentifier: serverIdentifier)
         guard secretStorage.setSecret(reviewedCommand.launchFingerprint, forKeychainAccount: launchKeychainAccount) else {
-            throw ElfToolFailure("its fingerprint couldn't be saved in the Keychain.")
+            throw ElfToolFailure(String(
+                localized: "its fingerprint couldn't be saved in the Keychain.",
+                comment: "Settings › Connectors, Save again: saving the fingerprint failed."
+            ))
         }
         servers[serverIndex] = reviewedServer
         save()
@@ -411,13 +474,19 @@ final class ConnectorStore: ObservableObject {
     /// No file is no servers; a file that can't be read or decoded is a problem, never an empty list.
     private static func readServers(from fileURL: URL) -> Result<[ConnectorServer], ElfToolFailure> {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return .success([]) }
-        guard let storedData = try? Data(contentsOf: fileURL) else { return .failure(ElfToolFailure("it couldn't be opened")) }
+        guard let storedData = try? Data(contentsOf: fileURL) else { return .failure(ElfToolFailure(String(
+            localized: "it couldn't be opened",
+            comment: "Why Connectors.json couldn't be read."
+        ))) }
         let jsonDecoder = JSONDecoder()
         jsonDecoder.dateDecodingStrategy = .iso8601
         do {
             return .success(try jsonDecoder.decode([ConnectorServer].self, from: storedData))
         } catch {
-            return .failure(ElfToolFailure("it isn't a list of connectors elfhub understands"))
+            return .failure(ElfToolFailure(String(
+                localized: "it isn't a list of connectors elfhub understands",
+                comment: "Why Connectors.json couldn't be read."
+            )))
         }
     }
 }
@@ -636,7 +705,10 @@ final class ConnectorServices: ObservableObject {
         let keptName = try ConnectorStore.validatedName(name)
         let validatedURL = try ConnectorAddressRule.validatedURL(from: address).get()
         guard store.servers.count < ConnectorStore.maximumServers else {
-            throw ElfToolFailure("you can add at most \(ConnectorStore.maximumServers) connectors.")
+            throw ElfToolFailure(String(
+                localized: "you can add at most \(ConnectorStore.maximumServers) connectors.",
+                comment: "Settings › Connectors add card: the connector limit is reached."
+            ))
         }
         let serverIdentifier = UUID()
         try await signInService.signIn(
@@ -718,7 +790,10 @@ final class ConnectorServices: ObservableObject {
     func previewLocalServer(name: String, draft: ConnectorLocalCommandDraft) async throws -> ConnectorServerPreview {
         let keptName = try ConnectorStore.validatedName(name)
         guard store.servers.count < ConnectorStore.maximumServers else {
-            throw ElfToolFailure("you can add at most \(ConnectorStore.maximumServers) connectors.")
+            throw ElfToolFailure(String(
+                localized: "you can add at most \(ConnectorStore.maximumServers) connectors.",
+                comment: "Settings › Connectors add card: the connector limit is reached."
+            ))
         }
         let listingRun = ConnectorLocalRun()
         let listingClient = makeLocalClient(
@@ -843,7 +918,10 @@ final class ConnectorServices: ObservableObject {
     func refreshListing(ofServerIdentifier serverIdentifier: UUID) async throws {
         guard let server = store.server(withIdentifier: serverIdentifier) else { return }
         if let addressProblem = server.addressProblem {
-            throw ElfToolFailure("this connector is turned off: \(addressProblem)")
+            throw ElfToolFailure(String(
+                localized: "this connector is turned off: \(addressProblem)",
+                comment: "Settings › Connectors, Refresh: why the connector is off."
+            ))
         }
         do {
             let listing: ConnectorToolListing

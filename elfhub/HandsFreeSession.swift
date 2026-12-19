@@ -139,17 +139,23 @@ enum HandsFreeStartRefusal: Equatable {
         case .alreadyOn:
             return nil
         case .textOnlyMode:
-            return "Hands-free needs voice input. Switch from Text to Voice or Both."
+            return String(localized: "Hands-free needs voice input. Switch from Text to Voice or Both.",
+                comment: "Status pill: hands-free refused because input mode is Text.")
         case .indicatorUnavailable:
-            return "Hands-free needs setup and its permissions first."
+            return String(localized: "Hands-free needs setup and its permissions first.",
+                comment: "Status pill: hands-free refused because setup or permissions are missing.")
         case .screenUnavailable:
-            return "Hands-free can't start while the screen is locked."
+            return String(localized: "Hands-free can't start while the screen is locked.",
+                comment: "Status pill: hands-free refused while the screen is locked.")
         case let .spendLimit(refusalText):
-            return "Hands-free didn't start. \(refusalText)"
+            return String(localized: "Hands-free didn't start. \(refusalText)",
+                comment: "Status pill: hands-free refused, followed by the spend limit's explanation.")
         case .needsHeadphones:
-            return "Put on headphones for hands-free: this Mac can't keep the Elf's voice out of the microphone."
+            return String(localized: "Put on headphones for hands-free: this Mac can't keep the Elf's voice out of the microphone.",
+                comment: "Status pill: hands-free needs headphones on this Mac.")
         case let .microphoneUnavailable(problem):
-            return "Hands-free couldn't open the microphone. \(problem)"
+            return String(localized: "Hands-free couldn't open the microphone. \(problem)",
+                comment: "Status pill: hands-free couldn't open the microphone, then the problem.")
         }
     }
 }
@@ -178,25 +184,34 @@ enum HandsFreeEndReason: Equatable {
     var pillText: String {
         switch self {
         case .turnedOffByUser:
-            return "Hands-free is off."
+            return String(localized: "Hands-free is off.", comment: "Status pill: the user turned hands-free off.")
         case .quietTooLong:
-            return "Hands-free is off after two quiet minutes."
+            return String(localized: "Hands-free is off after two quiet minutes.",
+                comment: "Status pill: hands-free ended after two quiet minutes.")
         case .screenLocked:
-            return "Hands-free is off: the screen locked."
+            return String(localized: "Hands-free is off: the screen locked.",
+                comment: "Status pill: hands-free ended because the screen locked.")
         case .switchedToAnotherUser:
-            return "Hands-free is off: you switched to another user."
+            return String(localized: "Hands-free is off: you switched to another user.",
+                comment: "Status pill: hands-free ended because the user switched accounts.")
         case .macWentToSleep:
-            return "Hands-free is off: the Mac went to sleep."
+            return String(localized: "Hands-free is off: the Mac went to sleep.",
+                comment: "Status pill: hands-free ended because the Mac slept.")
         case let .spendLimit(refusalText):
-            return "Hands-free is off. \(refusalText)"
+            return String(localized: "Hands-free is off. \(refusalText)",
+                comment: "Status pill: hands-free ended, followed by the spend limit's explanation.")
         case .textOnlyMode:
-            return "Hands-free is off: voice input is off."
+            return String(localized: "Hands-free is off: voice input is off.",
+                comment: "Status pill: hands-free ended because voice input was turned off.")
         case .microphoneStopped:
-            return "Hands-free is off: the microphone stopped."
+            return String(localized: "Hands-free is off: the microphone stopped.",
+                comment: "Status pill: hands-free ended because the microphone stopped.")
         case .indicatorUnavailable:
-            return "Hands-free is off: a permission it needs is missing."
+            return String(localized: "Hands-free is off: a permission it needs is missing.",
+                comment: "Status pill: hands-free ended because a permission is missing.")
         case .headphonesRemoved:
-            return "Hands-free is off: replies would play on speakers. Put on headphones to use it."
+            return String(localized: "Hands-free is off: replies would play on speakers. Put on headphones to use it.",
+                comment: "Status pill: hands-free ended because headphones were removed.")
         }
     }
 

@@ -111,7 +111,10 @@ nonisolated enum KitRepairInstruction {
     /// What the user reads for the repair task: never its instruction,
     /// which holds the code.
     static func title(command: KitCommand, kit: Kit) -> String {
-        "fix the \(kit.name) kit's “\(command.name)”"
+        String(
+            localized: "fix the \(kit.name) kit's “\(command.name)”",
+            comment: "Title of the background task that repairs a kit command."
+        )
     }
 
     static func text(for repairRequest: KitRepairRequest, command: KitCommand, kit: Kit, currentCode: String?) -> String {

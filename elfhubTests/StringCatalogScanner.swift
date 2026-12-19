@@ -50,8 +50,9 @@ enum StringCatalogScanner {
             Set(entries.flatMap(\.valuesByLanguage.keys)).subtracting([sourceLanguage])
         }
 
-        func entry(matchingNormalizedText normalizedText: String) -> Entry? {
-            entries.first { StringCatalogScanner.normalized(catalogKey: $0.key) == normalizedText }
+        /// Entries by their key as the source writes it (see `normalized(catalogKey:)`).
+        func entriesByNormalizedKey() -> [String: Entry] {
+            Dictionary(entries.map { (StringCatalogScanner.normalized(catalogKey: $0.key), $0) }, uniquingKeysWith: { first, _ in first })
         }
     }
 
@@ -88,17 +89,36 @@ enum StringCatalogScanner {
         return Catalog(sourceLanguage: sourceLanguage, entries: entries)
     }
 
-    /// Every `stringUnit.value` under a localization, through any nesting of plural or device variations.
-    private static func stringUnitValues(in node: Any) -> [String] {
+    /// Every `stringUnit.value` under a localization, through any nesting of plural or device variations. A string
+    /// with several arguments varies by plural through substitutions (`%#@count@` standing for one argument); each is
+    /// read back as that argument's specifier (`%2$lld`), and the substitution's own variants are not listed.
+    private static func stringUnitValues(in node: Any, substitutions: [String: Any] = [:]) -> [String] {
         guard let dictionary = node as? [String: Any] else { return [] }
+        let substitutionsHere = dictionary["substitutions"] as? [String: Any] ?? substitutions
         var values: [String] = []
         if let stringUnit = dictionary["stringUnit"] as? [String: Any], let value = stringUnit["value"] as? String {
-            values.append(value)
+            values.append(expandingSubstitutions(in: value, substitutions: substitutionsHere))
         }
-        for (name, child) in dictionary where name != "stringUnit" {
-            values += stringUnitValues(in: child)
+        for (name, child) in dictionary where name != "stringUnit" && name != "substitutions" {
+            values += stringUnitValues(in: child, substitutions: substitutionsHere)
         }
         return values
+    }
+
+    static func stringUnitValuesForTesting(in localization: [String: Any]) -> [String] {
+        stringUnitValues(in: localization)
+    }
+
+    private static func expandingSubstitutions(in value: String, substitutions: [String: Any]) -> String {
+        var expandedValue = value
+        for (name, rawSubstitution) in substitutions {
+            guard let substitution = rawSubstitution as? [String: Any] else { continue }
+            let formatSpecifier = substitution["formatSpecifier"] as? String ?? "@"
+            let argumentNumber = substitution["argNum"] as? Int
+            let specifier = argumentNumber.map { "%\($0)$\(formatSpecifier)" } ?? "%\(formatSpecifier)"
+            expandedValue = expandedValue.replacingOccurrences(of: "%#@\(name)@", with: specifier)
+        }
+        return expandedValue
     }
 
     // MARK: - Format specifiers
@@ -167,15 +187,40 @@ enum StringCatalogScanner {
         return usedKeys
     }
 
+    /// `String(localized: "…")` written inside another literal's interpolation (`"<p>\(String(localized: "Done"))</p>"`),
+    /// which the tokenizer reads as part of the outer literal: each is read on its own from the source text.
+    static func localizedKeysNestedInInterpolations(inSource source: String, fileName: String) -> [UsedKey] {
+        var usedKeys: [UsedKey] = []
+        var searchStart = source.startIndex
+        while let markerRange = source.range(of: "localized:", range: searchStart..<source.endIndex) {
+            searchStart = markerRange.upperBound
+            // Only an argument label (`String(localized:`), never the words "Not localized:" in a comment.
+            let textBeforeMarker = source[..<markerRange.lowerBound].reversed().drop { $0 == " " || $0 == "\n" }
+            guard let characterBeforeMarker = textBeforeMarker.first, characterBeforeMarker == "(" || characterBeforeMarker == "," else {
+                continue
+            }
+            let snippetEnd = source.index(markerRange.upperBound, offsetBy: 4_000, limitedBy: source.endIndex) ?? source.endIndex
+            let snippet = String(source[markerRange.upperBound..<snippetEnd])
+            guard case .literal(let text, _)? = SettingsTextScanner.tokens(inSource: snippet).first else { continue }
+            let lineNumber = source[..<markerRange.lowerBound].reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+            usedKeys.append(UsedKey(fileName: fileName, lineNumber: lineNumber, text: text))
+        }
+        return usedKeys
+    }
+
     static func usedKeysInAppSources() throws -> [UsedKey] {
         try SettingsTextScanner.appSourceFileURLs().flatMap { fileURL in
-            usedKeys(inSource: try String(contentsOf: fileURL, encoding: .utf8), fileName: fileURL.lastPathComponent)
+            let source = try String(contentsOf: fileURL, encoding: .utf8)
+            return usedKeys(inSource: source, fileName: fileURL.lastPathComponent)
+                + localizedKeysNestedInInterpolations(inSource: source, fileName: fileURL.lastPathComponent)
         }
     }
 
     static func allLiteralsInAppSources() throws -> Set<String> {
         Set(try SettingsTextScanner.appSourceFileURLs().flatMap { fileURL in
-            SettingsTextScanner.allStringLiterals(inSource: try String(contentsOf: fileURL, encoding: .utf8))
+            let source = try String(contentsOf: fileURL, encoding: .utf8)
+            return SettingsTextScanner.allStringLiterals(inSource: source)
+                + localizedKeysNestedInInterpolations(inSource: source, fileName: fileURL.lastPathComponent).map(\.text)
         })
     }
 }

@@ -405,7 +405,9 @@ final class ProviderConfigurationStore: ObservableObject {
                 throw LanguageModelProviderError.missingConfiguration(LanguageModelProviderError.missingAPIKeyDetail(serviceName: "Anthropic"))
             }
             guard let messagesEndpointURL = ClaudeAPI.directMessagesEndpointURL(forBaseURL: configuration.baseURL) else {
-                throw LanguageModelProviderError.missingConfiguration("invalid Anthropic base URL")
+                throw LanguageModelProviderError.missingConfiguration(
+                    String(localized: "invalid Anthropic base URL", comment: "Error detail after “Model provider is not configured: ”.")
+                )
             }
             return AnthropicLanguageModelProvider(
                 claudeAPI: ClaudeAPI(messagesEndpointURL: messagesEndpointURL, apiKey: apiKey, model: configuration.model),
@@ -580,7 +582,9 @@ enum LocalModelServerDiscovery {
             return try await ChatGPTPlanAccount.shared.listModels().map(\.slug)
         }
         guard let request = modelListRequest(for: configuration, apiKey: apiKey) else {
-            throw LanguageModelProviderError.missingConfiguration("invalid base URL")
+            throw LanguageModelProviderError.missingConfiguration(
+                String(localized: "invalid base URL", comment: "Error detail after “Model provider is not configured: ”.")
+            )
         }
         let responseData = try await performModelListRequest(request)
         return configuration.kind == .gemini
@@ -619,7 +623,9 @@ enum LocalModelServerDiscovery {
     /// Model ids from GET <baseURL>/models, sorted.
     static func listModelIdentifiers(baseURL: String, apiKey: String?) async throws -> [String] {
         guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/models", to: baseURL) else {
-            throw LanguageModelProviderError.missingConfiguration("invalid base URL")
+            throw LanguageModelProviderError.missingConfiguration(
+                String(localized: "invalid base URL", comment: "Error detail after “Model provider is not configured: ”.")
+            )
         }
         var request = URLRequest(url: modelsURL)
         request.timeoutInterval = 8

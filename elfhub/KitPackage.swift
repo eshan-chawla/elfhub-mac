@@ -54,13 +54,22 @@ nonisolated enum KitImportProblem: LocalizedError, Equatable {
     case refused(String)
 
     /// A .kit over the size elfhub reads at all.
-    static let tooLargeToRead = KitImportProblem.refused("This .kit is too large.")
+    static let tooLargeToRead = KitImportProblem.refused(String(
+        localized: "This .kit is too large.",
+        comment: "Kit import error: the .kit file is too large to read."
+    ))
 
     var errorDescription: String? {
         switch self {
-        case .notAKitFile: return "This isn't a .kit file elfhub can read."
-        case .noKitDescription: return "This .kit has no KIT.md describing it."
-        case .madeByANewerElfhub: return "This .kit was made by a newer elfhub. Update elfhub to import it."
+        case .notAKitFile:
+            return String(localized: "This isn't a .kit file elfhub can read.", comment: "Kit import error: the file isn't a .kit.")
+        case .noKitDescription:
+            return String(localized: "This .kit has no KIT.md describing it.", comment: "Kit import error: the .kit has no KIT.md file.")
+        case .madeByANewerElfhub:
+            return String(
+                localized: "This .kit was made by a newer elfhub. Update elfhub to import it.",
+                comment: "Kit import error: the .kit needs a newer elfhub."
+            )
         case let .refused(reason): return reason
         }
     }
@@ -92,20 +101,32 @@ nonisolated enum KitPackage {
     /// The .kit for the kit's files (from KitLibrary.filesForExport).
     static func packageData(kit: Kit, kitFiles: [ElfArchiveFileToWrite], createdBy: String) throws -> Data {
         guard kitFiles.count < limits.maximumEntryCount else {
-            throw KitImportProblem.refused("\(kit.name) has more than \(limits.maximumEntryCount) files, too many for a .kit.")
+            throw KitImportProblem.refused(String(
+                localized: "\(kit.name) has more than \(limits.maximumEntryCount) files, too many for a .kit.",
+                comment: "Kit export error: the kit has too many files."
+            ))
         }
         guard kitFiles.reduce(0, { $0 + $1.data.count }) <= limits.maximumTotalBytes else {
-            throw KitImportProblem.refused("\(kit.name)'s files together are over 20 MB, too large for a .kit.")
+            throw KitImportProblem.refused(String(
+                localized: "\(kit.name)'s files together are over 20 MB, too large for a .kit.",
+                comment: "Kit export error: the kit's files are too large."
+            ))
         }
         var foldedPathsSeen: Set<String> = []
         for kitFile in kitFiles {
             let shownPath = String(kitFile.path.dropFirst(kitFolderPrefix.count))
             guard ElfImportValidator.isSafePath(kitFile.path), isInTheLayout(kitFile.path),
                   kitFile.data.count <= limits.maximumFileBytes else {
-                throw KitImportProblem.refused("\(shownPath) can't go in a .kit (its name, folder depth or size).")
+                throw KitImportProblem.refused(String(
+                    localized: "\(shownPath) can't go in a .kit (its name, folder depth or size).",
+                    comment: "Kit export error: one file can't be packed; the value is its path."
+                ))
             }
             guard foldedPathsSeen.insert(ElfImportValidator.foldedForDiskComparison(kitFile.path)).inserted else {
-                throw KitImportProblem.refused("\(shownPath) has the same name as another file apart from capitals.")
+                throw KitImportProblem.refused(String(
+                    localized: "\(shownPath) has the same name as another file apart from capitals.",
+                    comment: "Kit export error: two files differ only in capitals."
+                ))
             }
         }
         let packageManifest = KitPackageManifest(
@@ -177,13 +198,35 @@ nonisolated enum KitPackage {
         switch elfRejection {
         case .notAnElfFile, .madeByAnEarlyTestBuild, .missingOrDamagedManifest: return .notAKitFile
         case .madeByANewerElfhub: return .madeByANewerElfhub
-        case .tooManyEntries: return .refused("This .kit has too many files.")
-        case .tooLarge: return .refused("This .kit is too large, or one of its files is.")
-        case let .unsupportedEntry(path): return .refused("\(path) is stored in a way elfhub doesn't import (encrypted, a link, or zip64).")
-        case let .unsafePath(path): return .refused("\(path) has a name elfhub won't write.")
-        case let .unexpectedEntry(path): return .refused("\(path) doesn't belong in a .kit file.")
-        case let .duplicateEntry(path): return .refused("\(path) appears twice.")
-        case let .checksumMismatch(path): return .refused("\(path) doesn't match the file's description — it may have been changed.")
+        case .tooManyEntries:
+            return .refused(String(localized: "This .kit has too many files.", comment: "Kit import error: the .kit has too many files."))
+        case .tooLarge:
+            return .refused(String(
+                localized: "This .kit is too large, or one of its files is.",
+                comment: "Kit import error: the .kit or one of its files is too large."
+            ))
+        case let .unsupportedEntry(path):
+            return .refused(String(
+                localized: "\(path) is stored in a way elfhub doesn't import (encrypted, a link, or zip64).",
+                comment: "Kit import error: a file is stored in an unsupported way."
+            ))
+        case let .unsafePath(path):
+            return .refused(String(
+                localized: "\(path) has a name elfhub won't write.",
+                comment: "Kit import error: a file has an unsafe name."
+            ))
+        case let .unexpectedEntry(path):
+            return .refused(String(
+                localized: "\(path) doesn't belong in a .kit file.",
+                comment: "Kit import error: a file that doesn't belong in a kit."
+            ))
+        case let .duplicateEntry(path):
+            return .refused(String(localized: "\(path) appears twice.", comment: "Kit import error: a file appears twice in the .kit."))
+        case let .checksumMismatch(path):
+            return .refused(String(
+                localized: "\(path) doesn't match the file's description — it may have been changed.",
+                comment: "Kit import error: a file's checksum doesn't match."
+            ))
         }
     }
 

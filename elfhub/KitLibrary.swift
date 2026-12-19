@@ -27,12 +27,24 @@ nonisolated enum KitLibraryError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case let .pathOutsideLibrary(path): return "\(path) isn't a place inside the Kits folder."
-        case let .noSuchCommand(reference): return "There's no command \(reference)."
-        case let .noSuchKit(kitSlug): return "There's no kit \(kitSlug)."
-        case let .kitAlreadyExists(kitSlug): return "A kit called \(kitSlug) is already here."
-        case let .cannotDeleteBuiltInKit(kitSlug): return "\(kitSlug) comes with elfhub: it can be turned off, not deleted."
-        case let .couldNotPutBack(setAsidePath): return "Couldn't put a file back; the copy is kept at \(setAsidePath)."
+        case let .pathOutsideLibrary(path):
+            return String(localized: "\(path) isn't a place inside the Kits folder.", comment: "Kits error: a path outside the Kits folder.")
+        case let .noSuchCommand(reference):
+            return String(localized: "There's no command \(reference).", comment: "Kits error: the named kit command doesn't exist.")
+        case let .noSuchKit(kitSlug):
+            return String(localized: "There's no kit \(kitSlug).", comment: "Kits error: the named kit doesn't exist.")
+        case let .kitAlreadyExists(kitSlug):
+            return String(localized: "A kit called \(kitSlug) is already here.", comment: "Kits error: a kit with this name exists.")
+        case let .cannotDeleteBuiltInKit(kitSlug):
+            return String(
+                localized: "\(kitSlug) comes with elfhub: it can be turned off, not deleted.",
+                comment: "Kits error: built-in kits can't be deleted."
+            )
+        case let .couldNotPutBack(setAsidePath):
+            return String(
+                localized: "Couldn't put a file back; the copy is kept at \(setAsidePath).",
+                comment: "Kits error: a file couldn't be restored; names where its copy is."
+            )
         }
     }
 }
@@ -249,6 +261,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             if resourceValues?.isSymbolicLink == true {
                 let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
                 fingerprintLines.append("link\t\(relativePath)\t\(linkDestination)")
+                // Not localized: findings are fragments after a path, saved in the kit's check record, as KitAudit's are.
                 problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is a link, which kits can't have", blocksUse: true))
                 continue
             }

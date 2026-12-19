@@ -134,17 +134,26 @@ nonisolated enum ElfChangeLogError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .fileChangedSinceThisChange(path):
-            return "\(path) changed since then. Undo anyway to put back the earlier version?"
+            return String(
+                localized: "\(path) changed since then. Undo anyway to put back the earlier version?",
+                comment: "Undo of an Elf's change: the file changed since; asks to undo anyway."
+            )
         case .alreadyUndone:
-            return "That change was already undone."
+            return String(localized: "That change was already undone.", comment: "Undo of an Elf's change: it was already undone.")
         case .unknownEntry:
-            return "That change isn't in the list any more."
+            return String(localized: "That change isn't in the list any more.", comment: "Undo of an Elf's change: the change is no longer listed.")
         case let .missingBackup(path):
-            return "The earlier version of \(path) is no longer kept, so this can't be undone."
+            return String(
+                localized: "The earlier version of \(path) is no longer kept, so this can't be undone.",
+                comment: "Undo of an Elf's change: the earlier version of the file is gone."
+            )
         case .elfFolderGone:
-            return "This Elf's folder is gone."
+            return String(localized: "This Elf's folder is gone.", comment: "Undo of an Elf's change: the Elf's folder was deleted.")
         case .notUndoableCredentialsFile:
-            return "This was a credentials file, so elfhub kept no copy of it and it can't be undone."
+            return String(
+                localized: "This was a credentials file, so elfhub kept no copy of it and it can't be undone.",
+                comment: "Undo of an Elf's change: a credentials file's change can't be undone."
+            )
         }
     }
 }

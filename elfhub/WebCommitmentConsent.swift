@@ -160,6 +160,7 @@ nonisolated enum WebCommitmentAction: String, CaseIterable, Sendable {
     }
 
     /// Why the card asks, said and shown on it.
+    // Not localized: a consent decision's reason, also kept in the action log, like ConsentPolicy's own.
     var confirmationReason: String {
         switch self {
         case .transfer: return "that would transfer money on this page"

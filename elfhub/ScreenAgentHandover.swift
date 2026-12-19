@@ -105,7 +105,10 @@ final class ScreenWorkForTurn {
 
     /// What the Elf says when the Mac went to sleep during screen work: no
     /// model round follows (the request would be cut off by the sleep).
-    static let macWentToSleepReply = "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up."
+    static let macWentToSleepReply = String(
+        localized: "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up.",
+        comment: "Elf's fixed reply, shown and spoken, when the Mac slept during screen work."
+    )
 
     // Its own refusal, so the Elf doesn't read "no steps left" while the
     // report it just got said steps were left.

@@ -25,10 +25,22 @@ nonisolated enum MacDataToolGroup: String, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .calendar: return "Calendar"
-        case .reminders: return "Reminders"
-        case .contacts: return "Contacts"
-        case .messages: return "Messages"
+        case .calendar: return String(
+            localized: "Calendar",
+            comment: "Settings › Mac data: name of the Calendar switch (Apple's Calendar app)."
+        )
+        case .reminders: return String(
+            localized: "Reminders",
+            comment: "Settings › Mac data: name of the Reminders switch (Apple's Reminders app)."
+        )
+        case .contacts: return String(
+            localized: "Contacts",
+            comment: "Settings › Mac data: name of the Contacts switch (Apple's Contacts app)."
+        )
+        case .messages: return String(
+            localized: "Messages",
+            comment: "Settings › Mac data: name of the Messages switch (Apple's Messages app)."
+        )
         }
     }
 }
@@ -88,16 +100,35 @@ nonisolated enum MacDataAccessText {
             return nil
         case .notDetermined:
             // After `tccutil reset`, or a switch turned on before a reset: asked only when the user presses the button.
-            return "elfhub hasn't been allowed to use \(group.displayName) yet."
+            let groupName = group.displayName
+            return String(
+                localized: "elfhub hasn't been allowed to use \(groupName) yet.",
+                comment: "Settings › Mac data: macOS hasn't been asked for access."
+            )
         case .denied where group == .messages:
             // Messages has no access of its own: reading it takes Full Disk Access, which can't be asked for.
-            return "elfhub doesn't have Full Disk Access. Turn it on in System Settings, then reopen elfhub."
+            return String(
+                localized: "elfhub doesn't have Full Disk Access. Turn it on in System Settings, then reopen elfhub.",
+                comment: "Settings › Mac data: Messages needs Full Disk Access."
+            )
         case .denied, .writeOnly:
-            return "\(group.displayName) access is off for elfhub. Turn on Full Access in System Settings."
+            let groupName = group.displayName
+            return String(
+                localized: "\(groupName) access is off for elfhub. Turn on Full Access in System Settings.",
+                comment: "Settings › Mac data: macOS access was refused; names the app."
+            )
         case .unavailable:
-            return "There are no \(group.displayName) on this Mac to read."
+            let groupName = group.displayName
+            return String(
+                localized: "There are no \(groupName) on this Mac to read.",
+                comment: "Settings › Mac data: the app has nothing on this Mac."
+            )
         case .restricted:
-            return "\(group.displayName) access is blocked on this Mac by a profile or Screen Time."
+            let groupName = group.displayName
+            return String(
+                localized: "\(groupName) access is blocked on this Mac by a profile or Screen Time.",
+                comment: "Settings › Mac data: access is blocked by a profile or Screen Time."
+            )
         }
     }
 
@@ -130,6 +161,7 @@ enum MacDataTools {
     /// The longest range one find covers.
     static let maximumFindRangeInDays = 366
     static let repeatingEventCalendarMoveText = "a repeating event can't be moved to another calendar here; the user can move it in Calendar."
+    // Not localized: the same sentence is a tool result the model reads.
     static let eventHasInviteesText = "This event has invitees; change it in Calendar so they're told the way you choose."
 
     /// The groups the user switched on, with full access; each tool also

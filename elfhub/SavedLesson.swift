@@ -366,15 +366,30 @@ enum SavedLessonKeeper {
         var explanation: String {
             switch self {
             case .noScreenshot:
-                return "A lesson can't be kept for this reply: there's no screenshot of what it drew on."
+                return String(
+                    localized: "A lesson can't be kept for this reply: there's no screenshot of what it drew on.",
+                    comment: "Chat: why a reply could not be kept as a lesson."
+                )
             case let .tooLarge(maximumSizeInBytes):
-                return "This explanation is too long to keep as a lesson (over \(Self.sizeText(maximumSizeInBytes)))."
+                return String(
+                    localized: "This explanation is too long to keep as a lesson (over \(Self.sizeText(maximumSizeInBytes))).",
+                    comment: "Chat: why a reply could not be kept as a lesson."
+                )
             case let .noRoomLeft(maximumTotalSizeInBytes):
-                return "Lessons are using all their space (\(Self.sizeText(maximumTotalSizeInBytes))). Remove a lesson or a chat to keep this one."
+                return String(
+                    localized: "Lessons are using all their space (\(Self.sizeText(maximumTotalSizeInBytes))). Remove a lesson or a chat to keep this one.",
+                    comment: "Chat: why a reply could not be kept as a lesson."
+                )
             case .couldntSave:
-                return "The lesson couldn't be saved on this Mac."
+                return String(
+                    localized: "The lesson couldn't be saved on this Mac.",
+                    comment: "Chat: why a reply could not be kept as a lesson."
+                )
             case .chatDeleted:
-                return "This chat was deleted, so its lesson wasn't kept."
+                return String(
+                    localized: "This chat was deleted, so its lesson wasn't kept.",
+                    comment: "Chat: why a reply could not be kept as a lesson."
+                )
             }
         }
 

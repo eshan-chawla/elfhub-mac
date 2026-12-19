@@ -183,7 +183,10 @@ nonisolated enum ElfNotificationPolicy {
             guard !isAppActive, elfTask.pendingEffectApproval == nil else { return nil }
             return ElfNotification(
                 identifier: "task-\(elfTask.id.uuidString)-question",
-                title: "\(elfName) has a question",
+                title: String(
+                    localized: "\(elfName) has a question",
+                    comment: "Notification title when a background task asks the user; the Elf's name."
+                ),
                 body: notificationBody(forTaskReport: elfTask, elfName: elfName),
                 route: route
             )
@@ -203,13 +206,19 @@ nonisolated enum ElfNotificationPolicy {
             ?? .elfWork(elfIdentifier: elfTask.elfIdentifier)
         return ElfNotification(
             identifier: "task-\(elfTask.id.uuidString)-approval-\(request.id.uuidString)",
-            title: "\(elfName) needs your OK",
+            title: String(
+                localized: "\(elfName) needs your OK",
+                comment: "Notification title when a background task waits on an approval card."
+            ),
             body: approvalCardNotificationBody,
             route: route
         )
     }
 
-    static let approvalCardNotificationBody = "Allow it or not on its card in elfhub."
+    static let approvalCardNotificationBody = String(
+        localized: "Allow it or not on its card in elfhub.",
+        comment: "Notification body when a background task waits on an approval card."
+    )
 
     /// Notification Center stores bodies and may show them on the lock screen,
     /// so the model's words go out masked and short. The full report stays in

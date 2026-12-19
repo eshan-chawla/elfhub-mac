@@ -138,17 +138,30 @@ nonisolated enum ElfToolTags {
     /// user hears the reason in plain words. One already written for the
     /// user (no model, a spend limit) is said as it is.
     static func lineWhenAHandOffIsRefused(_ refusal: String) -> String {
-        "I didn't start that in the background: " + reasonForTheUser(refusal)
+        let reasonInPlainWords = reasonForTheUser(refusal)
+        return String(
+            localized: "I didn't start that in the background: \(reasonInPlainWords)",
+            comment: "Line added to an Elf's reply when a background hand-off was refused; ends with the reason."
+        )
     }
 
     private static func reasonForTheUser(_ refusal: String) -> String {
         switch refusal {
         case ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal:
-            return "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\"."
+            return String(
+                localized: "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\".",
+                comment: "Reason a background hand-off was refused: it needs the user's own words."
+            )
         case ElfTaskTools.instructionAddsAnAddressRefusal:
-            return "I pass on a web address or email only when you write it yourself."
+            return String(
+                localized: "I pass on a web address or email only when you write it yourself.",
+                comment: "Reason a background hand-off was refused: it added an address the user didn't write."
+            )
         case ElfTaskTools.missingElfOrInstructionRefusal:
-            return "I couldn't tell who should do it or what to do."
+            return String(
+                localized: "I couldn't tell who should do it or what to do.",
+                comment: "Reason a background hand-off was refused: no Elf or instruction."
+            )
         default:
             break
         }
@@ -158,9 +171,16 @@ nonisolated enum ElfToolTags {
         }
         if refusal.hasSuffix(ElfTaskTools.thisTurnsTaskAlreadyStartedRefusalEnd) {
             let elfName = refusal.components(separatedBy: " already ").first ?? ""
-            return elfName == "you"
-                ? "I already have a task from this message. Ask for both together."
-                : "\(elfName) already has a task from this message. Ask for both together."
+            if elfName == "you" {
+                return String(
+                    localized: "I already have a task from this message. Ask for both together.",
+                    comment: "Reason a background hand-off was refused: this Elf already took a task this turn."
+                )
+            }
+            return String(
+                localized: "\(elfName) already has a task from this message. Ask for both together.",
+                comment: "Reason a background hand-off was refused: the named Elf already took a task this turn."
+            )
         }
         return refusal
     }

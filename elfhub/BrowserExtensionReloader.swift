@@ -33,11 +33,17 @@ struct BrowserExtensionReloader {
         do {
             try writeExtensionFiles()
         } catch {
-            return "Couldn't update the extension's files, so it wasn't reloaded: \(error.localizedDescription)"
+            return String(
+                localized: "Couldn't update the extension's files, so it wasn't reloaded: \(error.localizedDescription)",
+                comment: "Settings: result of Reload when the extension's files couldn't be written."
+            )
         }
         let connectionsByBrowser = Dictionary(grouping: bridge.connections, by: \.browserBundleIdentifier)
         guard !connectionsByBrowser.isEmpty else {
-            return "elfhub's extension isn't connected in any browser, so there's nothing to reload. Use Set up for me or Install by hand."
+            return String(
+                localized: "elfhub's extension isn't connected in any browser, so there's nothing to reload. Use Set up for me or Install by hand.",
+                comment: "Settings: result of Reload when no browser has the extension connected."
+            )
         }
         var outcomeSentences: [String] = []
         for (browserBundleIdentifier, browserConnections) in connectionsByBrowser.sorted(by: { $0.key < $1.key }) {
@@ -58,14 +64,23 @@ struct BrowserExtensionReloader {
         } else if ChromiumBrowserList.KnownBrowser.bundleIdentifiersWithAutomaticSetup.contains(browserBundleIdentifier) {
             let commandResult = await runKitCommand(BuiltInKits.chromeReloadExtensionReference, ["browser": browserBundleIdentifier])
             guard commandResult.outcome == .done else {
-                return "Couldn't reload it in \(browserName): \(commandResult.summary) Reload it on its extensions page."
+                return String(
+                    localized: "Couldn't reload it in \(browserName): \(commandResult.summary) Reload it on its extensions page.",
+                    comment: "Settings: result of Reload when reloading in one browser failed."
+                )
             }
         } else {
-            return "Reload it in \(browserName) on its extensions page (this browser's page can't be done for you)."
+            return String(
+                localized: "Reload it in \(browserName) on its extensions page (this browser's page can't be done for you).",
+                comment: "Settings: result of Reload for a browser elfhub can't reload the extension in."
+            )
         }
         return await waitForCurrentVersion(in: browserBundleIdentifier)
-            ? "Reloaded in \(browserName)."
-            : "Reloaded in \(browserName), but it hasn't connected again with version \(embeddedExtensionVersion) yet."
+            ? String(localized: "Reloaded in \(browserName).", comment: "Settings: result of Reload in one browser.")
+            : String(
+                localized: "Reloaded in \(browserName), but it hasn't connected again with version \(embeddedExtensionVersion) yet.",
+                comment: "Settings: result of Reload when the extension hasn't reconnected yet."
+            )
     }
 
     private func waitForCurrentVersion(in browserBundleIdentifier: String) async -> Bool {

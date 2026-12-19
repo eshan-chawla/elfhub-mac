@@ -56,11 +56,20 @@ nonisolated struct ChatAttachmentSentImage: Equatable, Sendable {
 }
 
 nonisolated enum ChatAttachmentTurnPreparation {
-    static let imageNotSentForAModelThatCantSeeNote = "Not sent: this model can't see images"
-    static let notReadNote = "Couldn't be read"
-    static let noTextNote = "No text found (a scan?)"
-    static let noRoomLeftNote = "Not sent: no room left in this message"
-    static let unsafeArchiveNote = "Not read: too large once unpacked"
+    static let imageNotSentForAModelThatCantSeeNote = String(
+        localized: "Not sent: this model can't see images",
+        comment: "Chat: note on an attached image the model couldn't see."
+    )
+    static let notReadNote = String(localized: "Couldn't be read", comment: "Chat: note on an attached file that couldn't be read.")
+    static let noTextNote = String(localized: "No text found (a scan?)", comment: "Chat: note on an attached file with no readable text.")
+    static let noRoomLeftNote = String(
+        localized: "Not sent: no room left in this message",
+        comment: "Chat: note on an attached file that didn't fit in the message."
+    )
+    static let unsafeArchiveNote = String(
+        localized: "Not read: too large once unpacked",
+        comment: "Chat: note on an attached archive too large to unpack."
+    )
 
     /// Each document's text, read once per turn off the main thread.
     static func documentReadings(

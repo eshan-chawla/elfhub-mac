@@ -400,7 +400,10 @@ final class ChatGPTPlanAccount: ObservableObject {
 
         let revocationConfirmed = await revokeRenewableSession(of: signedOutCredentials)
         if !revocationConfirmed {
-            lastProblemMessage = "Signed out on this Mac, but ChatGPT didn't confirm it. You can also disconnect elfhub in ChatGPT's settings."
+            lastProblemMessage = String(
+                localized: "Signed out on this Mac, but ChatGPT didn't confirm it. You can also disconnect elfhub in ChatGPT's settings.",
+                comment: "Settings › ChatGPT plan: problem line when sign-out wasn't confirmed by ChatGPT."
+            )
         }
     }
 

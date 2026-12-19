@@ -131,6 +131,7 @@ enum BrowserPageElementClickRules {
     /// "click element 12 (link “open”)": the step as the pill and the
     /// approval card show it. The role and name are page text, cleaned as
     /// the controls list's are.
+    // Not localized: also the step's line in the screen agent's history and run trace, as the other steps' are.
     static func actionDescription(for pageElement: BrowserPageElement, hidesPersonalNumbers: Bool) -> String {
         var elementWords = AccessibilitySnapshotFormatter.cleanedScreenText(pageElement.roleName, hidesPersonalNumbers: hidesPersonalNumbers)
         if let cleanedName = cleanedName(of: pageElement, hidesPersonalNumbers: hidesPersonalNumbers) {

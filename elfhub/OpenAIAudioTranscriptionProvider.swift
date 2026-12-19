@@ -69,7 +69,10 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
 
     var unavailableExplanation: String? {
         guard !isConfigured else { return nil }
-        return "Add your transcription key (or a local server URL) in Settings to use Whisper transcription."
+        return String(
+            localized: "Add your transcription key (or a local server URL) in Settings to use Whisper transcription.",
+            comment: "Speech-to-text error: Whisper transcription isn't set up."
+        )
     }
 
     func startStreamingSession(
@@ -80,7 +83,10 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
     ) async throws -> any BuddyStreamingTranscriptionSession {
         guard isConfigured, let transcriptionsEndpointURL else {
             throw OpenAIAudioTranscriptionProviderError(
-                message: unavailableExplanation ?? "Transcription is not configured."
+                message: unavailableExplanation ?? String(
+                    localized: "Transcription is not configured.",
+                    comment: "Speech-to-text error: transcription isn't set up."
+                )
             )
         }
 
@@ -105,7 +111,10 @@ extension OpenAIAudioTranscriptionProvider {
     /// the fallback for a live take whose stream failed.
     func transcribeRecording(pcm16AudioData: Data, keyterms: [String]) async throws -> String {
         guard isConfigured, let transcriptionsEndpointURL else {
-            throw OpenAIAudioTranscriptionProviderError(message: unavailableExplanation ?? "Transcription is not configured.")
+            throw OpenAIAudioTranscriptionProviderError(message: unavailableExplanation ?? String(
+                localized: "Transcription is not configured.",
+                comment: "Speech-to-text error: transcription isn't set up."
+            ))
         }
         let pendingResult = RecordingTranscriptionResult()
         return try await withTaskCancellationHandler {
@@ -232,7 +241,10 @@ struct OpenAITranscriptionStreamedText: Equatable {
             finalText = doneText
             textSoFar = doneText
         case "error":
-            errorMessage = fields.error?.message ?? "OpenAI transcription failed."
+            errorMessage = fields.error?.message ?? String(
+                localized: "OpenAI transcription failed.",
+                comment: "Speech-to-text error: OpenAI's stream reported an error without words."
+            )
         default:
             break
         }
@@ -560,14 +572,23 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw OpenAIAudioTranscriptionProviderError(
-                message: "OpenAI transcription returned an invalid response."
+                message: String(
+                    localized: "OpenAI transcription returned an invalid response.",
+                    comment: "Speech-to-text error: OpenAI's answer wasn't an HTTP response."
+                )
             )
         }
 
         guard (200...299).contains(httpResponse.statusCode) else {
-            let responseText = String(data: responseData, encoding: .utf8) ?? "Unknown error"
+            let responseText = String(data: responseData, encoding: .utf8) ?? String(
+                localized: "Unknown error",
+                comment: "Speech-to-text error: OpenAI's error had no readable text."
+            )
             throw OpenAIAudioTranscriptionProviderError(
-                message: "OpenAI transcription failed: \(responseText)"
+                message: String(
+                    localized: "OpenAI transcription failed: \(responseText)",
+                    comment: "Speech-to-text error: OpenAI refused; its answer follows."
+                )
             )
         }
         countAcceptedUpload(audioDurationSeconds: audioDurationSeconds)
@@ -587,7 +608,10 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
         }
 
         throw OpenAIAudioTranscriptionProviderError(
-            message: "OpenAI transcription returned an empty transcript."
+            message: String(
+                localized: "OpenAI transcription returned an empty transcript.",
+                comment: "Speech-to-text error: OpenAI returned no words."
+            )
         )
     }
 
@@ -596,11 +620,20 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
         if let replacementRequestSender {
             let (answerData, answerResponse) = try await replacementRequestSender(request)
             guard let httpResponse = answerResponse as? HTTPURLResponse else {
-                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription returned an invalid response.")
+                throw OpenAIAudioTranscriptionProviderError(message: String(
+                    localized: "OpenAI transcription returned an invalid response.",
+                    comment: "Speech-to-text error: OpenAI's answer wasn't an HTTP response."
+                ))
             }
             guard (200...299).contains(httpResponse.statusCode) else {
-                let responseText = String(data: answerData, encoding: .utf8) ?? "Unknown error"
-                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(responseText)")
+                let responseText = String(data: answerData, encoding: .utf8) ?? String(
+                    localized: "Unknown error",
+                    comment: "Speech-to-text error: OpenAI's error had no readable text."
+                )
+                throw OpenAIAudioTranscriptionProviderError(message: String(
+                    localized: "OpenAI transcription failed: \(responseText)",
+                    comment: "Speech-to-text error: OpenAI refused; its answer follows."
+                ))
             }
             countAcceptedUpload(audioDurationSeconds: audioDurationSeconds)
             let answerLines = String(decoding: answerData, as: UTF8.self).components(separatedBy: .newlines)
@@ -611,7 +644,10 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
         }
         let (responseBytes, response) = try await urlSession.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription returned an invalid response.")
+            throw OpenAIAudioTranscriptionProviderError(message: String(
+                localized: "OpenAI transcription returned an invalid response.",
+                comment: "Speech-to-text error: OpenAI's answer wasn't an HTTP response."
+            ))
         }
         guard (200...299).contains(httpResponse.statusCode) else {
             var errorBodyData = Data()
@@ -619,8 +655,14 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
                 errorBodyData.append(errorByte)
                 if errorBodyData.count >= 16_384 { break }
             }
-            let responseText = String(data: errorBodyData, encoding: .utf8) ?? "Unknown error"
-            throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(responseText)")
+            let responseText = String(data: errorBodyData, encoding: .utf8) ?? String(
+                localized: "Unknown error",
+                comment: "Speech-to-text error: OpenAI's error had no readable text."
+            )
+            throw OpenAIAudioTranscriptionProviderError(message: String(
+                localized: "OpenAI transcription failed: \(responseText)",
+                comment: "Speech-to-text error: OpenAI refused; its answer follows."
+            ))
         }
         countAcceptedUpload(audioDurationSeconds: audioDurationSeconds)
         return try await readStreamedAnswer(lines: responseBytes.lines)
@@ -633,7 +675,10 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
             let textBeforeLine = streamedText.textSoFar
             streamedText.read(line: line)
             if let errorMessage = streamedText.errorMessage {
-                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(errorMessage)")
+                throw OpenAIAudioTranscriptionProviderError(message: String(
+                    localized: "OpenAI transcription failed: \(errorMessage)",
+                    comment: "Speech-to-text error: OpenAI's stream failed; its reason follows."
+                ))
             }
             if let finalText = streamedText.finalText {
                 return finalText

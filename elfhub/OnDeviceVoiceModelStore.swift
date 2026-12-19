@@ -40,11 +40,20 @@ enum OnDeviceVoiceModelStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notARepository:
-            return "That isn't a Hugging Face model. Paste it as owner/name, or the model's huggingface.co link."
+            return String(
+                localized: "That isn't a Hugging Face model. Paste it as owner/name, or the model's huggingface.co link.",
+                comment: "On-device models: error when the pasted text isn't a Hugging Face model."
+            )
         case .needsHuggingFaceAccount:
-            return "This model needs a Hugging Face account to download. elfhub only downloads public models."
+            return String(
+                localized: "This model needs a Hugging Face account to download. elfhub only downloads public models.",
+                comment: "On-device models: error when the model is gated or private."
+            )
         case .noMLXWeights:
-            return "This repo has no MLX weights (.safetensors files), so we can't run it. Look for an MLX version of the model."
+            return String(
+                localized: "This repo has no MLX weights (.safetensors files), so we can't run it. Look for an MLX version of the model.",
+                comment: "On-device models: error when the model has no MLX weights."
+            )
         }
     }
 }
@@ -436,8 +445,14 @@ final class OnDeviceVoiceModelStore: ObservableObject {
 
     private static func readableMessage(for error: Error) -> String {
         if let urlError = error as? URLError, urlError.code == .notConnectedToInternet {
-            return "You're offline. Connect to the internet to download models."
+            return String(
+                localized: "You're offline. Connect to the internet to download models.",
+                comment: "On-device models: download error while offline."
+            )
         }
-        return "Download failed: \(error.localizedDescription)"
+        return String(
+            localized: "Download failed: \(error.localizedDescription)",
+            comment: "On-device models: download error; the value is the system's error."
+        )
     }
 }

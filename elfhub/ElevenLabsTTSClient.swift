@@ -68,7 +68,8 @@ final class ElevenLabsTTSClient {
     static func makeRequest(apiKey: String, voiceIdentifier: String) throws -> URLRequest {
         guard let directURL = URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voiceIdentifier)?output_format=mp3_44100_128") else {
             throw NSError(domain: "ElevenLabsTTS", code: -2,
-                          userInfo: [NSLocalizedDescriptionKey: "Invalid voice id"])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Invalid voice id",
+                              comment: "Voice error when the ElevenLabs voice ID can't form an address.")])
         }
         var request = URLRequest(url: directURL)
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
@@ -127,7 +128,7 @@ final class OpenAICompatibleSpeechClient {
         return try await NetworkSpeechAudioRequest.perform(
             request,
             using: session,
-            serviceName: "Speech server",
+            serviceName: String(localized: "Speech server", comment: "Name of a user's own text-to-speech server in voice errors."),
             replacementRequestSender: replacementRequestSender,
             onAccepted: {
                 if let usageTarget { usageReporter(usageTarget.report(characters: text.unicodeScalars.count)) }
@@ -139,7 +140,8 @@ final class OpenAICompatibleSpeechClient {
     static func makeRequest(baseURL: String, apiKey: String?, modelName: String, voiceName: String, text: String) throws -> URLRequest {
         guard let speechEndpointURL = LanguageModelWireFormatSupport.url(byAppending: "/audio/speech", to: baseURL) else {
             throw NSError(domain: "OpenAICompatibleSpeech", code: -2,
-                          userInfo: [NSLocalizedDescriptionKey: "Invalid speech base URL"])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Invalid speech base URL",
+                              comment: "Voice error when the speech server's base URL is invalid.")])
         }
         var request = URLRequest(url: speechEndpointURL)
         request.httpMethod = "POST"
@@ -176,11 +178,13 @@ enum NetworkSpeechAudioRequest {
         }
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NSError(domain: "NetworkSpeech", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "\(serviceName): invalid response"])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "\(serviceName): invalid response",
+                              comment: "Voice error when the voice service's answer isn't HTTP.")])
         }
         guard (200...299).contains(httpResponse.statusCode) else {
             throw NSError(domain: "NetworkSpeech", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "\(serviceName) error (\(httpResponse.statusCode))"])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "\(serviceName) error (\(httpResponse.statusCode))",
+                                                                       comment: "Voice error with the voice service's HTTP status code.")])
         }
         onAccepted()
         try Task.checkCancellation()

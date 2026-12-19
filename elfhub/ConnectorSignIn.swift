@@ -78,49 +78,115 @@ nonisolated enum ConnectorSignInError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .serverDidNotAskForSignIn:
-            return "this server didn't ask for a sign-in."
+            return String(
+                localized: "this server didn't ask for a sign-in.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .noSignInDescribed(detail):
-            return "this server asks for a sign-in but doesn't say where (\(detail))."
+            return String(
+                localized: "this server asks for a sign-in but doesn't say where (\(detail)).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .addressRefused(address):
-            return "a sign-in address isn't https (http only for a server on this Mac): \(address)."
+            return String(
+                localized: "a sign-in address isn't https (http only for a server on this Mac): \(address).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .metadataInvalid(detail):
-            return "the service's sign-in details can't be used (\(detail))."
+            return String(
+                localized: "the service's sign-in details can't be used (\(detail)).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .issuerMismatch:
-            return "the service's sign-in details name a different issuer than the one asked for, so nothing was sent."
+            return String(
+                localized: "the service's sign-in details name a different issuer than the one asked for, so nothing was sent.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .pkceNotSupported:
-            return "the service doesn't offer the secure sign-in elfhub needs (PKCE with S256)."
+            return String(
+                localized: "the service doesn't offer the secure sign-in elfhub needs (PKCE with S256).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .needsClientIdentifier(redirectURI):
-            return "this service doesn't let apps register themselves. Paste a client ID from its developer settings, registered with the redirect URI \(redirectURI)."
+            return String(
+                localized: "this service doesn't let apps register themselves. Paste a client ID from its developer settings, registered with the redirect URI \(redirectURI).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .pastedClientIssuerChanged(host):
-            return "this service's sign-in moved to \(host). Paste its client ID again."
+            return String(
+                localized: "this service's sign-in moved to \(host). Paste its client ID again.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .issuerNotSentBack(host):
-            return "\(host) doesn't say which sign-in sent your browser back, so another site could pose as it (a mix-up). If you trust \(host)'s sign-in page, tick “I trust this sign-in page” and sign in again."
+            return String(
+                localized: "\(host) doesn't say which sign-in sent your browser back, so another site could pose as it (a mix-up). If you trust \(host)'s sign-in page, tick “I trust this sign-in page” and sign in again.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .callbackPortTaken:
-            return "port \(ConnectorSignInConstants.callbackPort) on this Mac is in use, and your client ID is registered with it. Close what uses it and try again."
+            return String(
+                localized: "port \(Int(ConnectorSignInConstants.callbackPort)) on this Mac is in use, and your client ID is registered with it. Close what uses it and try again.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .stateMismatch:
-            return "the browser came back from a different sign-in, so it was ignored."
+            return String(
+                localized: "the browser came back from a different sign-in, so it was ignored.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .issuerParameterMismatch:
-            return "the browser came back from a different service than the one asked, so it was ignored."
+            return String(
+                localized: "the browser came back from a different service than the one asked, so it was ignored.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .authorizationRefused(detail):
-            return "the service didn't sign you in (\(detail))."
+            return String(
+                localized: "the service didn't sign you in (\(detail)).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .tokenRefused(detail):
-            return "the service refused the sign-in (\(detail))."
+            return String(
+                localized: "the service refused the sign-in (\(detail)).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .notABearerToken:
-            return "the service sent a kind of token elfhub doesn't use (not Bearer), so it wasn't kept."
+            return String(
+                localized: "the service sent a kind of token elfhub doesn't use (not Bearer), so it wasn't kept.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .timedOut:
-            return "the sign-in wasn't finished in the browser within 5 minutes."
+            return String(
+                localized: "the sign-in wasn't finished in the browser within 5 minutes.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .cancelled:
-            return "the sign-in was cancelled."
+            return String(
+                localized: "the sign-in was cancelled.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .requestTimedOut(seconds):
-            return "the sign-in service didn't answer within \(max(1, Int(seconds.rounded()))) seconds."
+            return String(
+                localized: "the sign-in service didn't answer within \(max(1, Int(seconds.rounded()))) seconds.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .signInTookTooLong:
-            return "the sign-in service took too long to answer (over \(Int(ConnectorSignInConstants.signInNetworkBudgetSeconds / 60)) minutes in all), so the sign-in stopped."
+            return String(
+                localized: "the sign-in service took too long to answer (over \(Int(ConnectorSignInConstants.signInNetworkBudgetSeconds / 60)) minutes in all), so the sign-in stopped.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case .randomUnavailable:
-            return "this Mac couldn't make the random values a safe sign-in needs, so nothing was sent."
+            return String(
+                localized: "this Mac couldn't make the random values a safe sign-in needs, so nothing was sent.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .renewalFailed(detail):
-            return "the sign-in couldn't be renewed just now (\(detail)); try again in a moment."
+            return String(
+                localized: "the sign-in couldn't be renewed just now (\(detail)); try again in a moment.",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         case let .unreachable(detail):
-            return "the sign-in service couldn't be reached (\(detail))."
+            return String(
+                localized: "the sign-in service couldn't be reached (\(detail)).",
+                comment: "Settings › Connectors: why a sign-in failed, after “Not signed in: ”."
+            )
         }
     }
 }

@@ -57,11 +57,17 @@ enum ElfFolderTools {
             innerPath == outerPath || innerPath.hasPrefix(outerPath == "/" ? "/" : outerPath + "/")
         }
         if tooBroadPaths.contains(where: { contains(resolvedFolderPath, $0) }) {
-            return "Pick a specific folder — not your whole disk, home folder or Library."
+            return String(
+                localized: "Pick a specific folder — not your whole disk, home folder or Library.",
+                comment: "Elf page › Folders: a picked folder is too broad to share."
+            )
         }
         let resolvedElfhubDataPath = ElfHome.resolvedPath(of: elfhubDataFolder)
         if contains(resolvedElfhubDataPath, resolvedFolderPath) || contains(resolvedFolderPath, resolvedElfhubDataPath) {
-            return "That folder holds elfhub's own data, which Elfs can't be given."
+            return String(
+                localized: "That folder holds elfhub's own data, which Elfs can't be given.",
+                comment: "Elf page › Folders: a picked folder holds elfhub's own data."
+            )
         }
         return nil
     }

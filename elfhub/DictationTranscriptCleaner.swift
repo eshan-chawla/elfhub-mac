@@ -282,7 +282,10 @@ enum DictationTranscriptCleaner {
     }
 
     /// The pill's note when the words were typed as heard.
-    static let typedAsHeardNote = "Cleanup didn't work. Typed as heard."
+    static let typedAsHeardNote = String(
+        localized: "Cleanup didn't work. Typed as heard.",
+        comment: "Status pill after a Dictate take whose cleanup failed."
+    )
 
     /// The cleanup model is at a spend limit, so it isn't asked: the words are
     /// typed as heard, and the pill says which limit rather than that cleanup failed.

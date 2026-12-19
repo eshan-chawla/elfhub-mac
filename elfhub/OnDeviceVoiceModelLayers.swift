@@ -28,12 +28,28 @@ final class OnDeviceVoiceModelLayers {
         activeModelIdentifier: String?,
         installedModelIdentifiers: Set<String>
     ) -> String? {
-        let layerName = kind == .speechToText ? "speech model" : "voice model"
+        let isSpeechToText = kind == .speechToText
         guard let activeModelIdentifier else {
-            return "Download a \(layerName) below and choose it."
+            return isSpeechToText
+                ? String(
+                    localized: "Download a speech model below and choose it.",
+                    comment: "Settings › Models: no on-device speech model chosen."
+                )
+                : String(
+                    localized: "Download a voice model below and choose it.",
+                    comment: "Settings › Models: no on-device voice model chosen."
+                )
         }
         guard installedModelIdentifiers.contains(activeModelIdentifier) else {
-            return "The chosen \(layerName) isn't downloaded. Download it again below, or choose another."
+            return isSpeechToText
+                ? String(
+                    localized: "The chosen speech model isn't downloaded. Download it again below, or choose another.",
+                    comment: "Settings › Models: the chosen on-device speech model is missing."
+                )
+                : String(
+                    localized: "The chosen voice model isn't downloaded. Download it again below, or choose another.",
+                    comment: "Settings › Models: the chosen on-device voice model is missing."
+                )
         }
         return nil
     }
@@ -103,7 +119,7 @@ enum OnDeviceModelTranscriptionError: LocalizedError {
 
 /// Speech-to-text with the downloaded model chosen in Settings › Models.
 final class OnDeviceModelTranscriptionProvider: BuddyTranscriptionProvider {
-    let displayName = "On-device model"
+    let displayName = String(localized: "On-device model", comment: "Speech-to-text choice: a downloaded speech model on this Mac.")
     let requiresSpeechRecognitionPermission = false
 
     var isConfigured: Bool {
@@ -123,7 +139,12 @@ final class OnDeviceModelTranscriptionProvider: BuddyTranscriptionProvider {
         let onDeviceVoiceModelLayers = OnDeviceVoiceModelLayers.shared
         guard let activeModelIdentifier = onDeviceVoiceModelLayers.store.activeSpeechToTextModelIdentifier,
               onDeviceVoiceModelLayers.isReady(kind: .speechToText) else {
-            throw OnDeviceModelTranscriptionError.notReady(unavailableExplanation ?? "Choose a speech model in Settings › Models.")
+            throw OnDeviceModelTranscriptionError.notReady(
+                unavailableExplanation ?? String(
+                    localized: "Choose a speech model in Settings › Models.",
+                    comment: "Error when push-to-talk starts with no on-device speech model ready."
+                )
+            )
         }
         let runtime = onDeviceVoiceModelLayers.runtime
         return OnDeviceModelTranscriptionSession(

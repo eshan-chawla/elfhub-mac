@@ -10,7 +10,9 @@
 //      of its own; a `String(localized:comment:)` keeps the one written in the source);
 //   4. marks keys that are only format specifiers or punctuation (`%@`, `%lld`, "·") as not to be translated;
 //   5. with `--english-plurals <file.json>`, adds English plural variants: a JSON object of
-//      {"<key as in the catalog>": {"one": "%lld file", "other": "%lld files"}}.
+//      {"<key as in the catalog>": {"one": "%lld file", "other": "%lld files"}}. A key with several arguments varies
+//      through a substitution: {"value": "Changed by %1$@, and %#@earlier@.", "argNum": "2", "formatSpecifier": "lld",
+//      "one": "%arg earlier change", "other": "%arg earlier changes"}.
 //
 // Build first with the unit-test command in AGENTS.md (it builds the app into build/test-derived-data), then:
 //
@@ -189,11 +191,26 @@ if let englishPluralsFileURL {
             continue
         }
         var pluralVariations: [String: Any] = [:]
-        for (category, value) in formsByCategory {
+        for (category, value) in formsByCategory where !["value", "argNum", "formatSpecifier"].contains(category) {
             pluralVariations[category] = ["stringUnit": ["state": "translated", "value": value]]
         }
         var localizations = entry["localizations"] as? [String: Any] ?? [:]
-        localizations["en"] = ["variations": ["plural": pluralVariations]]
+        if let substitutedValue = formsByCategory["value"], let argumentNumber = formsByCategory["argNum"].flatMap({ Int($0) }) {
+            // Several arguments: only one varies, through a substitution named in the value as %#@count@.
+            let substitutionNamePattern = try! NSRegularExpression(pattern: "%#@([A-Za-z0-9_]+)@")
+            let match = substitutionNamePattern.firstMatch(in: substitutedValue, range: NSRange(substitutedValue.startIndex..., in: substitutedValue))
+            let substitutionName = match.flatMap { Range($0.range(at: 1), in: substitutedValue) }.map { String(substitutedValue[$0]) } ?? "count"
+            localizations["en"] = [
+                "stringUnit": ["state": "translated", "value": substitutedValue],
+                "substitutions": [substitutionName: [
+                    "argNum": argumentNumber,
+                    "formatSpecifier": formsByCategory["formatSpecifier"] ?? "lld",
+                    "variations": ["plural": pluralVariations],
+                ]],
+            ]
+        } else {
+            localizations["en"] = ["variations": ["plural": pluralVariations]]
+        }
         entry["localizations"] = localizations
         strings[key] = entry
         pluralizedKeyCount += 1

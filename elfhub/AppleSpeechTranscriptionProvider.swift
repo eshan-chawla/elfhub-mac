@@ -30,7 +30,9 @@ final class AppleSpeechTranscriptionProvider: BuddyTranscriptionProvider {
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
         guard let speechRecognizer = Self.makeBestAvailableSpeechRecognizer() else {
-            throw AppleSpeechTranscriptionProviderError(message: "dictation is not available on this mac.")
+            throw AppleSpeechTranscriptionProviderError(
+                message: String(localized: "dictation is not available on this mac.", comment: "Error when Apple Speech can't be used on this Mac.")
+            )
         }
 
         return try AppleSpeechTranscriptionSession(

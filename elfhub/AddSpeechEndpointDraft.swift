@@ -26,8 +26,10 @@ enum SpeechEndpointLayer: Equatable {
     /// The sheet's title when adding, the same words as the layer's add button.
     var addingTitle: String {
         switch self {
-        case .speechToText: return "Add speech recognition"
-        case .voice: return "Add a voice"
+        case .speechToText:
+            return String(localized: "Add speech recognition", comment: "Title of the sheet that adds a speech-to-text endpoint.")
+        case .voice:
+            return String(localized: "Add a voice", comment: "Title of the sheet that adds a voice endpoint.")
         }
     }
 
@@ -195,7 +197,11 @@ struct AddSpeechEndpointDraft: Equatable {
     /// layer's one slot; nil when nothing is set up there, or when editing that endpoint itself.
     func replacedEndpointNotice(isEndpointSlotSetUp: Bool, savedBaseURL: String) -> String? {
         guard !isEditingExisting, isEndpointSlotSetUp else { return nil }
-        return "Replaces \(layer.endpointTitle(baseURL: savedBaseURL))."
+        let replacedEndpointTitle = layer.endpointTitle(baseURL: savedBaseURL)
+        return String(
+            localized: "Replaces \(replacedEndpointTitle).",
+            comment: "Add speech endpoint sheet: the endpoint already set up that this one replaces."
+        )
     }
 
     /// The address, and for a bare host `/v1` too, in the order Continue asks them.
@@ -268,7 +274,11 @@ struct AddSpeechEndpointDraft: Equatable {
     func noteForTypedKeyHiddenBySavedKey(in serviceAccountStore: ServiceAccountStore) -> String? {
         let trimmedTypedKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTypedKey.isEmpty, let accountKind, !serviceAccountStore.accounts(of: accountKind).isEmpty else { return nil }
-        return "Uses the key you entered (\(ServiceAccountResolver.keyEnding(trimmedTypedKey)))."
+        let typedKeyEnding = ServiceAccountResolver.keyEnding(trimmedTypedKey)
+        return String(
+            localized: "Uses the key you entered (\(typedKeyEnding)).",
+            comment: "Add speech endpoint sheet: a typed key is used though a saved key shows; ends with its last characters."
+        )
     }
 
     /// Saves a typed key (the same key twice is one account) and returns its account; with no typed key,

@@ -100,27 +100,49 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
     // No spoken answer (spokenYesVerbKeywords stays empty): only the card's buttons or typed words allow a command.
 
     static func plainWords(for payload: ElfCommandRequest) -> String {
-        "Run a command on your Mac"
+        String(localized: "Run a command on your Mac", comment: "Approval card title for a command an Elf wants to run.")
     }
 
     static func displayText(for payload: ElfCommandRequest) -> String {
-        var lines = ["Run: " + ElfEffectPayloadText.visibleOnOneLine(payload.commandLine)]
+        let commandLineText = ElfEffectPayloadText.visibleOnOneLine(payload.commandLine)
+        var lines = [String(localized: "Run: \(commandLineText)", comment: "Command approval card: the command line.")]
         if payload.plainWords != nil {
-            lines.append("Starts: " + ElfEffectPayloadText.visibleOnOneLine(payload.executablePath) + ", with no shell")
+            let executablePathText = ElfEffectPayloadText.visibleOnOneLine(payload.executablePath)
+            lines.append(String(
+                localized: "Starts: \(executablePathText), with no shell",
+                comment: "Command approval card: the program it starts directly."
+            ))
         } else {
-            lines.append("Through zsh, because it has " + payload.shellReasons.joined(separator: ", "))
+            let shellReasonsText = payload.shellReasons.joined(separator: ", ")
+            lines.append(String(
+                localized: "Through zsh, because it has \(shellReasonsText)",
+                comment: "Command approval card: why it runs through the shell; the reasons."
+            ))
         }
-        lines.append("In: " + ElfEffectPayloadText.visibleOnOneLine(payload.workingFolderPath))
+        let workingFolderText = ElfEffectPayloadText.visibleOnOneLine(payload.workingFolderPath)
+        lines.append(String(localized: "In: \(workingFolderText)", comment: "Command approval card: the folder it runs in."))
         for checkedFile in payload.checkedFiles ?? [] {
-            lines.append("Runs: " + ElfEffectPayloadText.visibleOnOneLine(checkedFile.path) + ", SHA-256 " + (checkedFile.contentSHA256 ?? "unreadable"))
+            let checkedFilePathText = ElfEffectPayloadText.visibleOnOneLine(checkedFile.path)
+            let contentHashText = checkedFile.contentSHA256
+                ?? String(localized: "unreadable", comment: "Command approval card: a file whose checksum couldn't be read.")
+            lines.append(String(
+                localized: "Runs: \(checkedFilePathText), SHA-256 \(contentHashText)",
+                comment: "Command approval card: a file it runs and its checksum."
+            ))
         }
-        lines.append("Time limit: " + timeLimitText(seconds: payload.timeLimitSeconds))
+        let timeLimitDescription = timeLimitText(seconds: payload.timeLimitSeconds)
+        lines.append(String(localized: "Time limit: \(timeLimitDescription)", comment: "Command approval card: how long it may run."))
         if !payload.alwaysAsksReasons.isEmpty {
-            lines.append("Always asks: it " + payload.alwaysAsksReasons.joined(separator: "; "))
+            let alwaysAsksReasonsText = payload.alwaysAsksReasons.joined(separator: "; ")
+            lines.append(String(
+                localized: "Always asks: it \(alwaysAsksReasonsText)",
+                comment: "Command approval card: why Always allow isn't offered; the reasons."
+            ))
         }
         return lines.joined(separator: "\n")
     }
 
+    // Not localized: the Elf also reads it in the command's result.
     static func timeLimitText(seconds: Int) -> String {
         if seconds < 60 { return "\(seconds) seconds" }
         let minutes = seconds / 60

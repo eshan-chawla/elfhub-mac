@@ -46,8 +46,9 @@ enum DictationTypingTiming: String, CaseIterable, Identifiable {
 
     var displayText: String {
         switch self {
-        case .whenYouLetGo: return "When you let go"
-        case .asYouSpeak: return "As you speak"
+        case .whenYouLetGo: return String(localized: "When you let go",
+            comment: "Dictation “When to type” option: type after the key is released.")
+        case .asYouSpeak: return String(localized: "As you speak", comment: "Dictation “When to type” option: type while speaking.")
         }
     }
 
@@ -98,11 +99,14 @@ enum LiveTypingStopReason: Equatable {
     var userFacingExplanation: String {
         switch self {
         case .movedAway:
-            return "You switched apps, so typing stopped. The rest is in the menu bar."
+            return String(localized: "You switched apps, so typing stopped. The rest is in the menu bar.",
+                comment: "Status pill when live typing stopped because the user switched apps.")
         case .fieldChanged, .revisedEarlierWords, .insertFailed:
-            return "The field changed, so typing stopped. The rest is in the menu bar."
+            return String(localized: "The field changed, so typing stopped. The rest is in the menu bar.",
+                comment: "Status pill when live typing stopped because the text field changed.")
         case .caretUnknown:
-            return "Couldn't follow the caret here. It's in the menu bar."
+            return String(localized: "Couldn't follow the caret here. It's in the menu bar.",
+                comment: "Status pill when live typing lost track of the caret.")
         case .secureInput:
             return DictationInsertionRefusal.secureEventInput.userFacingExplanation
         case .passwordField:
@@ -113,9 +117,11 @@ enum LiveTypingStopReason: Equatable {
             return DictationInsertionRefusal.privacyBlockedApplication.userFacingExplanation
         case .notATextField:
             // Never "turn on Paste": the live typer doesn't paste the rest.
-            return "That's not a text field, so typing stopped. The rest is in the menu bar."
+            return String(localized: "That's not a text field, so typing stopped. The rest is in the menu bar.",
+                comment: "Status pill when live typing stopped outside a text field.")
         case .modifierKeysHeld:
-            return "A key is still held, so typing stopped. The rest is in the menu bar."
+            return String(localized: "A key is still held, so typing stopped. The rest is in the menu bar.",
+                comment: "Status pill when live typing stopped because a key is held.")
         }
     }
 }

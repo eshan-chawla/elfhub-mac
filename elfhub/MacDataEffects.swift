@@ -37,35 +37,90 @@ nonisolated enum MacDataCardText {
 
     static func eventLines(_ fields: MacCalendarEventFields) -> [String] {
         var lines = [
-            "Title: \(oneLine(fields.title))",
-            "Calendar: \(oneLine(fields.calendarTitle))",
+            String(
+                localized: "Title: \(oneLine(fields.title))",
+                comment: "Calendar or Reminders card line: the title. Keep “: ” after the label."
+            ),
+            String(
+                localized: "Calendar: \(oneLine(fields.calendarTitle))",
+                comment: "Calendar card line: the calendar. Keep “: ” after the label."
+            ),
         ]
         if fields.isAllDay {
-            lines.append("All day: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
+            let firstDayText = timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false)
+            lines.append(String(
+                localized: "All day: \(firstDayText)",
+                comment: "Calendar card line: an all-day event's day. Keep “: ” after the label."
+            ))
             // The last day itself, whether the end is stored as the midnight after it or as 23:59:59 on it.
-            lines.append("Last day: \(timeText(fields.allDayLastDay, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false))")
+            let lastDayText = timeText(fields.allDayLastDay, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: false)
+            lines.append(String(
+                localized: "Last day: \(lastDayText)",
+                comment: "Calendar card line: an all-day event's last day. Keep “: ” after the label."
+            ))
         } else {
-            lines.append("Starts: \(timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
-            lines.append("Ends: \(timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true))")
+            let startText = timeText(fields.startDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true)
+            lines.append(String(
+                localized: "Starts: \(startText)",
+                comment: "Calendar card line: when the event starts. Keep “: ” after the label."
+            ))
+            let endText = timeText(fields.endDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: true)
+            lines.append(String(
+                localized: "Ends: \(endText)",
+                comment: "Calendar card line: when the event ends. Keep “: ” after the label."
+            ))
         }
-        if let location = fields.location, !location.isEmpty { lines.append("Location: \(oneLine(location))") }
+        if let location = fields.location, !location.isEmpty {
+            lines.append(String(
+                localized: "Location: \(oneLine(location))",
+                comment: "Calendar card line: the event's place. Keep “: ” after the label."
+            ))
+        }
         // Notes keep their text, but a line break in them shows as its code point, so it can't fake a card line.
-        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(oneLine(notes))") }
-        if let recurrence = fields.recurrence { lines.append("Repeats: \(recurrence.description)") }
+        if let notes = fields.notes, !notes.isEmpty {
+            lines.append(String(
+                localized: "Notes: \(oneLine(notes))",
+                comment: "Calendar or Reminders card line: notes. Keep “: ” after the label."
+            ))
+        }
+        if let recurrence = fields.recurrence {
+            let recurrenceText = recurrence.description
+            lines.append(String(
+                localized: "Repeats: \(recurrenceText)",
+                comment: "Calendar or Reminders card line: how it repeats. Keep “: ” after the label."
+            ))
+        }
         return lines
     }
 
     static func reminderLines(_ fields: MacReminderFields) -> [String] {
         var lines = [
-            "Title: \(oneLine(fields.title))",
-            "List: \(oneLine(fields.listTitle))",
+            String(
+                localized: "Title: \(oneLine(fields.title))",
+                comment: "Calendar or Reminders card line: the title. Keep “: ” after the label."
+            ),
+            String(localized: "List: \(oneLine(fields.listTitle))", comment: "Reminders card line: the list. Keep “: ” after the label."),
         ]
         if let dueDate = fields.dueDate {
-            lines.append("Due: \(timeText(dueDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: fields.dueDateIncludesTime))")
+            let dueText = timeText(dueDate, timeZoneIdentifier: fields.timeZoneIdentifier, includesTime: fields.dueDateIncludesTime)
+            lines.append(String(localized: "Due: \(dueText)", comment: "Reminders card line: when it's due. Keep “: ” after the label."))
         }
-        if let notes = fields.notes, !notes.isEmpty { lines.append("Notes: \(oneLine(notes))") }
-        if let recurrence = fields.recurrence { lines.append("Repeats: \(recurrence.description)") }
-        lines.append("Done: \(fields.isCompleted ? "yes" : "no")")
+        if let notes = fields.notes, !notes.isEmpty {
+            lines.append(String(
+                localized: "Notes: \(oneLine(notes))",
+                comment: "Calendar or Reminders card line: notes. Keep “: ” after the label."
+            ))
+        }
+        if let recurrence = fields.recurrence {
+            let recurrenceText = recurrence.description
+            lines.append(String(
+                localized: "Repeats: \(recurrenceText)",
+                comment: "Calendar or Reminders card line: how it repeats. Keep “: ” after the label."
+            ))
+        }
+        lines.append(fields.isCompleted
+            ? String(localized: "Done: yes", comment: "Reminders card line: the reminder is done. Keep “: ” after the label.")
+            : String(localized: "Done: no", comment: "Reminders card line: the reminder isn't done. Keep “: ” after the label."))
         return lines
     }
 
@@ -85,9 +140,15 @@ nonisolated enum MacDataCardText {
             labelsInOrder.append(label)
         }
         return labelsInOrder.compactMap { label in
-            let beforeValue = beforeValues.first { $0.label == label }?.value ?? "(none)"
-            let afterValue = afterValues.first { $0.label == label }?.value ?? "(none)"
-            return beforeValue == afterValue ? nil : "\(label): \(beforeValue) → \(afterValue)"
+            let noValueText = String(localized: "(none)", comment: "Calendar or Reminders change card: a field that was or becomes empty.")
+            let beforeValue = beforeValues.first { $0.label == label }?.value ?? noValueText
+            let afterValue = afterValues.first { $0.label == label }?.value ?? noValueText
+            return beforeValue == afterValue
+                ? nil
+                : String(
+                    localized: "\(label): \(beforeValue) → \(afterValue)",
+                    comment: "Change card line: a field's label, old value, new value."
+                )
         }
     }
 }
@@ -113,26 +174,47 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
 
     static func plainWords(for payload: Payload) -> String {
         switch payload {
-        case .create: return "Add an event to your calendar"
-        case .change: return "Change an event in your calendar"
-        case .delete: return "Delete an event from your calendar"
+        case .create: return String(localized: "Add an event to your calendar", comment: "Approval card title for a new calendar event.")
+        case .change:
+            return String(
+                localized: "Change an event in your calendar",
+                comment: "Approval card title for a changed calendar event."
+            )
+        case .delete:
+            return String(
+                localized: "Delete an event from your calendar",
+                comment: "Approval card title for a deleted calendar event."
+            )
         }
     }
 
     static func displayText(for payload: Payload) -> String {
         switch payload {
         case let .create(fields):
-            return (["New event"] + MacDataCardText.eventLines(fields)).joined(separator: "\n")
+            let firstLine = String(localized: "New event", comment: "Calendar card: first line for a new event.")
+            return ([firstLine] + MacDataCardText.eventLines(fields)).joined(separator: "\n")
         case let .change(_, before, after):
-            let identifyingLine = "Event: \(MacDataCardText.oneLine(before.title)) (\(MacDataCardText.oneLine(before.calendarTitle))), " +
-                MacDataCardText.timeText(before.startDate, timeZoneIdentifier: before.timeZoneIdentifier, includesTime: !before.isAllDay)
+            let eventTitleText = MacDataCardText.oneLine(before.title)
+            let calendarTitleText = MacDataCardText.oneLine(before.calendarTitle)
+            let eventStartText = MacDataCardText.timeText(before.startDate, timeZoneIdentifier: before.timeZoneIdentifier, includesTime: !before.isAllDay)
+            let identifyingLine = String(
+                localized: "Event: \(eventTitleText) (\(calendarTitleText)), \(eventStartText)",
+                comment: "Calendar change card: the event's title, calendar and start."
+            )
             var lines = [identifyingLine]
             lines += MacDataCardText.changedLines(before: MacDataCardText.eventLines(before), after: MacDataCardText.eventLines(after))
-            if before.recurrence != nil || after.recurrence != nil { lines.append("Only this occurrence changes.") }
+            if before.recurrence != nil || after.recurrence != nil {
+                lines.append(String(localized: "Only this occurrence changes.", comment: "Calendar change card: a repeating event."))
+            }
             return lines.joined(separator: "\n")
         case let .delete(_, before):
-            var lines = ["Delete event"] + MacDataCardText.eventLines(before)
-            if before.recurrence != nil { lines.append("Only this occurrence is deleted.") }
+            var lines = [String(
+                localized: "Delete event",
+                comment: "Calendar card: first line for a deleted event."
+            )] + MacDataCardText.eventLines(before)
+            if before.recurrence != nil {
+                lines.append(String(localized: "Only this occurrence is deleted.", comment: "Calendar delete card: a repeating event."))
+            }
             return lines.joined(separator: "\n")
         }
     }
@@ -142,7 +224,10 @@ enum CalendarChangeEffect: ElfEffectKindDefinition {
         guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInCalendarIdentifier: fields.calendarIdentifier),
-            label: "Add events to your “\(fields.calendarTitle)” calendar"
+            label: String(
+                localized: "Add events to your “\(fields.calendarTitle)” calendar",
+                comment: "Always allow label on a calendar card; the calendar's name."
+            )
         )
     }
 
@@ -173,29 +258,38 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
     static func plainWords(for payload: Payload) -> String {
         switch payload {
         case .create:
-            return "Add a reminder"
+            return String(localized: "Add a reminder", comment: "Approval card title for a new reminder.")
         case let .change(_, before, after):
             var completedOnly = before
             completedOnly.isCompleted = after.isCompleted
             if completedOnly == after, before.isCompleted != after.isCompleted {
-                return after.isCompleted ? "Mark a reminder as done" : "Mark a reminder as not done"
+                return after.isCompleted
+                    ? String(localized: "Mark a reminder as done", comment: "Approval card title when a reminder is ticked.")
+                    : String(localized: "Mark a reminder as not done", comment: "Approval card title when a reminder is unticked.")
             }
-            return "Change a reminder"
+            return String(localized: "Change a reminder", comment: "Approval card title for a changed reminder.")
         case .delete:
-            return "Delete a reminder"
+            return String(localized: "Delete a reminder", comment: "Approval card title for a deleted reminder.")
         }
     }
 
     static func displayText(for payload: Payload) -> String {
         switch payload {
         case let .create(fields):
-            return (["New reminder"] + MacDataCardText.reminderLines(fields)).joined(separator: "\n")
+            let firstLine = String(localized: "New reminder", comment: "Reminders card: first line for a new reminder.")
+            return ([firstLine] + MacDataCardText.reminderLines(fields)).joined(separator: "\n")
         case let .change(_, before, after):
-            let lines = ["Reminder: \(MacDataCardText.oneLine(before.title)) (\(MacDataCardText.oneLine(before.listTitle)))"]
+            let reminderTitleText = MacDataCardText.oneLine(before.title)
+            let listTitleText = MacDataCardText.oneLine(before.listTitle)
+            let lines = [String(
+                localized: "Reminder: \(reminderTitleText) (\(listTitleText))",
+                comment: "Reminders change card: the reminder's title and list."
+            )]
                 + MacDataCardText.changedLines(before: MacDataCardText.reminderLines(before), after: MacDataCardText.reminderLines(after))
             return lines.joined(separator: "\n")
         case let .delete(_, before):
-            return (["Delete reminder"] + MacDataCardText.reminderLines(before)).joined(separator: "\n")
+            let firstLine = String(localized: "Delete reminder", comment: "Reminders card: first line for a deleted reminder.")
+            return ([firstLine] + MacDataCardText.reminderLines(before)).joined(separator: "\n")
         }
     }
 
@@ -204,7 +298,10 @@ enum ReminderChangeEffect: ElfEffectKindDefinition {
         guard case let .create(fields) = payload, fields.recurrence == nil else { return nil }
         return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(createsInListIdentifier: fields.listIdentifier),
-            label: "Add reminders to your “\(fields.listTitle)” list"
+            label: String(
+                localized: "Add reminders to your “\(fields.listTitle)” list",
+                comment: "Always allow label on a reminders card; the list's name."
+            )
         )
     }
 
@@ -401,10 +498,20 @@ nonisolated enum MacDataUndoError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unknownChange: return "That change isn't in the list any more."
-        case .alreadyUndone: return "That change was undone already."
-        case .changedSince: return "It changed since, so it wasn't put back. Change it in Calendar or Reminders."
-        case let .couldNotUndo(reason): return "It couldn't be put back: \(reason)"
+        case .unknownChange:
+            return String(localized: "That change isn't in the list any more.", comment: "Undo of a Calendar or Reminders change failed.")
+        case .alreadyUndone:
+            return String(localized: "That change was undone already.", comment: "Undo of a Calendar or Reminders change failed.")
+        case .changedSince:
+            return String(
+                localized: "It changed since, so it wasn't put back. Change it in Calendar or Reminders.",
+                comment: "Undo of a Calendar or Reminders change failed: the item changed."
+            )
+        case let .couldNotUndo(reason):
+            return String(
+                localized: "It couldn't be put back: \(reason)",
+                comment: "Undo of a Calendar or Reminders change failed; the reason."
+            )
         }
     }
 }

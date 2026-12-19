@@ -103,11 +103,17 @@ struct BrowserExtensionBrowserList: View {
                 noticeText(couldNotOpenPageText)
             }
             if !hasAccessibilityPermission && installedBrowsers.contains(where: \.supportsAutomaticSetup) {
-                detailText("Set up for me needs Accessibility (Settings › Privacy and permissions); Install works without it.")
+                detailText(String(
+                    localized: "Set up for me needs Accessibility (Settings › Privacy and permissions); Install works without it.",
+                    comment: "Browser extension list: note when Accessibility is off."
+                ))
             }
 
             if hasLookedForBrowsers && installedBrowsers.isEmpty {
-                detailText("We didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.")
+                detailText(String(
+                    localized: "We didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.",
+                    comment: "Browser extension list: empty state when no supported browser is installed."
+                ))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(browserStatuses) { browserStatus in
@@ -124,7 +130,7 @@ struct BrowserExtensionBrowserList: View {
                 automaticSetupProgress(browser: automaticSetupBrowser, progressText: automaticSetupProgressText)
             } else if let browserStillLoading {
                 if let automaticSetupFallbackText {
-                    noticeText("\(automaticSetupFallbackText) Finish by hand:")
+                    noticeText(String(localized: "\(automaticSetupFallbackText) Finish by hand:", comment: "Browser extension list: reason Set up for me stopped, then manual steps."))
                 }
                 loadingSteps(for: browserStillLoading)
             }
@@ -292,7 +298,7 @@ struct BrowserExtensionBrowserList: View {
         let stopSignal = KitRunStopSignal()
         automaticSetupStopSignal = stopSignal
         automaticSetupBrowser = knownBrowser
-        automaticSetupProgressText = "Starting…"
+        automaticSetupProgressText = String(localized: "Starting…", comment: "Browser extension list: progress when Set up for me begins.")
         let commandInputs = [
             "folder": browserExtensionSetup.extensionFolder.path,
             "browser": knownBrowser.bundleIdentifier,
@@ -313,7 +319,7 @@ struct BrowserExtensionBrowserList: View {
             case .done:
                 NSApp.activate(ignoringOtherApps: true)
             case .stopped:
-                automaticSetupFallbackText = "Stopped."
+                automaticSetupFallbackText = String(localized: "Stopped.", comment: "Browser extension list: Set up for me was stopped by the user.")
             case .failed:
                 automaticSetupFallbackText = Self.sentenceStartingWithCapital(result.summary)
             }
@@ -323,7 +329,9 @@ struct BrowserExtensionBrowserList: View {
     /// Reloads elfhub's extension where it's connected, after writing its
     /// files again (BrowserExtensionReloader).
     private var reloadExtensionButton: some View {
-        Button(isReloadingExtension ? "Reloading…" : "Reload") { reloadExtension() }
+        Button(isReloadingExtension
+               ? String(localized: "Reloading…", comment: "Browser extension list: Reload button while reloading.")
+               : String(localized: "Reload", comment: "Browser extension list: button that reloads the extension.")) { reloadExtension() }
             .dsGhostButtonStyle(size: .small)
             .disabled(isReloadingExtension || automaticSetupStopSignal != nil)
             .help("Reload elfhub's extension in your browser, so the version elfhub ships takes effect")
@@ -369,7 +377,10 @@ struct BrowserExtensionBrowserList: View {
 
     private func openExtensionsPage(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
         couldNotOpenPageText = nil
-        let couldNotOpenText = "Couldn't open \(knownBrowser.applicationName). Open it and go to \(knownBrowser.extensionsPageAddress)."
+        let couldNotOpenText = String(
+            localized: "Couldn't open \(knownBrowser.applicationName). Open it and go to \(knownBrowser.extensionsPageAddress).",
+            comment: "Browser extension list: the browser's extensions page couldn't be opened."
+        )
         guard let applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: knownBrowser.bundleIdentifier),
               let extensionsPageURL = URL(string: knownBrowser.extensionsPageAddress) else {
             couldNotOpenPageText = couldNotOpenText

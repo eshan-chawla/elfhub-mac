@@ -18,11 +18,11 @@ enum UsagePeriod: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .thisMonth: return "This month"
-        case .lastMonth: return "Last month"
-        case .lastSevenDays: return "7 days"
-        case .today: return "Today"
-        case .allTime: return "All time"
+        case .thisMonth: return String(localized: "This month", comment: "Settings › Usage and limits: period picker.")
+        case .lastMonth: return String(localized: "Last month", comment: "Settings › Usage and limits: period picker.")
+        case .lastSevenDays: return String(localized: "7 days", comment: "Settings › Usage and limits: period picker, the last seven days.")
+        case .today: return String(localized: "Today", comment: "Settings › Usage and limits: period picker.")
+        case .allTime: return String(localized: "All time", comment: "Settings › Usage and limits: period picker.")
         }
     }
 
@@ -413,15 +413,23 @@ struct UsagePageModel: Equatable {
     private static func unitsText(for accumulator: RowAccumulator) -> String {
         switch accumulator.first.kind {
         case .languageModel:
-            let requestsText = accumulator.requests == 1 ? "1 request" : "\(accumulator.requests.formatted()) requests"
-            return "\(LanguageModelUsageFormatting.compactTokenCount(accumulator.tokens)) tokens · \(requestsText)"
+            let formattedRequestCount = accumulator.requests.formatted()
+            let requestsText = accumulator.requests == 1
+                ? String(localized: "1 request", comment: "Settings › Usage and limits: a model row's request count, one.")
+                : String(localized: "\(formattedRequestCount) requests", comment: "Settings › Usage and limits: a model row's request count.")
+            let compactTokenCount = LanguageModelUsageFormatting.compactTokenCount(accumulator.tokens)
+            let tokensText = String(localized: "\(compactTokenCount) tokens", comment: "Settings › Usage and limits: a model row's token count.")
+            return tokensText + " · " + requestsText
         case .speechToText:
             if accumulator.audioSeconds < 60 {
-                return "\(Int(accumulator.audioSeconds.rounded())) sec of audio"
+                let audioSecondCount = Int(accumulator.audioSeconds.rounded())
+                return String(localized: "\(audioSecondCount) sec of audio", comment: "Settings › Usage and limits: a speech-to-text row's seconds of audio.")
             }
-            return "\(Int((accumulator.audioSeconds / 60).rounded())) min of audio"
+            let audioMinuteCount = Int((accumulator.audioSeconds / 60).rounded())
+            return String(localized: "\(audioMinuteCount) min of audio", comment: "Settings › Usage and limits: a speech-to-text row's minutes of audio.")
         case .voice:
-            return "\(compactCharacterCount(accumulator.characters)) characters"
+            let compactCharacters = compactCharacterCount(accumulator.characters)
+            return String(localized: "\(compactCharacters) characters", comment: "Settings › Usage and limits: a voice row's character count.")
         }
     }
 

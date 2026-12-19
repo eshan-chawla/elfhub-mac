@@ -24,9 +24,9 @@ enum LanguageModelProviderKind: String, Codable, CaseIterable, Identifiable {
     var displayLabel: String {
         switch self {
         case .anthropic: return "Anthropic"
-        case .openAICompatible: return "OpenAI-compatible"
+        case .openAICompatible: return String(localized: "OpenAI-compatible", comment: "Settings › Models: kind of language model provider.")
         case .gemini: return "Google Gemini"
-        case .chatGPTPlan: return "ChatGPT plan"
+        case .chatGPTPlan: return String(localized: "ChatGPT plan", comment: "Settings › Models: kind of language model provider.")
         }
     }
 
@@ -189,7 +189,7 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
     static func chatGPTPlan(model: String) -> ProviderConfiguration {
         ProviderConfiguration(
             kind: .chatGPTPlan,
-            displayName: "ChatGPT plan",
+            displayName: String(localized: "ChatGPT plan", comment: "Settings › Models: name of the ChatGPT plan's model row."),
             baseURL: ChatGPTPlanOAuthConstants.resource,
             model: model,
             supportsVision: true,
@@ -222,9 +222,9 @@ enum LocalModelServerPreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .ollama: return "Ollama (local)"
-        case .lmStudio: return "LM Studio (local)"
-        case .llamaCpp: return "llama.cpp server (local)"
+        case .ollama: return String(localized: "Ollama (local)", comment: "Settings › Models: a model server on this Mac.")
+        case .lmStudio: return String(localized: "LM Studio (local)", comment: "Settings › Models: a model server on this Mac.")
+        case .llamaCpp: return String(localized: "llama.cpp server (local)", comment: "Settings › Models: a model server on this Mac.")
         }
     }
 

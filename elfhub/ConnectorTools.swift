@@ -248,22 +248,34 @@ enum ConnectorToolCallEffect: ElfEffectKindDefinition {
     static let runsCommands = false
 
     static func plainWords(for payload: Payload) -> String {
+        // Not localized: also quoted to the model when the user declines the card.
         "Use a tool from one of your connectors"
     }
 
     static func displayText(for payload: Payload) -> String {
-        [
-            "Connector: \(ElfEffectPayloadText.visibleOnOneLine(payload.serverName)) (\(ElfEffectPayloadText.visibleOnOneLine(payload.serverAddress)))",
-            "Tool: \(ElfEffectPayloadText.visibleOnOneLine(payload.toolName))",
-            "Arguments:",
+        let serverName = ElfEffectPayloadText.visibleOnOneLine(payload.serverName)
+        let serverAddress = ElfEffectPayloadText.visibleOnOneLine(payload.serverAddress)
+        let toolName = ElfEffectPayloadText.visibleOnOneLine(payload.toolName)
+        return [
+            String(
+                localized: "Connector: \(serverName) (\(serverAddress))",
+                comment: "Connector tool approval card: the connector's name and address."
+            ),
+            String(localized: "Tool: \(toolName)", comment: "Connector tool approval card: the tool's name."),
+            String(localized: "Arguments:", comment: "Connector tool approval card: heading above the tool's arguments."),
             payload.argumentsJSON,
         ].joined(separator: "\n")
     }
 
     static func alwaysAllowOffer(for payload: Payload) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? {
-        ElfEffectAlwaysAllowProposal(
+        let toolName = ElfEffectPayloadText.visibleOnOneLine(payload.toolName)
+        let serverName = ElfEffectPayloadText.visibleOnOneLine(payload.serverName)
+        return ElfEffectAlwaysAllowProposal(
             pattern: AlwaysAllowPattern(serverIdentifier: payload.serverIdentifier, toolName: payload.toolName, toolFingerprint: payload.toolFingerprint),
-            label: "Use “\(ElfEffectPayloadText.visibleOnOneLine(payload.toolName))” from \(ElfEffectPayloadText.visibleOnOneLine(payload.serverName)) with any arguments"
+            label: String(
+                localized: "Use “\(toolName)” from \(serverName) with any arguments",
+                comment: "Connector tool approval card: the Always allow choice; names the tool and connector."
+            )
         )
     }
 

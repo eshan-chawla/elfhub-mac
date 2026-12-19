@@ -39,8 +39,14 @@ nonisolated enum ComputerUseRunTraceSettings {
     /// What an empty list of runs says: how runs get there. While recording is on, there is nothing to turn on.
     static func noRunsRecordedText(isRecordingRuns: Bool) -> String {
         isRecordingRuns
-            ? "No runs recorded yet. The screen agent's next runs are kept here."
-            : "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More."
+            ? String(
+                localized: "No runs recorded yet. The screen agent's next runs are kept here.",
+                comment: "Settings: empty list of recorded screen agent runs while recording is on."
+            )
+            : String(
+                localized: "No runs recorded. Turn on Record screen agent runs under Tools and capabilities › More.",
+                comment: "Settings: empty list of recorded screen agent runs while recording is off."
+            )
     }
 }
 

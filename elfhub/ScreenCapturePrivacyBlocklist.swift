@@ -170,7 +170,10 @@ struct ScreenCaptureBlocklistEditor: View {
     /// Lets the user pick any .app; its bundle id is added to the blocklist.
     private func presentAddAppPanel() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Hide an app from elfhub screenshots"
+        openPanel.title = String(
+            localized: "Hide an app from elfhub screenshots",
+            comment: "Open panel title: pick an app to leave out of screenshots."
+        )
         openPanel.directoryURL = URL(fileURLWithPath: "/Applications")
         openPanel.allowedContentTypes = [.applicationBundle]
         openPanel.allowsMultipleSelection = false

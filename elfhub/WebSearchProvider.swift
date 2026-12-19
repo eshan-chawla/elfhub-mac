@@ -37,13 +37,13 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .duckDuckGo: return "DuckDuckGo (no key)"
-        case .modelsOwnSearch: return "The model's own search"
+        case .duckDuckGo: return String(localized: "DuckDuckGo (no key)", comment: "Settings › Tools: web search service name.")
+        case .modelsOwnSearch: return String(localized: "The model's own search", comment: "Settings › Tools: web search service name.")
         case .firecrawl: return "Firecrawl"
-        case .brave: return "Brave Search"
+        case .brave: return String(localized: "Brave Search", comment: "Settings › Tools: web search service name.")
         case .tavily: return "Tavily"
         case .exa: return "Exa"
-        case .searxng: return "SearXNG (your own server)"
+        case .searxng: return String(localized: "SearXNG (your own server)", comment: "Settings › Tools: web search service name.")
         }
     }
 
@@ -51,19 +51,40 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
     var explanation: String {
         switch self {
         case .duckDuckGo:
-            return "Free and needs no setup. It reads DuckDuckGo's plain results page — not an official service, so it can slow down or stop answering if used a lot."
+            return String(
+                localized: "Free and needs no setup. It reads DuckDuckGo's plain results page — not an official service, so it can slow down or stop answering if used a lot.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .modelsOwnSearch:
-            return "Elfs on Claude with your key search inside the model call (Anthropic charges your key about a cent a search). Elfs on other models use DuckDuckGo."
+            return String(
+                localized: "Elfs on Claude with your key search inside the model call (Anthropic charges your key about a cent a search). Elfs on other models use DuckDuckGo.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .firecrawl:
-            return "Firecrawl's search with your key, or your own Firecrawl server (it's open source) with no key."
+            return String(
+                localized: "Firecrawl's search with your key, or your own Firecrawl server (it's open source) with no key.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .brave:
-            return "Brave's independent search index, with your key."
+            return String(
+                localized: "Brave's independent search index, with your key.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .tavily:
-            return "A search service made for AI agents, with your key."
+            return String(
+                localized: "A search service made for AI agents, with your key.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .exa:
-            return "A search service made for AI agents, with your key."
+            return String(
+                localized: "A search service made for AI agents, with your key.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         case .searxng:
-            return "Free, open-source search that you run yourself (for example with Docker). Nothing leaves your Mac except what your server asks the search engines."
+            return String(
+                localized: "Free, open-source search that you run yourself (for example with Docker). Nothing leaves your Mac except what your server asks the search engines.",
+                comment: "Settings › Tools: ⓘ text about a web search service."
+            )
         }
     }
 
@@ -72,19 +93,40 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
     var shortExplanation: String {
         switch self {
         case .duckDuckGo:
-            return "Free, no setup. Reads DuckDuckGo's plain results page."
+            return String(
+                localized: "Free, no setup. Reads DuckDuckGo's plain results page.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .modelsOwnSearch:
-            return "Claude Elfs search in the model call (about 1¢ each); others use DuckDuckGo."
+            return String(
+                localized: "Claude Elfs search in the model call (about 1¢ each); others use DuckDuckGo.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .firecrawl:
-            return "Firecrawl's search with your key, or your own server."
+            return String(
+                localized: "Firecrawl's search with your key, or your own server.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .brave:
-            return "Brave's independent search index, with your key."
+            return String(
+                localized: "Brave's independent search index, with your key.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .tavily:
-            return "A search service made for AI agents, with your key."
+            return String(
+                localized: "A search service made for AI agents, with your key.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .exa:
-            return "A search service made for AI agents, with your key."
+            return String(
+                localized: "A search service made for AI agents, with your key.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         case .searxng:
-            return "Free, open-source search you run; your server asks the engines."
+            return String(
+                localized: "Free, open-source search you run; your server asks the engines.",
+                comment: "Settings › Tools: one line about the chosen web search service."
+            )
         }
     }
 

@@ -62,13 +62,14 @@ enum AppAccessLevel: String, CaseIterable, Codable {
     /// The level's name in Settings' picker.
     var settingsName: String {
         switch self {
-        case .lookOnly: return "Look only"
-        case .click: return "Click"
-        case .full: return "Full"
+        case .lookOnly: return String(localized: "Look only", comment: "Settings › Privacy: app level that lets Elfs only look.")
+        case .click: return String(localized: "Click", comment: "Settings › Privacy: app level that lets Elfs click but not type.")
+        case .full: return String(localized: "Full", comment: "Settings › Privacy: app level with no limit.")
         }
     }
 
     /// The level as said in a sentence: "Notes is set to look only".
+    // Not localized: goes into refusals the screen agent's model reads.
     var nameInASentence: String {
         switch self {
         case .lookOnly: return "look only"
@@ -408,7 +409,10 @@ struct AppAccessLevelEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                SettingsInfoLine(info: "Look only: elfhub can see the app but never clicks, types or chooses a menu there. Click: clicks, scrolls and buttons, but no typing, keys, drags or menus that change things. Full: anything you allow when it asks. Kit commands follow these levels: a page command that presses or changes its page needs its browser at Full, and one that only reads runs at any level. The Dictate key types your own words anywhere.") {
+                SettingsInfoLine(info: String(
+                    localized: "Look only: elfhub can see the app but never clicks, types or chooses a menu there. Click: clicks, scrolls and buttons, but no typing, keys, drags or menus that change things. Full: anything you allow when it asks. Kit commands follow these levels: a page command that presses or changes its page needs its browser at Full, and one that only reads runs at any level. The Dictate key types your own words anywhere.",
+                    comment: "Settings › Privacy: ⓘ text of App levels."
+                )) {
                     Text("App levels")
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))
@@ -473,11 +477,17 @@ struct AppAccessLevelEditor: View {
     }
 
     static func noBundleIdentifierMessage(applicationName: String) -> String {
-        "\(applicationName) has no app identifier, so it can't get a level."
+        String(
+            localized: "\(applicationName) has no app identifier, so it can't get a level.",
+            comment: "Settings › Privacy: why a chosen app wasn't added to App levels."
+        )
     }
 
     static func alreadyListedMessage(applicationName: String) -> String {
-        "\(applicationName) is already listed; change its level above."
+        String(
+            localized: "\(applicationName) is already listed; change its level above.",
+            comment: "Settings › Privacy: chosen app is already in App levels."
+        )
     }
 
     /// Adds the chosen app at Look only, the strictest; returns why it
@@ -496,7 +506,10 @@ struct AppAccessLevelEditor: View {
     /// and its picker raises it.
     private func presentChooseAppPanel() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Choose an app to set its level"
+        openPanel.title = String(
+            localized: "Choose an app to set its level",
+            comment: "Settings › Privacy: title of the app chooser for App levels."
+        )
         openPanel.directoryURL = URL(fileURLWithPath: "/Applications")
         openPanel.allowedContentTypes = [.applicationBundle]
         openPanel.allowsMultipleSelection = false

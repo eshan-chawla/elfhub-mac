@@ -31,17 +31,21 @@ nonisolated enum ElfNameProblem: Equatable, Sendable {
     var message: String {
         switch self {
         case .empty:
-            return "Give the Elf a name."
+            return String(localized: "Give the Elf a name.", comment: "Elf name field error: the name is empty.")
         case let .tooLong(characterLimit):
-            return "Keep the name to \(characterLimit) characters or fewer."
+            return String(localized: "Keep the name to \(characterLimit) characters or fewer.",
+                comment: "Elf name field error: the name is too long.")
         case .containsTagCharacters:
-            return "Names can't contain [, ] or :."
+            return String(localized: "Names can't contain [, ] or :.", comment: "Elf name field error: the name contains tag characters.")
         case let .reservedWord(reservedWord):
-            return "“\(reservedWord)” means something else to elfhub. Pick another name."
+            return String(localized: "“\(reservedWord)” means something else to elfhub. Pick another name.",
+                comment: "Elf name field error: the name is a word elfhub reserves.")
         case let .duplicateOf(elfName):
-            return "You already have an Elf called \(elfName)."
+            return String(localized: "You already have an Elf called \(elfName).",
+                comment: "Elf name field error: another Elf has this name.")
         case let .wholeWordPrefixOf(elfName):
-            return "It's the start of \(elfName)'s name, so saying it out loud may reach either Elf."
+            return String(localized: "It's the start of \(elfName)'s name, so saying it out loud may reach either Elf.",
+                comment: "Elf name field warning: the name starts another Elf's name.")
         }
     }
 }

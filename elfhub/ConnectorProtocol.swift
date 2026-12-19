@@ -78,6 +78,7 @@ nonisolated enum ConnectorError: LocalizedError, Equatable, Sendable {
     /// A local command's run listed this tool differently from the listing the user saw at Add or Refresh.
     case toolChangedSinceAdded(toolName: String)
 
+    // Not localized: these also go to the model as tool results (ConnectorTools).
     var errorDescription: String? {
         switch self {
         case .needsSignIn:
