@@ -149,6 +149,84 @@ struct StringCatalogTests {
         }
     }
 
+    // MARK: - The translations
+
+    /// The languages elfhub ships besides English. Adding one here makes every check below hold it to the same rules.
+    static let shippedTranslationLanguages: Set<String> = ["es", "hi"]
+
+    /// The plural forms a language must give where the English varies by count (CLDR's categories for whole
+    /// numbers; Spanish's "many", for a million and up, falls back to "other").
+    static func requiredPluralCategories(forLanguage language: String) -> Set<String> {
+        let languagesWithOnlyOtherForm: Set<String> = ["ja", "ko", "zh-Hans", "zh-Hant", "th", "vi", "id", "ms"]
+        return languagesWithOnlyOtherForm.contains(language) ? ["other"] : ["one", "other"]
+    }
+
+    @Test func everyTranslatableKeyHasEveryShippedLanguage() throws {
+        let catalogs = [try StringCatalogScanner.loadCatalog(), try StringCatalogScanner.loadCatalog(named: "InfoPlist.xcstrings")]
+        for catalog in catalogs {
+            for language in Self.shippedTranslationLanguages.sorted() {
+                let untranslatedKeys = catalog.entries.filter { $0.shouldTranslate && ($0.valuesByLanguage[language] ?? []).isEmpty }
+                #expect(untranslatedKeys.isEmpty, "\(language): \(untranslatedKeys.count) keys without a translation:\n\(untranslatedKeys.prefix(30).map(\.key).joined(separator: "\n"))")
+            }
+        }
+    }
+
+    /// Where the English varies by count, each language gives its own plural forms, every one of them.
+    @Test func pluralFormsAreCompleteInEveryLanguage() throws {
+        let catalogObject = try JSONSerialization.jsonObject(with: Data(contentsOf: StringCatalogScanner.catalogURL())) as? [String: Any] ?? [:]
+        let strings = catalogObject["strings"] as? [String: [String: Any]] ?? [:]
+        var incompleteTranslations: [String] = []
+        /// The plural categories a localization gives: its own, or (for a key with several arguments) each substitution's.
+        func pluralCategoriesByPart(of localization: [String: Any]) -> [String: Set<String>] {
+            var categoriesByPart: [String: Set<String>] = [:]
+            if let plural = (localization["variations"] as? [String: Any])?["plural"] as? [String: Any] {
+                categoriesByPart["count"] = Set(plural.keys)
+            }
+            let substitutions = localization["substitutions"] as? [String: Any] ?? [:]
+            for case let substitution as [String: Any] in substitutions.values {
+                let plural = (substitution["variations"] as? [String: Any])?["plural"] as? [String: Any] ?? [:]
+                categoriesByPart["substitution"] = (categoriesByPart["substitution"] ?? []).union(plural.keys)
+            }
+            return categoriesByPart
+        }
+        for (key, entry) in strings.sorted(by: { $0.key < $1.key }) where entry["shouldTranslate"] as? Bool != false {
+            let localizations = entry["localizations"] as? [String: Any] ?? [:]
+            let englishParts = pluralCategoriesByPart(of: localizations["en"] as? [String: Any] ?? [:])
+            guard !englishParts.isEmpty else { continue }
+            for (language, rawLocalization) in localizations where language != "en" {
+                let parts = pluralCategoriesByPart(of: rawLocalization as? [String: Any] ?? [:])
+                let required = Self.requiredPluralCategories(forLanguage: language)
+                if parts.isEmpty || parts.values.contains(where: { !required.isSubset(of: $0) }) {
+                    incompleteTranslations.append("[\(language)] \(key): \(parts.mapValues { $0.sorted() })")
+                }
+            }
+        }
+        #expect(incompleteTranslations.isEmpty, "Plural forms missing:\n\(incompleteTranslations.joined(separator: "\n"))")
+    }
+
+    /// The built app carries every shipped language (Xcode compiles the catalogs into an .lproj per language).
+    @Test func theAppBundleHasEveryShippedLanguage() {
+        #expect(Set(Bundle.main.localizations).isSuperset(of: Self.shippedTranslationLanguages), "\(Bundle.main.localizations)")
+        for language in Self.shippedTranslationLanguages {
+            let languageBundle = Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:))
+            #expect(languageBundle?.localizedString(forKey: "Cancel", value: "«missing»", table: nil) != "«missing»", "\(language)")
+        }
+    }
+
+    /// A translated count reads right: one and many, and a count beside another argument.
+    @Test func translatedPluralFormsAreUsedByTheApp() throws {
+        func formatted(_ key: String, language: String, _ arguments: CVarArg...) throws -> String {
+            let languageBundle = try #require(Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)))
+            let format = languageBundle.localizedString(forKey: key, value: nil, table: nil)
+            return String(format: format, locale: Locale(identifier: language), arguments: arguments)
+        }
+        #expect(try formatted("Keep the name to %lld characters or fewer.", language: "es", 1) == "Usa 1 carácter o menos para el nombre.")
+        #expect(try formatted("Keep the name to %lld characters or fewer.", language: "es", 40) == "Usa 40 caracteres o menos para el nombre.")
+        #expect(try formatted("%lld of %lld steps", language: "es", 1, 3) == "1 de 3 pasos")
+        #expect(try formatted("A message can carry %lld files at most.", language: "hi", 1).contains("1 फ़ाइल जा सकती है"))
+        #expect(try formatted("A message can carry %lld files at most.", language: "hi", 5).contains("5 फ़ाइलें जा सकती हैं"))
+    }
+
     // MARK: - Words the app matches
 
     /// Every word or phrase a matcher compares the user's words with: stop words, spoken and typed answers to a
@@ -220,6 +298,32 @@ struct StringCatalogTests {
         #expect(offendingTexts.isEmpty, """
             Translatable text names a word the app matches in English; pass it as an argument from the matcher instead:
             \(offendingTexts.joined(separator: "\n"))
+            """)
+    }
+
+    /// The same check on every translation: a translator who quoted the English word the app listens for ("stop",
+    /// “go”) instead of keeping its argument would promise a word that is matched only by luck; one who translated it
+    /// would promise a word that does nothing. Only quoted words are read here ("say"/"type" are English).
+    @MainActor
+    @Test func noTranslationQuotesAWordTheAppMatches() throws {
+        let quotedPattern = try NSRegularExpression(pattern: #"[“"«„]([^”"»“]+)[”"»“]"#)
+        var offendingTranslations: [String] = []
+        for entry in try StringCatalogScanner.loadCatalog().entries where entry.shouldTranslate {
+            for (language, values) in entry.valuesByLanguage where language != "en" {
+                for value in values {
+                    for match in quotedPattern.matches(in: value, range: NSRange(value.startIndex..., in: value)) {
+                        guard let quotedRange = Range(match.range(at: 1), in: value) else { continue }
+                        let quotedWords = String(value[quotedRange])
+                        if Self.isAMatchedWord(quotedWords) {
+                            offendingTranslations.append("[\(language)] “\(quotedWords)”: \(value)")
+                        }
+                    }
+                }
+            }
+        }
+        #expect(offendingTranslations.isEmpty, """
+            A translation quotes a word the app matches in English; keep the key's argument instead:
+            \(offendingTranslations.joined(separator: "\n"))
             """)
     }
 

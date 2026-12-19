@@ -6863,7 +6863,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "बिना पूछे काम करता है, सिवाय भेजने, डिलीट करने या किसी स्थायी चीज़ से पहले।"
+            "value" : "बिना पूछे करता है; सिर्फ़ भेजने, डिलीट या स्थायी बदलाव से पहले पूछता है।"
           }
         }
       }
@@ -12259,7 +12259,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los Elfs con Claude buscan en la llamada al modelo (aprox. 1¢ cada una); los demás usan DuckDuckGo."
+            "value" : "Los Elfs de Claude buscan en el modelo (~1¢ cada vez); otros, en DuckDuckGo."
           }
         },
         "hi" : {
@@ -17812,13 +17812,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las palabras terminadas entran en cada pausa y paran si haces clic en otro sitio."
+            "value" : "Las palabras terminadas entran en cada pausa y paran si haces clic fuera."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "पूरे हुए शब्द हर रुकाव पर लिखे जाते हैं, और कहीं और क्लिक करने पर रुक जाते हैं।"
+            "value" : "पूरे शब्द हर रुकाव पर आते हैं; कहीं और क्लिक करने पर रुकते हैं।"
           }
         }
       }
@@ -23096,7 +23096,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपका Elf सीधे पेज से पेज पढ़ सकता है। क्लिक के लिए अब भी पूछता है।"
+            "value" : "आपका Elf पेज सीधे पढ़ता है। क्लिक के लिए अब भी पूछता है।"
           }
         }
       }
@@ -26408,7 +26408,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कुछ भी पहले नहीं पूछता। रोकने के लिए Esc दबाएँ। elfhub बंद होने पर रीसेट हो जाता है।"
+            "value" : "पहले कुछ नहीं पूछता। रोकने को Esc दबाएँ। elfhub बंद होने पर रीसेट।"
           }
         }
       }
@@ -36259,7 +36259,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "शुरू करने के लिए टैप करें, बोलें, टाइप करने के लिए फिर टैप करें। दबाए रखना भी काम करता है।"
+            "value" : "टैप करें, बोलें, टाइप के लिए फिर टैप करें। दबाए रखना भी चलता है।"
           }
         }
       }
@@ -38028,13 +38028,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El agente de pantalla hace clic y escribe; el Elf sigue planificando con su propio modelo."
+            "value" : "El agente de pantalla hace clic y escribe; el Elf planifica con su modelo."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "स्क्रीन एजेंट क्लिक और टाइप करता है; Elf अब भी अपने मॉडल से प्लान करता है।"
+            "value" : "स्क्रीन एजेंट क्लिक और टाइप करता है; Elf अपने मॉडल से प्लान करता है।"
           }
         }
       }
@@ -46691,13 +46691,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu servicio de voz a texto solo termina las palabras al soltar la tecla, así que escribe entonces."
+            "value" : "Tu servicio de voz a texto termina las palabras al soltar; escribe entonces."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपका स्पीच-टू-टेक्स्ट की छोड़ने पर ही शब्द पूरे करता है, इसलिए तभी टाइप होता है।"
+            "value" : "आपका स्पीच-टू-टेक्स्ट की छोड़ने पर ही शब्द पूरे करता है, तभी टाइप होता है।"
           }
         }
       }

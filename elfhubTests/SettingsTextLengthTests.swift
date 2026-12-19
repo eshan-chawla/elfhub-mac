@@ -188,6 +188,54 @@ struct SettingsTextLengthTests {
         #expect(overLongTranslations.isEmpty, "Over-long translated Settings texts:\n\(overLongTranslations.joined(separator: "\n"))")
     }
 
+    /// The per-language check above measures every language the catalog has; this makes sure the shipped ones are
+    /// among them and really measured (a translation lost from the catalog would make the check pass on nothing).
+    @Test func theShippedLanguagesAreMeasured() throws {
+        let catalog = try StringCatalogScanner.loadCatalog()
+        #expect(catalog.languagesWithTranslations.isSuperset(of: StringCatalogTests.shippedTranslationLanguages))
+        let entriesByNormalizedKey = catalog.entriesByNormalizedKey()
+        let scannedTexts = try SettingsTextScanner.scannedTextsInAppSources()
+        for language in StringCatalogTests.shippedTranslationLanguages {
+            let measuredTextCount = scannedTexts.filter { entriesByNormalizedKey[$0.text]?.valuesByLanguage[language]?.isEmpty == false }.count
+            #expect(measuredTextCount == scannedTexts.count, "\(language): \(measuredTextCount) of \(scannedTexts.count) Settings texts translated")
+        }
+    }
+
+    /// Row details built in code (the pickers' and modes' short lines) are measured in every language too: each
+    /// English line found as a catalog key has its translations held to the same 14 words.
+    @Test func computedRowDetailsStayShortInEveryLanguage() throws {
+        var computedEnglishDetails: [String] = []
+        for transcriptionProviderChoice in TranscriptionProviderChoice.allCases {
+            computedEnglishDetails.append(SpeechRecognitionLanguageSettings.shortExplanation(for: transcriptionProviderChoice, chosenLanguageCode: nil))
+        }
+        computedEnglishDetails += ScreenActionExecutionMode.allCases.map { ScreenActionModeControls.shortExplanation(for: $0) }
+        computedEnglishDetails += WebSearchServicePreset.allCases.map(\.shortExplanation)
+        computedEnglishDetails += [BrowserExtensionDescriptions.settingsRowShort, ScreenAgentSettings.screenAgentShortExplanationDetail,
+                                   DictationSnippetsRow.emptySummaryShortText]
+        computedEnglishDetails += DictationKeyBehavior.allCases.map { DictationKeyBehaviorPicker.detailText(for: $0).shortText }
+        for typingTiming in DictationTypingTiming.allCases {
+            for canTypeAsYouSpeak in [false, true] {
+                computedEnglishDetails.append(DictationTypingTimingPicker.detailText(
+                    for: typingTiming, canTypeAsYouSpeakWithCurrentSpeechService: canTypeAsYouSpeak
+                ).shortText)
+            }
+        }
+        let entriesByKey = Dictionary(try StringCatalogScanner.loadCatalog().entries.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        var measuredDetailCount = 0
+        var overLongTranslations: [String] = []
+        for englishDetail in Set(computedEnglishDetails) {
+            guard let entry = entriesByKey[englishDetail] else { continue }
+            measuredDetailCount += 1
+            for (language, values) in entry.valuesByLanguage where language != "en" {
+                for value in values where SettingsTextScanner.wordCount(of: StringCatalogScanner.normalized(catalogKey: value)) > 14 {
+                    overLongTranslations.append("[\(language)] \(value)")
+                }
+            }
+        }
+        #expect(measuredDetailCount >= 10, "the computed details should be found in the catalog")
+        #expect(overLongTranslations.isEmpty, "Over-long translated row details:\n\(overLongTranslations.joined(separator: "\n"))")
+    }
+
     @Test func measuresATranslationByItsEnglishTextsLimit() {
         let englishDetail = SettingsTextScanner.ScannedText(fileName: "F.swift", lineNumber: 3, componentName: "SettingsToggleRow",
             argumentLabel: "detail", text: "Types \u{FFFC} words for you.")
