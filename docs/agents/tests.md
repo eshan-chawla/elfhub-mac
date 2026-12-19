@@ -1045,10 +1045,15 @@ One entry per test file, with what it covers.
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, a step call from an Elf decodes to nothing, the prompt hands over instead of acting and mentions no acting
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut)
-- `GuidedTourTests` (the tour: each missing setup passes over its demo with one line and its Settings page, a spend limit says so and
-  offers Skip, nothing moves on by itself, the consented step counts only a step that passed the gate and its example is an ordinary
-  step judged on the user's own words, the tour's code never sends, fills the composer or answers a card, leaving at any step stops its
-  turn and the tour chat's tasks and brings back the earlier chat, resume and Start over, dictation and task completion, Reduce Motion)
+- `GuidedTourTests` (the tour: each missing setup passes over its demo with one line and its Settings page — demo 1 needs sight, not
+  tools, demo 2 accepts the screen-work model, both need Screen Recording, dictation needs Accessibility —, a spend limit says so and
+  offers Skip, nothing moves on by itself, the consented step counts only a step from the tour chat's turn that passed the gate and its
+  example is an ordinary step judged on the user's own words, driving the whole tour with the real chat and consent gate sends nothing,
+  fills nothing and answers no card, the tour chat never opens over a streaming reply, leaving at any step stops its turn and only the
+  tasks its demos started, the real `GuidedTourWorkStopper` leaves a scheduled run's screen work, a Dictate take, another chat's reply
+  and card and the user's task running, Close tour cancels nothing, Esc leaves only when nothing else would take it, a pointer from
+  another chat or a take begun before the demo doesn't count, the earlier chat comes back only from the tour chat, resume and Start over,
+  dictation and task completion (only a task done; a failure says why), one primary button per step, Reduce Motion)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatAttachmentStoreTests` (a saved chat's files kept beside it by name and back after a relaunch, an unsaved chat's only in memory,
   turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only

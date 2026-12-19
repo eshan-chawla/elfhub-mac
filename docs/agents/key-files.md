@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,245 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,355 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -59,10 +59,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
   Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
   list) → your data with the "Take the tour" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
-- **`GuidedTutorialPane.swift`** (~350 lines) — The tour's page in the main window: the four demos' list (done, skipped, or not set up
-  with its reason, a "Set up" link and "Try it now" once it is), the introduction card (tokens, spend limits, Leave tour / Esc), the
-  current demo's card (the example phrase, shown only; the dictation field; a spend-limit stop with Skip; Skip, Next, Leave tour), the
-  finished card, and the real `TextChatView` under the card for the chat demos; the natural voice's download status.
+- **`GuidedTutorialPane.swift`** (~415 lines) — The tour's page in the main window: the four demos' list (done, skipped, or not set up
+  with its reason, a "Set up" link and "Try it now" once it is), the introduction card (tokens, spend limits, Leave tour; "Finish or stop
+  the reply first" when its chat can't open), the current demo's card (the example phrase, shown only; the dictation field with an
+  example sentence and its caption; a spend-limit stop with Skip; a failed task with Try again; Skip, Next — secondary under a chat demo,
+  whose Send is the one primary — Leave tour), the finished card, Esc's hidden shortcut (off unless `GuidedTourEscapeFacts.leavesTheTour`),
+  and the real `TextChatView` under the card for the chat demos; the natural voice's download status.
 - **`MainElfMemory.swift`** (~520 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
   `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions, how a failure
   is sorted and how long it waits) and `MainElfMemoryKeeper` (the timer, the checks, the backoff and the change-log write).
@@ -184,12 +186,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
-- **`GuidedTutorialController.swift`** (~610 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
+- **`GuidedTutorialController.swift`** (~850 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
   a background task), `GuidedTourSetupFacts.availability` (not set up with a one-line reason and its Settings page, or at a spend limit),
-  `GuidedTourProgress` and its UserDefaults store (resume), `GuidedTourHost` (the app's closures: open the tour's chat, stop in-flight
-  work, cancel a task, reopen the earlier chat, the pill hint), and `GuidedTutorialController`, which moves only on the user's press and
-  completes a demo from what it watches: a pointer placed, `ScreenActionCoordinator.consentedStepPerformed`, a Dictate take that changed
-  its field, a task from the tour's chat that reported.
+  `GuidedTourProgress` (with the tasks its demos started) and its UserDefaults store (resume), `GuidedTourHost` (the app's closures: open
+  the tour's chat, stop the tour's work, reopen the earlier chat or drop a waiting reopening, the current turn's chat, a Dictate take,
+  the pill hint), `GuidedTourWorkStopper` (what leaving stops: the tour chat's reply, that turn's screen work and cards, the tour's
+  tasks — nothing else), `GuidedTourEscapeFacts`, `GuidedTourCardLayout`, and `GuidedTutorialController`, which moves only on the user's
+  press and completes a demo from what it watches, for the tour's own chat only: a pointer placed in its turn,
+  `ScreenActionCoordinator.consentedStepPerformed` for its turn, a Dictate take begun during the demo that changed its field, a task it
+  started that finished as done (a failed one shows why, with Try again).
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
@@ -659,7 +664,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
   time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
   `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~3,195 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~3,245 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
   a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and

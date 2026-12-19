@@ -2593,13 +2593,16 @@
       "comment" : "Menu bar panel hint in text-only mode."
     },
     "Click here, hold %@ and say something." : {
-      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+      "comment" : "Shown by OnboardingPane in MainAppOnboardingViews.swift."
     },
     "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select." : {
       "comment" : "Browser extension install: second loading step."
     },
     "Click the field below, hold %@ and say a sentence. Your words are typed into the field; nothing is sent and Return is never pressed." : {
       "comment" : "Guided tour: instruction for the dictation demo."
+    },
+    "Click the field, hold %@ and say something." : {
+      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
     },
     "Click the Finder's Go menu." : {
       "comment" : "Guided tour: example request the user can make."
@@ -3625,6 +3628,9 @@
     "Finish and take the tour" : {
       "comment" : "Onboarding: last step's button when the tour is ticked."
     },
+    "Finish or stop the reply first." : {
+      "comment" : "Guided tour: shown when the tour can't open its chat because a reply is still streaming."
+    },
     "Finish setting up elfhub first, then run this Shortcut again." : {
       "comment" : "Shortcuts result when onboarding isn't finished."
     },
@@ -4098,6 +4104,9 @@
     },
     "I trust this sign-in page" : {
       "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift."
+    },
+    "I'll be there around six, so start without me." : {
+      "comment" : "Guided tour: example sentence shown in the empty dictation field."
     },
     "Identity" : {
       "comment" : "Elf page: section heading."
@@ -4952,11 +4961,20 @@
     "Needs a language model that can use tools." : {
       "comment" : "Guided tour: why a demo can't run yet."
     },
+    "Needs a language model." : {
+      "comment" : "Guided tour: why a demo can't run yet."
+    },
+    "Needs a model that can see the screen and use tools." : {
+      "comment" : "Guided tour: why a demo can't run yet."
+    },
     "Needs a model that can see the screen." : {
       "comment" : "Guided tour: why a demo can't run yet."
     },
     "needs accessibility permission" : {
       "comment" : "Menu bar panel: detail of the Take actions switch without Accessibility."
+    },
+    "Needs Accessibility permission to type your words." : {
+      "comment" : "Guided tour: why a demo can't run yet."
     },
     "Needs Accessibility permission." : {
       "comment" : "Guided tour: why a demo can't run yet."
@@ -4972,6 +4990,9 @@
     },
     "Needs more memory than this Mac has to run comfortably." : {
       "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift."
+    },
+    "Needs Screen Recording permission." : {
+      "comment" : "Guided tour: why a demo can't run yet."
     },
     "Needs setup" : {
       "comment" : "Settings › Models: badge on a model layer that isn't set up."
@@ -5016,7 +5037,7 @@
       "comment" : "Skill editor sheet title for a new skill."
     },
     "Next" : {
-      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+      "comment" : "Tour: moves on once the demo worked."
     },
     "Next %@" : {
       "comment" : "Scheduled card: when a schedule runs next; a date and time."
@@ -6206,7 +6227,7 @@
       "comment" : "Kept lesson: button that resumes the replay."
     },
     "Resume the tour" : {
-      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift."
+      "comment" : "Tour: introduction button when a left tour is picked up again."
     },
     "Revert" : {
       "comment" : "Shown by ElfMarkdownFileSection in ElfHubViews.swift."
@@ -6398,7 +6419,7 @@
     "Say a phrase while dictating to type the text you saved for it." : {
       "comment" : "Settings › Dictation: Spoken snippets row while none is saved."
     },
-    "Say it or type it yourself. Your Elf shows where it will click, asks first when a step needs your yes, and Esc stops it." : {
+    "Say it or type it yourself. Your Elf shows where it will click and asks first when a step needs your yes. Esc stops the step; the tour stays open." : {
       "comment" : "Guided tour: instruction for the one-step action demo."
     },
     "Say what it should do." : {
@@ -6727,7 +6748,7 @@
       "comment" : "Shown by ElfSkillsSection in ElfHubViews.swift."
     },
     "Skip" : {
-      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+      "comment" : "Tour: passes over a demo that can't run now."
     },
     "Skipped" : {
       "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
@@ -6867,7 +6888,7 @@
       "comment" : "Elf settings: why a typed command pattern of only * wasn't added."
     },
     "Start the tour" : {
-      "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift."
+      "comment" : "Tour: introduction button that starts the demos."
     },
     "Started “%@”. Its report will appear in elfhub." : {
       "comment" : "Shortcuts result of Run schedule now after a task started."
@@ -7451,6 +7472,9 @@
     },
     "The speech service didn't answer in time." : {
       "comment" : "Status pill when the speech service didn't connect in time."
+    },
+    "The task stopped before it finished." : {
+      "comment" : "Guided tour: background task demo, when the task failed or was stopped without a reason."
     },
     "the token couldn't be saved in the Keychain, so the connector wasn't added." : {
       "comment" : "Settings › Connectors add card: saving the token failed."

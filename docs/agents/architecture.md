@@ -110,15 +110,26 @@
   Dictate take changed it; the text stays in memory), and a background task ("In the background, find three facts about otters."; done
   when a task from the tour's chat reports). The chat demos happen in the tour's own chat (a new chat, kept with the others, the real
   `TextChatView` under the card). The introduction says the demos use a few tokens through the user's services and spend limits and that
-  the tour can be left at any step. A demo whose feature isn't set up (`GuidedTourSetupFacts`: a language model with tools; one that sees
-  the screen; action mode and Accessibility; voice input, the microphone, speech-to-text and a Dictate key) is passed over with a one-line
+  the tour can be left at any step. Its chat opens only as a new, empty chat (or the saved tour chat): while a reply streams the
+  introduction says "Finish or stop the reply first." A demo whose feature isn't set up (`GuidedTourSetupFacts`: asking about the screen
+  needs a model that sees and Screen Recording — a model without tools points with tags; the step needs a model with tools, a model that
+  can do the screen work (`ScreenAgentSettings.configuration`), Screen Recording, action mode and Accessibility; the dictation voice
+  input, the microphone, Accessibility, speech-to-text and a Dictate key; the task a model with tools) is passed over with a one-line
   reason and a "Set up" link to its Settings page, and offers "Try it now" once set up; one at its spend limit (checked quietly) says so
-  and offers Skip. Nothing moves on by itself: Next (once the demo worked), Skip and Leave tour (Esc) on every card. The tour only shows
-  its example phrases: it never sends a message, fills the composer, answers a card or hands words to `ConsentPolicy`. Leaving stops the
-  turn (as Esc does, also running screen steps and a waiting consent card, withdrawn), cancels tasks from the tour's chat still running,
-  clears the field and reopens the chat from before (once a stopped reply settled); progress (`guidedTourProgress` in UserDefaults:
-  demo outcomes, the current demo, the tour's chat) is kept so Settings › General › More › Tour offers "Resume the tour" and "Start
-  over"; Close tour at the end forgets it. While it runs it has a Tour row in the sidebar.
+  and offers Skip. A demo counts only for the tour's own chat: a pointer from its turn, a consented step from its turn, a Dictate take
+  begun during the demo, a task it started that finished as done (a failed or stopped one says why, with Try again and Skip). Nothing
+  moves on by itself: Next (once the demo worked; secondary under a chat demo, whose Send is the one primary), Skip and Leave tour on
+  every card. Esc leaves (or closes) the tour only when it would stop nothing else — no reply streaming, no guidance on screen, no take
+  recording, no card waiting, no screen-agent run (`GuidedTourEscapeFacts`); otherwise Esc stops those as anywhere and the tour stays.
+  The tour only shows its example phrases: it never sends a message, fills the composer, answers a card or hands words to
+  `ConsentPolicy`. Leaving stops only the tour's own work (`GuidedTourWorkStopper`, not Esc's stop-everything): the tour chat's reply
+  (typed or spoken) with its voice and marks, that turn's screen-agent run and its cards (`ScreenActionCoordinator` knows the chat each
+  turn was asked in), and the tasks the tour saw its demos start; another chat's reply or card, a background or scheduled run's screen
+  work, a Dictate take and the user's tasks carry on. It clears the field and reopens the chat from before once a stopped reply settled,
+  only while the tour's chat is still on screen (a new tour drops a reopening still waiting). Close tour at the end cancels nothing: the
+  tour's chat and its tasks stay with the user's. Progress (`guidedTourProgress` in UserDefaults: demo outcomes, the current demo, the
+  tour's chat, the tasks it started) is kept so Settings › General › More › Tour offers "Resume the tour" and "Start over"; Close tour
+  forgets it. While it runs it has a Tour row in the sidebar.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —
