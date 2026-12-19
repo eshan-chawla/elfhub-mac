@@ -156,6 +156,38 @@ enum StringCatalogScanner {
             .replacingOccurrences(of: placeholderMarker, with: "%")
     }
 
+    // MARK: - The compiler's keys
+
+    /// The keys the compiler recorded for the app's sources in the build these tests run from: one `.stringsdata`
+    /// per source file, with each key's exact format string (`%lld`, `%@`), so a changed specifier shows. The test
+    /// host is `<Build>/Products/<Configuration>/elfhub.app`; its intermediates are beside the products. A file
+    /// left from a source that is gone is skipped, and App Shortcut phrases belong to their own catalog.
+    static func compilerKeysForTheAppSources(appBundleURL: URL = Bundle.main.bundleURL) -> [String: [UsedKey]] {
+        let buildFolderURL = appBundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let configurationName = appBundleURL.deletingLastPathComponent().lastPathComponent
+        let objectsFolderURL = buildFolderURL
+            .appendingPathComponent("Intermediates.noindex/elfhub.build/\(configurationName)/elfhub.build/Objects-normal")
+        guard let enumerator = FileManager.default.enumerator(at: objectsFolderURL, includingPropertiesForKeys: nil) else { return [:] }
+        var usedKeysByKey: [String: [UsedKey]] = [:]
+        for case let fileURL as URL in enumerator
+        where fileURL.pathExtension == "stringsdata" && fileURL.lastPathComponent != "ExtractedAppShortcutsMetadata.stringsdata" {
+            guard let data = try? Data(contentsOf: fileURL),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let sourceFilePath = object["source"] as? String,
+                  FileManager.default.fileExists(atPath: sourceFilePath),
+                  let tables = object["tables"] as? [String: [[String: Any]]],
+                  let entries = tables["Localizable"] else { continue }
+            let sourceFileName = URL(fileURLWithPath: sourceFilePath).lastPathComponent
+            for entry in entries {
+                guard let key = entry["key"] as? String else { continue }
+                let location = entry["location"] as? [String: Any]
+                let usedKey = UsedKey(fileName: sourceFileName, lineNumber: location?["startingLine"] as? Int ?? 1, text: key)
+                usedKeysByKey[key, default: []].append(usedKey)
+            }
+        }
+        return usedKeysByKey
+    }
+
     // MARK: - The sources
 
     static func usedKeys(inSource source: String, fileName: String) -> [UsedKey] {

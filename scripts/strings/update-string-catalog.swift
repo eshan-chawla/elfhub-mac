@@ -47,7 +47,8 @@ while argumentIndex < CommandLine.arguments.count {
 
 // MARK: - The compiler's .stringsdata files
 
-/// Only the app target's own files: packages and the test targets are built into the same folder.
+/// Only the app target's own files: packages and the test targets are built into the same folder. A file left
+/// from a source that was deleted or renamed is skipped, so its keys go stale instead of staying.
 func appStringsDataFileURLs() -> [URL] {
     let intermediatesURL = derivedDataURL.appendingPathComponent("Build/Intermediates.noindex/elfhub.build")
     guard let enumerator = FileManager.default.enumerator(at: intermediatesURL, includingPropertiesForKeys: nil) else { return [] }
@@ -60,6 +61,10 @@ func appStringsDataFileURLs() -> [URL] {
         guard pathComponents.count >= 5,
               pathComponents[pathComponents.count - 3] == "Objects-normal",
               pathComponents[pathComponents.count - 4] == "elfhub.build" else { continue }
+        guard let data = try? Data(contentsOf: fileURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sourceFilePath = object["source"] as? String,
+              FileManager.default.fileExists(atPath: sourceFilePath) else { continue }
         fileURLs.append(fileURL)
     }
     return fileURLs.sorted { $0.path < $1.path }

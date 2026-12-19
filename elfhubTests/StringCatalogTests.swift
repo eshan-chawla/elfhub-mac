@@ -61,6 +61,26 @@ struct StringCatalogTests {
                 == StringCatalogScanner.formatSpecifierConversions(in: "Changed by %@, and %lld."))
     }
 
+    /// The compiler's keys come with their exact specifiers, and a `.stringsdata` left from a deleted source is skipped.
+    @Test func readsTheCompilersExactKeysAndSkipsGoneSources() throws {
+        let buildFolderURL = FileManager.default.temporaryDirectory.appendingPathComponent("stringsdata-\(UUID().uuidString)/Build")
+        defer { try? FileManager.default.removeItem(at: buildFolderURL.deletingLastPathComponent()) }
+        let appBundleURL = buildFolderURL.appendingPathComponent("Products/Debug/elfhub.app")
+        let objectsFolderURL = buildFolderURL.appendingPathComponent("Intermediates.noindex/elfhub.build/Debug/elfhub.build/Objects-normal/arm64")
+        try FileManager.default.createDirectory(at: objectsFolderURL, withIntermediateDirectories: true)
+        func writeStringsData(named fileName: String, sourcePath: String, key: String) throws {
+            let object: [String: Any] = [
+                "source": sourcePath, "version": 1,
+                "tables": ["Localizable": [["key": key, "comment": "x", "location": ["startingLine": 3, "startingColumn": 1]]]],
+            ]
+            try JSONSerialization.data(withJSONObject: object).write(to: objectsFolderURL.appendingPathComponent(fileName))
+        }
+        try writeStringsData(named: "Here.stringsdata", sourcePath: #filePath, key: "%lld files")
+        try writeStringsData(named: "Gone.stringsdata", sourcePath: "/nonexistent/Gone.swift", key: "Gone text")
+        let compilerKeys = StringCatalogScanner.compilerKeysForTheAppSources(appBundleURL: appBundleURL)
+        #expect(Set(compilerKeys.keys) == ["%lld files"], "exact, so “%@ files” would not match it")
+    }
+
     // MARK: - The app's catalog
 
     @Test func everyLocalizedLiteralInTheSourcesIsInTheCatalog() throws {
@@ -78,14 +98,28 @@ struct StringCatalogTests {
         #expect(try StringCatalogScanner.loadCatalog().entries.count >= 500)
     }
 
+    /// Exact keys, as the compiler wrote them for this build: a key whose specifier changed type (`%@` to `%lld`) is
+    /// missing here even though the source scan, which reads every specifier alike, finds it.
+    @Test func everyKeyTheCompilerFoundIsInTheCatalogExactly() throws {
+        let compilerKeys = StringCatalogScanner.compilerKeysForTheAppSources()
+        try #require(!compilerKeys.isEmpty, "No .stringsdata beside the test host; the app is built with SWIFT_EMIT_LOC_STRINGS = YES.")
+        let catalogKeys = Set(try StringCatalogScanner.loadCatalog().entries.map(\.key))
+        let missingKeys = compilerKeys.filter { !catalogKeys.contains($0.key) }.flatMap(\.value)
+        #expect(missingKeys.isEmpty, """
+            Not in elfhub/Localizable.xcstrings as the compiler writes them (run swift scripts/strings/update-string-catalog.swift):
+            \(missingKeys.map(\.reportLine).sorted().joined(separator: "\n"))
+            """)
+    }
+
+    /// Stale is judged from the compiler's own keys for this build, not from a mark the sync script leaves.
     @Test func noCatalogEntryIsStale() throws {
-        let catalog = try StringCatalogScanner.loadCatalog()
-        let allLiterals = try StringCatalogScanner.allLiteralsInAppSources()
-        let staleKeys = catalog.entries.filter { entry in
-            entry.extractionState == "stale" || !allLiterals.contains(StringCatalogScanner.normalized(catalogKey: entry.key))
+        let compilerKeys = StringCatalogScanner.compilerKeysForTheAppSources()
+        try #require(!compilerKeys.isEmpty, "No .stringsdata beside the test host; the app is built with SWIFT_EMIT_LOC_STRINGS = YES.")
+        let staleKeys = try StringCatalogScanner.loadCatalog().entries.filter { entry in
+            entry.extractionState == "stale" || compilerKeys[entry.key] == nil
         }
         #expect(staleKeys.isEmpty, """
-            Catalog entries whose text is no longer in the sources:
+            Catalog entries no source uses any more (run swift scripts/strings/update-string-catalog.swift, or move a translation):
             \(staleKeys.map(\.key).joined(separator: "\n"))
             """)
     }
