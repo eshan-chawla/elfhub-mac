@@ -24,6 +24,8 @@ final class TextChatViewModel: ObservableObject {
     /// The conversation on screen. Starts empty; it's saved once it has a message.
     @Published private(set) var activeConversation = ChatConversation()
     @Published private(set) var isResponding = false
+    /// The chat the reply now streaming (or the last one) answers in.
+    private(set) var respondingConversationIdentifier: UUID?
     /// An action on screen is waiting for a yes or no, which can be typed —
     /// even while a run is responding.
     @Published private(set) var isScreenActionWaitingForAnswer = false
@@ -688,6 +690,7 @@ final class TextChatViewModel: ObservableObject {
         }
         let attachmentPayloads = attachmentsToSend.map { ChatAttachmentPayload(attachment: $0.attachment, data: $0.data) }
         isResponding = true
+        respondingConversationIdentifier = recordedExchange.conversationIdentifier
         // Typed in main's chat to a side elf: show its chat, where the
         // question and the reply now are.
         if recordedExchange.conversationIdentifier != activeConversation.id, let sideElfIdentifier = recordedExchange.speakingElfIdentifier {
@@ -770,6 +773,16 @@ final class TextChatViewModel: ObservableObject {
     func stopCurrentReply() {
         guard isResponding else { return }
         currentTask?.cancel()
+    }
+
+    /// Stops the typed reply only when it answers in that chat (leaving the
+    /// tour stops the tour chat's reply, never another chat's). True when
+    /// one was stopped.
+    @discardableResult
+    func stopCurrentReply(inConversationWithIdentifier conversationIdentifier: UUID) -> Bool {
+        guard isResponding, respondingConversationIdentifier == conversationIdentifier else { return false }
+        currentTask?.cancel()
+        return true
     }
 
     // MARK: Recording exchanges (typed and spoken)

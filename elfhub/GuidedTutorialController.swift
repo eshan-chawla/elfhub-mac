@@ -228,6 +228,25 @@ struct GuidedTourProgress: Codable, Equatable {
     var outcomes: [GuidedTourDemo: GuidedTourDemoOutcome] = [:]
     /// The tour's own chat, reopened on resume while it still exists.
     var tourConversationIdentifier: UUID? = nil
+    /// Background tasks the demos started (new tasks from the tour's chat),
+    /// recorded as they appear: the only tasks leaving the tour cancels.
+    var tourStartedTaskIdentifiers: [UUID] = []
+}
+
+extension GuidedTourProgress {
+    private enum CodingKeys: String, CodingKey {
+        case hasPassedIntroduction, currentDemo, outcomes, tourConversationIdentifier, tourStartedTaskIdentifiers
+    }
+
+    /// Progress saved before tasks were recorded has none.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hasPassedIntroduction = try container.decode(Bool.self, forKey: .hasPassedIntroduction)
+        currentDemo = try container.decodeIfPresent(GuidedTourDemo.self, forKey: .currentDemo)
+        outcomes = try container.decode([GuidedTourDemo: GuidedTourDemoOutcome].self, forKey: .outcomes)
+        tourConversationIdentifier = try container.decodeIfPresent(UUID.self, forKey: .tourConversationIdentifier)
+        tourStartedTaskIdentifiers = try container.decodeIfPresent([UUID].self, forKey: .tourStartedTaskIdentifiers) ?? []
+    }
 }
 
 /// Keeps `GuidedTourProgress` in UserDefaults (a throwaway suite in tests).
@@ -261,14 +280,41 @@ struct GuidedTourHost {
     /// empty one — and returns its identifier; nil while a reply streams,
     /// when no chat can be switched to.
     var openTourConversation: (_ savedTourConversationIdentifier: UUID?) -> UUID? = { savedIdentifier in savedIdentifier ?? UUID() }
-    /// Stops a turn (spoken or typed), speech, screen steps and a waiting
-    /// consent card, a Dictate take, and the pointer and marks.
-    var stopInFlightWork: () -> Void = {}
-    var cancelTask: (_ taskIdentifier: UUID) -> Void = { _ in }
+    /// Stops only what the tour's chat started: its reply, that turn's
+    /// screen-agent run and cards, and these tasks (`GuidedTourWorkStopper`).
+    var stopTheToursWork: (_ tourConversationIdentifier: UUID, _ tourTaskIdentifiers: [UUID]) -> Void = { _, _ in }
     /// Reopens the chat that was open before the tour (a new one when it was
     /// never saved), once a stopped reply has settled.
     var reopenConversation: (_ conversationIdentifier: UUID?) -> Void = { _ in }
     var showStatusPillHint: (String) -> Void = { _ in }
+}
+
+/// What leaving the tour stops, and nothing else: the reply in the tour's
+/// chat (typed or spoken), that turn's screen-agent run and its waiting
+/// cards, and the tasks the tour saw its demos start. Another chat's reply
+/// and cards, a background or scheduled run's screen work, a Dictate take
+/// and the user's own tasks carry on. Not Esc's stop-everything.
+@MainActor
+struct GuidedTourWorkStopper {
+    let screenActionCoordinator: ScreenActionCoordinator
+    let textChatViewModel: TextChatViewModel
+    let elfTaskScheduler: ElfTaskScheduler
+    /// Cancels the spoken turn in flight when its question went into that
+    /// chat; true when one was (CompanionManager owns spoken turns).
+    var stopSpokenTurn: (_ conversationIdentifier: UUID) -> Bool = { _ in false }
+
+    /// True when a reply in the tour's chat was stopped, so its voice and
+    /// marks can go too.
+    @discardableResult
+    func stopTheToursWork(tourConversationIdentifier: UUID, tourTaskIdentifiers: [UUID]) -> Bool {
+        screenActionCoordinator.stopScreenWork(ofTurnInConversationWithIdentifier: tourConversationIdentifier)
+        let stoppedTypedReply = textChatViewModel.stopCurrentReply(inConversationWithIdentifier: tourConversationIdentifier)
+        let stoppedSpokenTurn = stopSpokenTurn(tourConversationIdentifier)
+        for tourTaskIdentifier in tourTaskIdentifiers {
+            elfTaskScheduler.cancel(taskIdentifier: tourTaskIdentifier)
+        }
+        return stoppedTypedReply || stoppedSpokenTurn
+    }
 }
 
 /// A background task as the tour sees it.
@@ -345,9 +391,12 @@ final class GuidedTutorialController: ObservableObject {
     /// A take ended without changing the field yet: its words may still be
     /// on their way into it.
     private var isWaitingForDictatedWords = false
-    /// Tasks from the tour's chat seen running during this visit; only one of
-    /// these that reports counts, and leaving cancels those still running.
-    private var runningTourTaskIdentifiers: Set<UUID> = []
+    /// Each task's latest status, from the scheduler's list.
+    private var latestTaskStatusByIdentifier: [UUID: ElfTaskStatus] = [:]
+    /// Tasks that existed when the tour's chat opened: never the demo's own.
+    private var taskIdentifiersSeenBeforeTheTourChatOpened: Set<UUID> = []
+    /// The tour's tasks already seen finished, so each counts at most once.
+    private var tourTaskIdentifiersSeenFinished: Set<UUID> = []
 
     init(
         companionEventBus: CompanionEventBus,
@@ -518,24 +567,38 @@ final class GuidedTutorialController: ObservableObject {
         isActive = false
     }
 
-    /// Close tour, after the last demo: as leaving, and the progress is forgotten.
+    /// Close tour, after the last demo: nothing is cancelled — the tour's
+    /// chat and its tasks stay with the user's — the chat from before comes
+    /// back, and the progress is forgotten.
     func finishTour() {
         guard isActive else { return }
-        stopTheToursWork()
+        if hasOpenedTheTourConversation {
+            host.reopenConversation(conversationOpenBeforeTheTour)
+        }
+        forgetThisVisit()
         progressStore.clear()
         progress = GuidedTourProgress()
         isActive = false
     }
 
+    /// Stops only what the tour started, then brings back the chat from before.
     private func stopTheToursWork() {
-        if hasOpenedTheTourConversation {
-            host.stopInFlightWork()
-            for runningTourTaskIdentifier in runningTourTaskIdentifiers.sorted(by: { $0.uuidString < $1.uuidString }) {
-                host.cancelTask(runningTourTaskIdentifier)
-            }
+        if hasOpenedTheTourConversation, let tourConversationIdentifier = progress.tourConversationIdentifier {
+            host.stopTheToursWork(tourConversationIdentifier, tourStartedTasksStillRunning())
             host.reopenConversation(conversationOpenBeforeTheTour)
         }
-        runningTourTaskIdentifiers = []
+        forgetThisVisit()
+    }
+
+    private func tourStartedTasksStillRunning() -> [UUID] {
+        progress.tourStartedTaskIdentifiers.filter { tourTaskIdentifier in
+            guard let latestStatus = latestTaskStatusByIdentifier[tourTaskIdentifier] else { return false }
+            return !latestStatus.isFinished
+        }
+    }
+
+    private func forgetThisVisit() {
+        tourTaskIdentifiersSeenFinished = []
         hasOpenedTheTourConversation = false
         isWaitingToOpenTheTourConversation = false
         tourConversationProblem = nil
@@ -589,14 +652,24 @@ final class GuidedTutorialController: ObservableObject {
     }
 
     private func noteTaskSnapshots(_ taskSnapshots: [GuidedTourTaskSnapshot]) {
-        guard isActive, let tourConversationIdentifier = progress.tourConversationIdentifier else { return }
+        latestTaskStatusByIdentifier = Dictionary(
+            taskSnapshots.map { taskSnapshot in (taskSnapshot.taskIdentifier, taskSnapshot.status) },
+            uniquingKeysWith: { _, newerStatus in newerStatus }
+        )
+        guard isActive, hasOpenedTheTourConversation,
+              let tourConversationIdentifier = progress.tourConversationIdentifier else { return }
         for taskSnapshot in taskSnapshots where taskSnapshot.originConversationIdentifier == tourConversationIdentifier {
-            if !taskSnapshot.status.isFinished {
-                runningTourTaskIdentifiers.insert(taskSnapshot.taskIdentifier)
-                continue
+            let taskIdentifier = taskSnapshot.taskIdentifier
+            // A new task from the tour's chat, seen before it finished: the demo started it.
+            if !progress.tourStartedTaskIdentifiers.contains(taskIdentifier),
+               !taskIdentifiersSeenBeforeTheTourChatOpened.contains(taskIdentifier),
+               !taskSnapshot.status.isFinished {
+                progress.tourStartedTaskIdentifiers.append(taskIdentifier)
+                saveProgress()
             }
-            // Only a task seen running during this visit counts once it reports.
-            guard runningTourTaskIdentifiers.remove(taskSnapshot.taskIdentifier) != nil,
+            guard progress.tourStartedTaskIdentifiers.contains(taskIdentifier),
+                  taskSnapshot.status.isFinished,
+                  tourTaskIdentifiersSeenFinished.insert(taskIdentifier).inserted,
                   taskSnapshot.status != .cancelled,
                   currentDemo == .backgroundTask, !isCurrentDemoDone else { continue }
             markTheCurrentDemoDone()
@@ -626,6 +699,12 @@ final class GuidedTutorialController: ObservableObject {
         tourConversationProblem = nil
         progress.tourConversationIdentifier = tourConversationIdentifier
         hasOpenedTheTourConversation = true
+        taskIdentifiersSeenBeforeTheTourChatOpened = Set(latestTaskStatusByIdentifier.keys)
+            .subtracting(progress.tourStartedTaskIdentifiers)
+        // A task of the tour's that finished while it was away doesn't count now.
+        tourTaskIdentifiersSeenFinished = Set(progress.tourStartedTaskIdentifiers.filter { tourTaskIdentifier in
+            latestTaskStatusByIdentifier[tourTaskIdentifier]?.isFinished == true
+        })
         return true
     }
 

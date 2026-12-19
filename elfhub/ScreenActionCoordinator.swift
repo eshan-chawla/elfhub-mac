@@ -706,6 +706,9 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// The newest turn. Only its actions may be armed or fired.
     private var currentTurnToken: ScreenActionTurnToken?
+    /// The chat the newest turn was asked in; nil for a background run's
+    /// screen work or a turn outside a chat.
+    private(set) var currentTurnConversationIdentifier: UUID?
 
     /// How long the pointer sits on a target before the action fires, so the
     /// user always sees where it will land.
@@ -717,12 +720,26 @@ final class ScreenActionCoordinator: ObservableObject {
     /// previous turn was doing, drops its unanswered card, and makes this the
     /// only turn whose actions may run — so a voice turn and a chat turn that
     /// overlap can never both act.
-    func beginTurn() -> ScreenActionTurnToken {
+    func beginTurn(conversationIdentifier: UUID? = nil) -> ScreenActionTurnToken {
         cancelPendingActions(speakDenial: false)
         stopRunningActions(spokenReason: nil)
         let turnToken = ScreenActionTurnToken()
         currentTurnToken = turnToken
+        currentTurnConversationIdentifier = conversationIdentifier
         return turnToken
+    }
+
+    /// Whether this turn is still the one whose actions may run.
+    func isCurrentTurn(_ turnToken: ScreenActionTurnToken) -> Bool {
+        currentTurnToken == turnToken
+    }
+
+    /// Leaving the tour: the screen work of the turn asked in that chat stops
+    /// — its run, its steps and its waiting card — while another chat's turn,
+    /// or a background run that has taken the screen since, carries on.
+    func stopScreenWork(ofTurnInConversationWithIdentifier conversationIdentifier: UUID) {
+        guard currentTurnToken != nil, currentTurnConversationIdentifier == conversationIdentifier else { return }
+        stopComputerUseRuns()
     }
 
     // MARK: - Arming
@@ -1575,6 +1592,7 @@ final class ScreenActionCoordinator: ObservableObject {
         cancelPendingActions(speakDenial: false)
         stopRunningActions(spokenReason: nil)
         currentTurnToken = nil
+        currentTurnConversationIdentifier = nil
     }
 
     /// Whether the user used the mouse or keyboard after the run's last

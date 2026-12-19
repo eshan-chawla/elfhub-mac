@@ -484,8 +484,9 @@ final class CompanionManager: ObservableObject {
                 openTourConversation: { [weak self] savedTourConversationIdentifier in
                     self?.textChatViewModel.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier)
                 },
-                stopInFlightWork: { [weak self] in self?.stopTheToursInFlightWork() },
-                cancelTask: { [weak self] taskIdentifier in self?.elfTaskScheduler.cancel(taskIdentifier: taskIdentifier) },
+                stopTheToursWork: { [weak self] tourConversationIdentifier, tourTaskIdentifiers in
+                    self?.stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: tourTaskIdentifiers)
+                },
                 reopenConversation: { [weak self] conversationIdentifier in
                     self?.reopenConversationAfterTheTour(conversationIdentifier)
                 },
@@ -2087,6 +2088,9 @@ final class CompanionManager: ObservableObject {
     /// (rather than clearing currentResponseTask) so a cancelled older turn
     /// finishing late can't mark a newer turn as done.
     private var inFlightResponseIdentifier: UUID?
+    /// The chat the spoken turn in flight was recorded in (leaving the tour
+    /// stops a spoken turn only when it's in the tour's chat).
+    private var inFlightSpokenTurnConversationIdentifier: UUID?
 
     private var shortcutTransitionCancellable: AnyCancellable?
     private var dictationShortcutEventCancellable: AnyCancellable?
@@ -2562,13 +2566,41 @@ final class CompanionManager: ObservableObject {
         )
     }
 
-    /// Leaving the tour stops what its demos started, as Esc does, and also
-    /// running screen steps and a consent card still waiting (never answered
-    /// with a yes: the card is withdrawn).
-    private func stopTheToursInFlightWork() {
-        screenActionCoordinator.cancelPendingActions(reason: nil, speakDenial: false)
-        screenActionCoordinator.stopRunningActions(spokenReason: nil)
-        stopEverythingOnEscape()
+    /// Leaving the tour stops only what the tour's chat started
+    /// (`GuidedTourWorkStopper`): its reply, that turn's screen work and
+    /// cards, and the tasks the tour saw it start. A reply it stopped also
+    /// loses its voice and its pointer and marks, as Esc's would.
+    private func stopTheToursWork(tourConversationIdentifier: UUID, tourTaskIdentifiers: [UUID]) {
+        let guidedTourWorkStopper = GuidedTourWorkStopper(
+            screenActionCoordinator: screenActionCoordinator,
+            textChatViewModel: textChatViewModel,
+            elfTaskScheduler: elfTaskScheduler,
+            stopSpokenTurn: { [weak self] conversationIdentifier in
+                self?.stopSpokenTurn(inConversationWithIdentifier: conversationIdentifier) ?? false
+            }
+        )
+        let stoppedTheToursReply = guidedTourWorkStopper.stopTheToursWork(
+            tourConversationIdentifier: tourConversationIdentifier,
+            tourTaskIdentifiers: tourTaskIdentifiers
+        )
+        guard stoppedTheToursReply else { return }
+        let wasSpeaking = streamingSpeechPlayer.isSpeaking
+        stopSpeech()
+        voiceState = .idle
+        if wasSpeaking {
+            companionEventBus.emit(.speechFinished)
+        }
+        companionEventBus.emit(.turnFinished)
+        companionEventBus.emit(.allGuidanceDismissed)
+    }
+
+    /// Cancels the spoken turn in flight when its question went into that
+    /// chat (its task saves the reply as interrupted). True when one was.
+    private func stopSpokenTurn(inConversationWithIdentifier conversationIdentifier: UUID) -> Bool {
+        guard inFlightResponseIdentifier != nil,
+              inFlightSpokenTurnConversationIdentifier == conversationIdentifier else { return false }
+        currentResponseTask?.cancel()
+        return true
     }
 
     /// Back to the chat that was open before the tour, once the stopped reply
@@ -3874,6 +3906,7 @@ final class CompanionManager: ObservableObject {
             speakingElfIdentifier: speakingElf?.id,
             wasHeardHandsFree: cameFromHandsFree
         )
+        inFlightSpokenTurnConversationIdentifier = recordedVoiceExchange.conversationIdentifier
         let userInkStrokes = pendingUserInkStrokes
         pendingUserInkStrokes = []
 

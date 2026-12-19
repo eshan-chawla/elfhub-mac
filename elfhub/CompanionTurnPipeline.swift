@@ -511,7 +511,7 @@ final class CompanionTurnPipeline {
         turnEffectLedger.onTaskHandedOff = { taskIdentifier in onTaskHandedOff(taskIdentifier) }
         // This turn replaces whatever the previous one was doing on screen,
         // and only this turn's actions may run from now on.
-        let screenActionTurnToken = screenActionCoordinator.beginTurn()
+        let screenActionTurnToken = screenActionCoordinator.beginTurn(conversationIdentifier: conversationIdentifier)
         let showsMarksWhileActingForThisTurn = showsMarksWhileActing()
         let speaksUpdatesWhileActingForThisTurn = speaksUpdatesWhileActing()
 

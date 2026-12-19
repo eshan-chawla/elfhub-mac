@@ -25,8 +25,8 @@ struct GuidedTourTests {
         var conversationOpenBeforeTheTour: UUID? = UUID()
         let newTourConversationIdentifier = UUID()
         var openTourConversationRequests: [UUID?] = []
-        var stopInFlightWorkCount = 0
-        var cancelledTaskIdentifiers: [UUID] = []
+        /// Each leave's tour chat and the tasks it asked to cancel.
+        var stopTheToursWorkRequests: [(tourConversationIdentifier: UUID, tourTaskIdentifiers: [UUID])] = []
         var reopenedConversationIdentifiers: [UUID?] = []
         var statusPillHints: [String] = []
         /// As the app does while a reply streams: no chat can be opened.
@@ -40,8 +40,9 @@ struct GuidedTourTests {
                     if self.refusesToOpenTheTourConversation { return nil }
                     return savedIdentifier ?? self.newTourConversationIdentifier
                 },
-                stopInFlightWork: { [unowned self] in self.stopInFlightWorkCount += 1 },
-                cancelTask: { [unowned self] taskIdentifier in self.cancelledTaskIdentifiers.append(taskIdentifier) },
+                stopTheToursWork: { [unowned self] tourConversationIdentifier, tourTaskIdentifiers in
+                    self.stopTheToursWorkRequests.append((tourConversationIdentifier, tourTaskIdentifiers))
+                },
                 reopenConversation: { [unowned self] conversationIdentifier in
                     self.reopenedConversationIdentifiers.append(conversationIdentifier)
                 },
@@ -432,7 +433,7 @@ struct GuidedTourTests {
         tour.controller.start()
         tour.controller.leaveTour()
         #expect(!tour.controller.isActive)
-        #expect(tour.recordingHost.stopInFlightWorkCount == 0)
+        #expect(tour.recordingHost.stopTheToursWorkRequests.isEmpty)
         #expect(tour.recordingHost.reopenedConversationIdentifiers.isEmpty)
         #expect(tour.recordingHost.openTourConversationRequests.isEmpty)
         // Nothing to resume from before the first demo.
@@ -450,25 +451,188 @@ struct GuidedTourTests {
             tour.controller.leaveTour()
 
             #expect(!tour.controller.isActive)
-            #expect(tour.recordingHost.stopInFlightWorkCount == 1, "left at \(demoToLeaveAt)")
+            #expect(tour.recordingHost.stopTheToursWorkRequests.map(\.tourConversationIdentifier)
+                == [tour.recordingHost.newTourConversationIdentifier], "left at \(demoToLeaveAt)")
             #expect(tour.recordingHost.reopenedConversationIdentifiers == [chatBeforeTheTour])
             #expect(tour.controller.dictationFieldText.isEmpty)
         }
     }
 
-    @Test func leavingCancelsTheTourChatsRunningTaskAndNoOtherWork() {
+    @Test func leavingCancelsOnlyTheTasksTheDemosStarted() {
         let tour = Self.makeTour()
+        let tourConversationIdentifier = tour.recordingHost.newTourConversationIdentifier
+        let usersOwnTaskIdentifier = UUID()
+        // The user's own task, already running when the tour's chat opened.
+        tour.taskSnapshots.send([
+            GuidedTourTaskSnapshot(taskIdentifier: usersOwnTaskIdentifier, originConversationIdentifier: UUID(), status: .running),
+        ])
         tour.controller.start()
         tour.controller.beginDemos()
-        let tourConversationIdentifier = tour.recordingHost.newTourConversationIdentifier
         let tourTaskIdentifier = UUID()
+        let finishedTourTaskIdentifier = UUID()
         let otherChatsTaskIdentifier = UUID()
         tour.taskSnapshots.send([
+            GuidedTourTaskSnapshot(taskIdentifier: usersOwnTaskIdentifier, originConversationIdentifier: UUID(), status: .running),
             GuidedTourTaskSnapshot(taskIdentifier: tourTaskIdentifier, originConversationIdentifier: tourConversationIdentifier, status: .running),
+            GuidedTourTaskSnapshot(taskIdentifier: finishedTourTaskIdentifier, originConversationIdentifier: tourConversationIdentifier, status: .running),
             GuidedTourTaskSnapshot(taskIdentifier: otherChatsTaskIdentifier, originConversationIdentifier: UUID(), status: .running),
         ])
+        tour.taskSnapshots.send([
+            GuidedTourTaskSnapshot(taskIdentifier: usersOwnTaskIdentifier, originConversationIdentifier: UUID(), status: .running),
+            GuidedTourTaskSnapshot(taskIdentifier: tourTaskIdentifier, originConversationIdentifier: tourConversationIdentifier, status: .running),
+            GuidedTourTaskSnapshot(taskIdentifier: finishedTourTaskIdentifier, originConversationIdentifier: tourConversationIdentifier, status: .done),
+            GuidedTourTaskSnapshot(taskIdentifier: otherChatsTaskIdentifier, originConversationIdentifier: UUID(), status: .running),
+        ])
+        #expect(tour.controller.progress.tourStartedTaskIdentifiers == [tourTaskIdentifier, finishedTourTaskIdentifier])
         tour.controller.leaveTour()
-        #expect(tour.recordingHost.cancelledTaskIdentifiers == [tourTaskIdentifier])
+        #expect(tour.recordingHost.stopTheToursWorkRequests.count == 1)
+        #expect(tour.recordingHost.stopTheToursWorkRequests.first?.tourTaskIdentifiers == [tourTaskIdentifier])
+    }
+
+    @Test func closingTheTourCancelsNothing() {
+        let tour = Self.makeTour()
+        let tourConversationIdentifier = tour.recordingHost.newTourConversationIdentifier
+        let chatBeforeTheTour = tour.recordingHost.conversationOpenBeforeTheTour
+        tour.controller.start()
+        tour.controller.beginDemos()
+        tour.taskSnapshots.send([
+            GuidedTourTaskSnapshot(taskIdentifier: UUID(), originConversationIdentifier: tourConversationIdentifier, status: .running),
+        ])
+        for _ in GuidedTourDemo.allCases {
+            tour.controller.skipCurrentDemo()
+        }
+        #expect(tour.controller.phase == .finished)
+        tour.controller.finishTour()
+        // The tour's chat and its still-running task stay with the user's.
+        #expect(tour.recordingHost.stopTheToursWorkRequests.isEmpty)
+        #expect(tour.recordingHost.reopenedConversationIdentifiers == [chatBeforeTheTour])
+    }
+
+    @Test func leavingWithTheRealStopLeavesEveryoneElsesWorkRunning() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        slowProvider.responseDelayInSeconds = 30
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in slowProvider })
+        let preferencesSuiteName = "GuidedTourTests-preferences-\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: preferencesSuiteName)!
+        defer { preferences.removePersistentDomain(forName: preferencesSuiteName) }
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard(), preferences: preferences)
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        let guidedTourWorkStopper = GuidedTourWorkStopper(
+            screenActionCoordinator: screenActionCoordinator,
+            textChatViewModel: textChatViewModel,
+            elfTaskScheduler: elfTaskScheduler
+        )
+        let tourConversationIdentifier = UUID()
+        let otherChatIdentifier = UUID()
+
+        // A Dictate take going on in another app.
+        let focusedFieldDictationController = FocusedFieldDictationController(
+            buddyDictationManager: BuddyDictationManager(),
+            companionEventBus: CompanionEventBus(),
+            initialKeyBehavior: .holdToTalk,
+            initialIsCleanupEnabled: false
+        )
+        focusedFieldDictationController.waitUntilKeyHasBeenHeldAlone = {}
+        focusedFieldDictationController.beginRecordingAndTargetCapture = { _ in }
+        focusedFieldDictationController.recordActionLogEntry = { _ in }
+        focusedFieldDictationController.handle(.pressed)
+        await focusedFieldDictationController.takeStartGateTask?.value
+        #expect(focusedFieldDictationController.isTakeActive)
+
+        // The user's own task in another chat, and the one the tour's demo started.
+        let usersTask = try elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: "summarise my notes", originConversationIdentifier: otherChatIdentifier
+        )
+        let tourTask = try elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: "find three facts about otters", originConversationIdentifier: tourConversationIdentifier
+        )
+
+        // A typed reply streaming in another chat.
+        textChatViewModel.typedTurnResponderForTests = Self.answerThatStreamsUntilStopped
+        textChatViewModel.draft = "what's on my calendar?"
+        textChatViewModel.sendDraft()
+        #expect(textChatViewModel.isResponding)
+
+        // A scheduled run's screen work holds the screen, its card up.
+        let scheduledRunTurnToken = screenActionCoordinator.beginTurn()
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [Self.resolvedClick()],
+            screenCaptures: [],
+            userUtterance: "check the weather",
+            spokenIntroduction: nil,
+            isBackgroundTaskFirstStep: true
+        )
+
+        let stoppedAReply = guidedTourWorkStopper.stopTheToursWork(
+            tourConversationIdentifier: tourConversationIdentifier,
+            tourTaskIdentifiers: [tourTask.id]
+        )
+        #expect(!stoppedAReply)
+        #expect(screenActionCoordinator.isCurrentTurn(scheduledRunTurnToken))
+        #expect(screenActionCoordinator.pendingConsent != nil)
+        #expect(focusedFieldDictationController.isTakeActive)
+        #expect(textChatViewModel.isResponding)
+        #expect(elfTaskScheduler.task(withIdentifier: usersTask.id)?.status.isFinished == false)
+        for _ in 0..<300 where elfTaskScheduler.task(withIdentifier: tourTask.id)?.status != .cancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(elfTaskScheduler.task(withIdentifier: tourTask.id)?.status == .cancelled)
+
+        // A card from another chat's turn stays up.
+        let otherChatTurnToken = screenActionCoordinator.beginTurn(conversationIdentifier: otherChatIdentifier)
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [Self.resolvedClick()],
+            screenCaptures: [],
+            userUtterance: "click export",
+            spokenIntroduction: nil
+        )
+        guidedTourWorkStopper.stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: [])
+        #expect(screenActionCoordinator.isCurrentTurn(otherChatTurnToken))
+        #expect(screenActionCoordinator.pendingConsent != nil)
+
+        // The tour chat's own turn: its card goes and its actions can't run.
+        let tourTurnToken = screenActionCoordinator.beginTurn(conversationIdentifier: tourConversationIdentifier)
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [Self.resolvedClick()],
+            screenCaptures: [],
+            userUtterance: "click the Finder's Go menu",
+            spokenIntroduction: nil
+        )
+        guidedTourWorkStopper.stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: [])
+        #expect(screenActionCoordinator.pendingConsent == nil)
+        #expect(!screenActionCoordinator.isCurrentTurn(tourTurnToken))
+
+        // The tour chat's own typed reply stops.
+        textChatViewModel.stopCurrentReply()
+        await Self.waitUntilNotResponding(textChatViewModel)
+        let tourChatIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        textChatViewModel.draft = "where's the Apple menu?"
+        textChatViewModel.sendDraft()
+        #expect(guidedTourWorkStopper.stopTheToursWork(tourConversationIdentifier: tourChatIdentifier, tourTaskIdentifiers: []))
+        await Self.waitUntilNotResponding(textChatViewModel)
+        #expect(!textChatViewModel.isResponding)
+
+        focusedFieldDictationController.cancelTake()
+        elfTaskScheduler.cancel(taskIdentifier: usersTask.id)
+        await elfTaskScheduler.waitUntilIdle()
+    }
+
+    static func resolvedClick() -> ResolvedScreenAction {
+        ResolvedScreenAction(
+            action: .click(screenshotPixel: CGPoint(x: 10, y: 10), label: "Go", screenNumber: nil),
+            coreGraphicsTargetPoint: CGPoint(x: 10, y: 10),
+            appKitTargetPoint: CGPoint(x: 10, y: 10),
+            displayFrame: CGRect(x: 0, y: 0, width: 100, height: 100),
+            targetElementFacts: nil,
+            frontmostApplicationBundleIdentifier: "com.example.app",
+            consentDecision: .proceedWithPreview,
+            consequentialEffect: nil
+        )
     }
 
     @Test func escLeavesThroughTheSameStop() throws {
