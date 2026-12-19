@@ -93,7 +93,11 @@ final class ElfEffectApprovalGate: ObservableObject {
         guard let shownText = handler.shownText(request.structuredPayload),
               shownText == request.exactPayload,
               handler.plainWords(request.structuredPayload) == request.plainWords else {
-            return "what the card would show isn't what would run, so it wasn't asked or done."
+            // A card asked in another language renders differently now: nothing is wrong with it.
+            if let askedInLanguage = request.askedInLanguage, askedInLanguage != currentAppLanguage() {
+                return Self.languageChangedSinceAskedText
+            }
+            return Self.shownTextDoesNotMatchText
         }
         if handler.runsCommands, ElfEffectPayloadText.containsHiddenCharacters(inStringsOf: request.structuredPayload) {
             return ElfEffectRequestRefusal.hiddenCharactersInACommand.reason
@@ -102,6 +106,12 @@ final class ElfEffectApprovalGate: ObservableObject {
     }
 
     static let nothingCarriesThisOutText = "nothing in elfhub can carry this out yet."
+    // Not localized: the model reads both, and a parked task's note quotes them.
+    static let shownTextDoesNotMatchText = "what the card would show isn't what would run, so it wasn't asked or done."
+    static let languageChangedSinceAskedText = "The app's language changed since this was asked — ask again. Nothing was done."
+
+    /// The app's language now; tests set another.
+    var currentAppLanguage: () -> String? = { ElfEffectApprovalRequest.currentAppLanguage }
 
     var hasWaitingCard: Bool { !waitingCards.isEmpty }
 

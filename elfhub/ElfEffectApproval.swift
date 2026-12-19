@@ -324,6 +324,13 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
     /// (the task knows where it came from) or an unsaved chat's.
     let conversationIdentifier: UUID?
     let askedAt: Date
+    /// The app's language when the card was asked (`currentAppLanguage`): a
+    /// card parked across a language change renders differently, and is
+    /// refused with its own reason. Nil in a request saved before this.
+    let askedInLanguage: String?
+
+    /// The language the app's text is in now.
+    static var currentAppLanguage: String? { Bundle.main.preferredLocalizations.first }
 
     init(
         id: UUID = UUID(),
@@ -339,7 +346,8 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         outsideContentReadThisTurn: Set<ElfChangeLogEntry.Influence>,
         chatHasReadOutsideContent: Bool,
         conversationIdentifier: UUID?,
-        askedAt: Date = Date()
+        askedAt: Date = Date(),
+        askedInLanguage: String? = ElfEffectApprovalRequest.currentAppLanguage
     ) {
         self.id = id
         self.kind = kind
@@ -355,6 +363,7 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
         self.chatHasReadOutsideContent = chatHasReadOutsideContent
         self.conversationIdentifier = conversationIdentifier
         self.askedAt = askedAt
+        self.askedInLanguage = askedInLanguage
     }
 
     /// Whether the turn, its chat or the run read outside content.

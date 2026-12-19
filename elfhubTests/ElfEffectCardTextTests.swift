@@ -134,4 +134,33 @@ struct ElfEffectCardTextTests {
         #expect(olderRequest.shownPlainWords == nil)
         #expect(ElfEffectApprovalCard(request: olderRequest, waitingTaskIdentifier: nil).shownPlainWords == "Post a message to the test log")
     }
+
+    /// A card parked before the app's language changed renders differently now: it is refused with its own calm
+    /// reason, while a card whose text doesn't match its payload in the same language keeps the stern one.
+    @Test func aCardAskedInAnotherLanguageIsRefusedCalmly() throws {
+        let gate = ElfEffectApprovalGate(actionLog: ComputerUseAuditLog(logFileURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("card-language-\(UUID().uuidString).jsonl")))
+        gate.registerScreenStepKind(TranslatedTemplateTestEffect.self)
+        gate.currentAppLanguage = { "en" }
+        let freshRequest = try ElfEffectApprovalRequest.make(
+            TranslatedTemplateTestEffect.self, payload: TranslatedTemplateTestEffect.Payload(message: "hello"),
+            offersAlwaysAllow: false, context: makeContext()
+        )
+        func parkedRequest(exactPayload: String, askedInLanguage: String?) -> ElfEffectApprovalRequest {
+            ElfEffectApprovalRequest(
+                id: freshRequest.id, kind: freshRequest.kind, elfIdentifier: freshRequest.elfIdentifier, elfName: freshRequest.elfName,
+                plainWords: freshRequest.plainWords, exactPayload: exactPayload, structuredPayload: freshRequest.structuredPayload,
+                alwaysAllowOffer: nil, usersOwnWords: "post it", outsideContentReadThisTurn: [], chatHasReadOutsideContent: false,
+                conversationIdentifier: nil, askedInLanguage: askedInLanguage
+            )
+        }
+        let askedInHindi = parkedRequest(exactPayload: "संदेश: hello", askedInLanguage: "hi")
+        #expect(gate.refusal(for: askedInHindi) == ElfEffectApprovalGate.languageChangedSinceAskedText)
+        let tamperedInEnglish = parkedRequest(exactPayload: "say hello", askedInLanguage: "en")
+        #expect(gate.refusal(for: tamperedInEnglish) == ElfEffectApprovalGate.shownTextDoesNotMatchText)
+        let savedBeforeLanguagesWereKept = parkedRequest(exactPayload: "say hello", askedInLanguage: nil)
+        #expect(gate.refusal(for: savedBeforeLanguagesWereKept) == ElfEffectApprovalGate.shownTextDoesNotMatchText)
+        #expect(gate.refusal(for: parkedRequest(exactPayload: freshRequest.exactPayload, askedInLanguage: "hi")) == nil,
+                "an unchanged rendering runs, whatever language it was asked in")
+    }
 }
