@@ -322,7 +322,7 @@ final class TextChatViewModel: ObservableObject {
 
     /// The chat's title: "Chat with Tom" for an elf's own chat.
     var chatTitle: String {
-        guard let elfIdentifier = activeConversation.elfIdentifier else { return activeConversation.title }
+        guard let elfIdentifier = activeConversation.elfIdentifier else { return activeConversation.displayTitle }
         let elfName = elfName(forIdentifier: elfIdentifier)
         return String(localized: "Chat with \(elfName)", comment: "Title of a side Elf's own chat; the Elf's name.")
     }
@@ -1732,7 +1732,7 @@ struct TextChatView: View {
                         Text("No saved chats yet. Chats you type or speak are saved here.")
                     }
                     ForEach(viewModel.mainConversations.prefix(20)) { conversation in
-                        Button(conversation.title) {
+                        Button(conversation.displayTitle) {
                             viewModel.openConversation(withIdentifier: conversation.id)
                         }
                     }
@@ -2338,7 +2338,7 @@ struct ChatConversationSidebarList: View {
                 conversationPendingDeletion = nil
             }
         } message: { conversationToDelete in
-            Text("“\(conversationToDelete.title)”, its saved screenshots and its lessons are removed from this Mac. It can't be undone.")
+            Text("“\(conversationToDelete.displayTitle)”, its saved screenshots and its lessons are removed from this Mac. It can't be undone.")
         }
     }
 
@@ -2941,7 +2941,7 @@ private struct ConversationListRow: View {
                         .onSubmit { finishRenaming(withTitle: titleDraft) }
                         .onExitCommand { finishRenaming(withTitle: nil) }
                         .onAppear {
-                            titleDraft = conversation.title
+                            titleDraft = conversation.displayTitle
                             hasFinishedRenaming = false
                             isTitleFieldFocused = true
                         }
@@ -2950,7 +2950,7 @@ private struct ConversationListRow: View {
                             if !isFocused { finishRenaming(withTitle: titleDraft) }
                         }
                 } else {
-                    Text(conversation.title)
+                    Text(conversation.displayTitle)
                         .font(DS.Typography.interface(size: 13))
                         .foregroundColor(rowState.labelColor)
                         .lineLimit(1)

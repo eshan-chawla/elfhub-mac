@@ -64,7 +64,7 @@ struct MainElfMemoryEditorTests {
 
     @Test func theCommentSaysAChatWhenThereIsNoRealTitle() {
         #expect(MainElfMemoryEditor.sourceComment(conversationTitle: nil, date: Self.chatDate, timeZone: Self.timeZone) == "<!-- from a chat, 2026-12-12 -->")
-        #expect(MainElfMemoryEditor.sourceComment(conversationTitle: ChatConversation.untitledConversationTitle, date: Self.chatDate, timeZone: Self.timeZone) == "<!-- from a chat, 2026-12-12 -->")
+        #expect(MainElfMemoryEditor.sourceComment(conversationTitle: nil, date: Self.chatDate, timeZone: Self.timeZone) == "<!-- from a chat, 2026-12-12 -->")
     }
 
     @Test func aTitleCannotBreakOutOfTheComment() throws {

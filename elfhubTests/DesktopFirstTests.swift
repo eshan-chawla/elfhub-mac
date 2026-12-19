@@ -97,6 +97,30 @@ struct DesktopFirstTests {
         #expect(ChatConversation.title(forFirstUserMessage: "   ") == ChatConversation.untitledConversationTitle)
     }
 
+    /// Untitled is a stored flag, not the title's text: a chat the user named "New chat" is titled, the untitled
+    /// title is saved in English whatever the app's language, and chats saved before the flag still read right.
+    @Test func anUntitledChatIsKnownByItsFlagNotItsTitle() throws {
+        var untitledChat = ChatConversation()
+        #expect(untitledChat.isUntitled)
+        #expect(untitledChat.title == "New chat")
+        #expect(untitledChat.displayTitle == ChatConversation.untitledConversationDisplayTitle)
+        untitledChat.appendExchange(userText: "   ", inputSource: .typed)
+        #expect(untitledChat.isUntitled, "a blank first message names nothing")
+
+        var namedNewChat = ChatConversation()
+        namedNewChat.appendExchange(userText: "New chat", inputSource: .typed)
+        #expect(!namedNewChat.isUntitled, "the user's own words, even these")
+        #expect(namedNewChat.displayTitle == "New chat")
+
+        let reloadedChat = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(namedNewChat))
+        #expect(!reloadedChat.isUntitled)
+
+        var savedBeforeTheFlag = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(ChatConversation())) as? [String: Any])
+        savedBeforeTheFlag.removeValue(forKey: "isUntitled")
+        let olderChat = try JSONDecoder().decode(ChatConversation.self, from: JSONSerialization.data(withJSONObject: savedBeforeTheFlag))
+        #expect(olderChat.isUntitled)
+    }
+
     // MARK: - Provider catalog
 
     @Test func catalogPresetsBuildUsableConfigurations() {

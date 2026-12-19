@@ -171,7 +171,7 @@ enum ChatListSearch {
         guard !queryWords.isEmpty else { return conversations }
         return conversations.filter { conversation in
             queryWords.allSatisfy { queryWord in
-                conversation.title.localizedStandardContains(queryWord)
+                conversation.displayTitle.localizedStandardContains(queryWord)
                     || conversation.messages.contains { message in message.text.localizedStandardContains(queryWord) }
             }
         }

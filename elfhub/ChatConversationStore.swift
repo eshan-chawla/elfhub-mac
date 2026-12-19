@@ -245,7 +245,14 @@ enum ChatTitleSource: String, Codable, Equatable {
 
 struct ChatConversation: Codable, Identifiable, Equatable {
     let id: UUID
-    var title: String
+    /// The saved title. A chat with none yet is saved as `untitledConversationTitle`
+    /// and shows `displayTitle`; setting a title marks it titled.
+    var title: String {
+        didSet { isUntitled = false }
+    }
+    /// No title yet (no message, or only blank ones): what decides "untitled",
+    /// never the title's text, which may be the user's own "New chat".
+    private(set) var isUntitled: Bool
     /// Nil in chats saved before titles were tracked: treated as the first
     /// message.
     var titleSource: ChatTitleSource?
@@ -269,16 +276,21 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     /// Memory never folds it, even after its Elf is deleted and it becomes a main chat. Never cleared.
     var wasImportedWithAnElf: Bool = false
 
-    static let untitledConversationTitle = String(localized: "New chat", comment: "Sidebar: title of a chat with no messages yet.")
-    /// Chats are saved with the title in the language elfhub ran in then; a chat made before a language change still
-    /// counts as untitled.
-    static func isUntitledConversationTitle(_ title: String) -> Bool {
-        title == untitledConversationTitle || title == "New chat"
+    /// What an untitled chat is saved as. Not localized: it's saved, and an older
+    /// build shows it as is; this build shows `displayTitle`.
+    static let untitledConversationTitle = "New chat"
+    static var untitledConversationDisplayTitle: String {
+        String(localized: "New chat", comment: "Sidebar: title of a chat with no messages yet.")
+    }
+
+    /// The title as the chat list and the chat show it, in the app's language for an untitled chat.
+    var displayTitle: String {
+        isUntitled ? Self.untitledConversationDisplayTitle : title
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent, wasImportedWithAnElf
-        case outsideContentKindsRead
+        case outsideContentKindsRead, isUntitled
     }
 
     // Custom decoding so a value a newer build added (a new title source,
@@ -297,6 +309,10 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         let outsideContentKindNames = (try? container.decodeIfPresent([String].self, forKey: .outsideContentKindsRead)) ?? []
         outsideContentKindsRead = Set(outsideContentKindNames.map { ElfChangeLogEntry.Influence(rawValue: $0) ?? .file })
         wasImportedWithAnElf = (try? container.decodeIfPresent(Bool.self, forKey: .wasImportedWithAnElf)) ?? false
+        // Only a chat saved before the flag was kept is judged by its title: the untitled one from then
+        // (English, or the one translated then).
+        isUntitled = (try? container.decodeIfPresent(Bool.self, forKey: .isUntitled))
+            ?? (title == Self.untitledConversationTitle || title == Self.untitledConversationDisplayTitle)
     }
 
     /// A side elf's ongoing chat, before its first message.
@@ -323,9 +339,11 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         return mergedThread
     }
 
-    init(id: UUID = UUID(), title: String = ChatConversation.untitledConversationTitle, createdAt: Date = Date(), messages: [StoredChatMessage] = []) {
+    /// A chat without a title (nil) is untitled until its first message names it.
+    init(id: UUID = UUID(), title: String? = nil, createdAt: Date = Date(), messages: [StoredChatMessage] = []) {
         self.id = id
-        self.title = title
+        self.title = title ?? Self.untitledConversationTitle
+        self.isUntitled = title == nil
         self.createdAt = createdAt
         self.updatedAt = createdAt
         self.messages = messages
@@ -348,8 +366,10 @@ struct ChatConversation: Codable, Identifiable, Equatable {
             let titleText = userText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? (attachments.first?.displayName ?? userText)
                 : userText
-            title = ChatConversation.title(forFirstUserMessage: titleText)
-            titleSource = .firstMessage
+            if let firstMessageTitle = ChatConversation.titleIfAny(forFirstUserMessage: titleText) {
+                title = firstMessageTitle
+                titleSource = .firstMessage
+            }
         }
         let userMessage = StoredChatMessage(
             role: .user,
@@ -650,11 +670,16 @@ struct ChatConversation: Codable, Identifiable, Equatable {
 
     /// A short title from the first thing the user typed.
     static func title(forFirstUserMessage firstUserMessage: String) -> String {
+        titleIfAny(forFirstUserMessage: firstUserMessage) ?? untitledConversationTitle
+    }
+
+    /// A short title from the first thing the user typed; nil when it was blank.
+    static func titleIfAny(forFirstUserMessage firstUserMessage: String) -> String? {
         let singleLineMessage = firstUserMessage
             .components(separatedBy: .newlines)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !singleLineMessage.isEmpty else { return untitledConversationTitle }
+        guard !singleLineMessage.isEmpty else { return nil }
         let maximumTitleLength = 48
         if singleLineMessage.count <= maximumTitleLength {
             return singleLineMessage

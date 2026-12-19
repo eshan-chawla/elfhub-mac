@@ -750,7 +750,8 @@ final class CompanionManager: ObservableObject {
                 backgroundWorkRefusal: { [weak self] assignedElf in self?.refusalForBackgroundWork(of: assignedElf) }
             ) + MainElfMemoryTools.tools(
                 conversationTitleProvider: { [weak self] conversationIdentifier in
-                    self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
+                    self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }
+                        .flatMap { conversation in conversation.isUntitled ? nil : conversation.title }
                 }
             )
         },

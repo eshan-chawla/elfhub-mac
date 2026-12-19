@@ -629,7 +629,12 @@ struct MainElfCaptainPage: View {
             )
         }
         let relativeUpdateDateText = lastUpdate.date.formatted(.relative(presentation: .named))
-        let conversationTitle = lastUpdate.conversationTitle
+        guard let conversationTitle = lastUpdate.conversationTitle else {
+            return String(
+                localized: "Last updated \(relativeUpdateDateText) from a chat.",
+                comment: "Main Elf page › Memory: when memory was last updated, from an untitled chat."
+            )
+        }
         return String(
             localized: "Last updated \(relativeUpdateDateText) from \u{201C}\(conversationTitle)\u{201D}.",
             comment: "Main Elf page › Memory: when memory was last updated, and from which chat."

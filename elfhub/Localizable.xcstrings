@@ -4572,6 +4572,9 @@
         }
       }
     },
+    "Last updated %@ from a chat." : {
+      "comment" : "Main Elf page › Memory: when memory was last updated, from an untitled chat."
+    },
     "late by %lld days" : {
       "comment" : "Scheduled card: how late a run was, in days."
     },

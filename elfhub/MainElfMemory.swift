@@ -41,7 +41,8 @@ nonisolated enum MainElfMemorySettings {
 nonisolated struct MainElfMemoryState: Codable, Equatable, Sendable {
     nonisolated struct LastUpdate: Codable, Equatable, Sendable {
         let date: Date
-        let conversationTitle: String
+        /// Nil for an untitled chat.
+        let conversationTitle: String?
     }
 
     /// When each chat was last folded into memory.
@@ -458,7 +459,7 @@ final class MainElfMemoryKeeper: ObservableObject {
                     editOutcome = MainElfMemoryEditor.applying(
                         checkedProposal,
                         to: currentUserNotes,
-                        conversationTitle: conversation.title,
+                        conversationTitle: conversation.isUntitled ? nil : conversation.title,
                         date: conversation.updatedAt,
                         keeperWrittenLines: memoryState.keeperWrittenLines,
                         characterLimit: ElfHome.userNotesCharacterLimit
@@ -476,7 +477,10 @@ final class MainElfMemoryKeeper: ObservableObject {
                         throw MainElfMemorySaveError(underlyingError: error)
                     }
                     memoryState.keeperWrittenLines = updatedKeeperWrittenLines
-                    memoryState.lastUpdate = MainElfMemoryState.LastUpdate(date: now(), conversationTitle: conversation.title)
+                    memoryState.lastUpdate = MainElfMemoryState.LastUpdate(
+                        date: now(),
+                        conversationTitle: conversation.isUntitled ? nil : conversation.title
+                    )
                     didChangeMemory = true
                 }
                 if editOutcome == .noRoom {
