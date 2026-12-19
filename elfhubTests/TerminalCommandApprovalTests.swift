@@ -226,6 +226,28 @@ struct TerminalCommandApprovalTests {
         )))
     }
 
+    /// Under ssh or tmux the window's folder is this Mac's, not the one the line runs in: no folder is shown.
+    @Test func noWorkingFolderIsShownUnderSSHOrTmux() {
+        func reading(windowTitle: String) -> TerminalLineReading {
+            TerminalCommandRules.reading(
+                applicationBundleIdentifier: "com.apple.Terminal",
+                applicationName: "Terminal",
+                focusedElement: TerminalFocusedElement(
+                    role: "AXTextArea", value: "$ rm -rf build", caretLocationInUTF16: 14, windowFolderPath: "/Users/someone/project", windowTitle: windowTitle
+                )
+            )
+        }
+        func shownFolder(_ terminalLineReading: TerminalLineReading) -> String? {
+            guard case let .line(terminalCommandLine) = terminalLineReading else { return "unreadable" }
+            return terminalCommandLine.workingFolderPath
+        }
+        #expect(shownFolder(reading(windowTitle: "someone — ssh deploy@box — 80×24")) == nil)
+        #expect(shownFolder(reading(windowTitle: "tmux: 0:zsh")) == nil)
+        #expect(shownFolder(reading(windowTitle: "SSH")) == nil)
+        #expect(shownFolder(reading(windowTitle: "project — -zsh — 80×24")) == "/Users/someone/project")
+        #expect(shownFolder(reading(windowTitle: "sshfs-notes — -zsh")) == "/Users/someone/project")
+    }
+
     /// A command written over several lines runs only at its last Return, so its caret line alone isn't what runs:
     /// a continuation prompt on the caret line or the one above, an open quote or a heredoc make it unreadable.
     @Test func aCommandOverSeveralLinesIsUnreadable() {

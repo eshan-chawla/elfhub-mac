@@ -19,7 +19,8 @@
 //     prompt on the caret line or the one above, an open quote or a
 //     heredoc) nothing is pressed: it's the user's step.
 //   - The card shows the exact line with hidden characters made visible,
-//     the app and the working folder when the window says it. It never
+//     the app and the working folder when the window says it (never under
+//     ssh or tmux, whose folder isn't the window's). It never
 //     offers "Always allow": a screen step has always seen the screen, so
 //     Always allow could never apply (patterns are the command tool's, A3).
 //     A spoken yes must name "run".
@@ -94,13 +95,16 @@ nonisolated struct TerminalFocusedElement: Equatable, Sendable {
     var caretLocationInUTF16: Int?
     /// The folder its window says it is in (a terminal's proxy icon), when it says one.
     var windowFolderPath: String?
+    /// Its window's title, which names the program running in it ("ssh", "tmux").
+    var windowTitle: String?
 
-    init(role: String?, labels: [String] = [], value: String?, caretLocationInUTF16: Int?, windowFolderPath: String? = nil) {
+    init(role: String?, labels: [String] = [], value: String?, caretLocationInUTF16: Int?, windowFolderPath: String? = nil, windowTitle: String? = nil) {
         self.role = role
         self.labels = labels
         self.value = value
         self.caretLocationInUTF16 = caretLocationInUTF16
         self.windowFolderPath = windowFolderPath
+        self.windowTitle = windowTitle
     }
 }
 
@@ -227,12 +231,21 @@ nonisolated enum TerminalCommandRules {
               let commandLineText = promptLine(in: value, caretLocationInUTF16: caretLocationInUTF16) else {
             return .unreadable(applicationName: shownApplicationName)
         }
+        // Under ssh or tmux the window's folder is this Mac's, not where the
+        // line runs: no folder is shown rather than a wrong one.
+        let workingFolderPath = runsUnderSSHOrTmux(windowTitle: focusedElement.windowTitle) ? nil : focusedElement.windowFolderPath
         return .line(TerminalCommandLine(
             commandLineText: commandLineText,
             applicationName: shownApplicationName,
             applicationBundleIdentifier: applicationBundleIdentifier,
-            workingFolderPath: focusedElement.windowFolderPath
+            workingFolderPath: workingFolderPath
         ))
+    }
+
+    /// Whether the window's title names ssh or tmux as what runs in it.
+    static func runsUnderSSHOrTmux(windowTitle: String?) -> Bool {
+        guard let windowTitle else { return false }
+        return windowTitle.range(of: #"(^|[^a-z0-9])(ssh|tmux)([^a-z0-9]|$)"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// The caret's whole line, or nil when it can't be told for sure what a
@@ -442,19 +455,24 @@ final class LiveTerminalCommandLineReader: TerminalCommandLineReading {
             }
         }
         var windowFolderPath: String?
+        var windowTitle: String?
         var windowValue: CFTypeRef?
         if AXUIElementCopyAttributeValue(focusedElement, kAXWindowAttribute as CFString, &windowValue) == .success,
-           let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID(),
-           let documentAddress = stringAttribute(windowValue as! AXUIElement, kAXDocumentAttribute as String),
-           let documentURL = URL(string: documentAddress), documentURL.isFileURL {
-            windowFolderPath = documentURL.path
+           let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() {
+            let terminalWindow = windowValue as! AXUIElement
+            windowTitle = stringAttribute(terminalWindow, kAXTitleAttribute as String)
+            if let documentAddress = stringAttribute(terminalWindow, kAXDocumentAttribute as String),
+               let documentURL = URL(string: documentAddress), documentURL.isFileURL {
+                windowFolderPath = documentURL.path
+            }
         }
         let terminalFocusedElement = TerminalFocusedElement(
             role: stringAttribute(focusedElement, kAXRoleAttribute as String),
             labels: labels,
             value: stringAttribute(focusedElement, kAXValueAttribute as String),
             caretLocationInUTF16: caretLocationInUTF16,
-            windowFolderPath: windowFolderPath
+            windowFolderPath: windowFolderPath,
+            windowTitle: windowTitle
         )
         return TerminalCommandRules.reading(
             applicationBundleIdentifier: applicationBundleIdentifier,
