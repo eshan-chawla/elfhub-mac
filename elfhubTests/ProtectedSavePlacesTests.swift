@@ -155,6 +155,29 @@ struct ProtectedSavePlacesTests {
         #expect(try String(contentsOfFile: zshrcPath, encoding: .utf8) == "export A=1\nexport B=1\n")
     }
 
+    /// A file that appears, unreadable, between the card for a new file and the user's yes isn't "still no file": it
+    /// isn't overwritten.
+    @Test func anExistingFileThatCantBeReadIsNeverTakenForANewOne() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let configPath = fixture.grantedFolder.appendingPathComponent(".ssh/config").path
+        let tool = try fixture.writeTool()
+        let save = Task { @MainActor in
+            try await tool.run(argumentsJSON: arguments(path: configPath, content: "Host box\n"), context: fixture.approvalFixture.foregroundContext())
+        }
+        let card = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(card.request.exactPayload.contains("A new file"))
+        try Data("Host other\n".utf8).write(to: URL(fileURLWithPath: configPath))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: configPath)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configPath) }
+        fixture.approvalFixture.gate.answer(requestIdentifier: card.id, with: .allowOnce, source: .click)
+        let outcome = try await save.value
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.contains(ProtectedSavePerformer.unreadableExistingFileReason))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configPath)
+        #expect(try String(contentsOfFile: configPath, encoding: .utf8) == "Host other\n")
+    }
+
     @Test func aBackgroundRunParksOnTheCardAndSavesNothing() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }

@@ -301,10 +301,21 @@ private struct WriteUserFileTool: UserFolderTool {
         guard let protectedSaveGate else {
             return .failure("saving into \(protectedPlace) needs the user's OK on a card, which can't be shown here, so it wasn't saved.")
         }
+        // A file that's there but can't be read isn't a new file: its change
+        // couldn't be shown, so it isn't asked about or saved.
+        let previousContent: Data?
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            guard let readContent = try? Data(contentsOf: fileURL) else {
+                return .failure(ProtectedSavePerformer.unreadableExistingFileReason)
+            }
+            previousContent = readContent
+        } else {
+            previousContent = nil
+        }
         let protectedSave = ProtectedSave.elfSave(
             path: fileURL.path,
             protectedPlace: protectedPlace,
-            previousContent: try? Data(contentsOf: fileURL),
+            previousContent: previousContent,
             newText: newText,
             origin: context.origin
         )

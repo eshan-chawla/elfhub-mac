@@ -245,6 +245,9 @@ nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
 final class ProtectedSavePerformer: ElfEffectPerforming {
     typealias Definition = ProtectedSaveEffect
 
+    /// The file is there but can't be read: its change can't be shown, so it isn't saved.
+    nonisolated static let unreadableExistingFileReason = "that file is there but can't be read, so its change can't be shown on the card, and it wasn't saved."
+
     /// Checked when the user allowed it (a parked task's card may be answered
     /// much later): the folder is still granted for writing, the path still
     /// lands where it did, and the file still holds what the diff was made from.
@@ -264,7 +267,14 @@ final class ProtectedSavePerformer: ElfEffectPerforming {
         if (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
             return "the file became a link to somewhere else."
         }
-        let currentContentSHA256 = (try? Data(contentsOf: resolvedURL)).map { ElfChangeLog.sha256(of: $0) }
+        // A file there that can't be read is never taken for "no file".
+        let currentContentSHA256: String?
+        if FileManager.default.fileExists(atPath: resolvedURL.path) {
+            guard let currentContent = try? Data(contentsOf: resolvedURL) else { return Self.unreadableExistingFileReason }
+            currentContentSHA256 = ElfChangeLog.sha256(of: currentContent)
+        } else {
+            currentContentSHA256 = nil
+        }
         guard currentContentSHA256 == payload.previousContentSHA256 else {
             return "the file changed since the card was shown, so the change shown there no longer fits it."
         }
