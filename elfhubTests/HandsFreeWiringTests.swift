@@ -56,6 +56,40 @@ struct HandsFreeWiringTests {
         }
     }
 
+    @Test func aHandsFreeSentenceNeverGoesToTheScreenAgentThroughAPressesFlag() {
+        // The flag belongs to a push-to-talk press that spoke to the run.
+        #expect(!CompanionManager.transcriptGoesToTheScreenAgent(takeAddressesTheScreenAgent: true, cameFromHandsFree: true))
+        #expect(CompanionManager.transcriptGoesToTheScreenAgent(takeAddressesTheScreenAgent: true, cameFromHandsFree: false))
+        #expect(!CompanionManager.transcriptGoesToTheScreenAgent(takeAddressesTheScreenAgent: false, cameFromHandsFree: false))
+    }
+
+    @Test func aTakeThatEndedLeavesNoFlagForALaterSentence() {
+        // A take that spoke to the run and ended with no words leaves nothing
+        // behind that would send the next words there.
+        #expect(!CompanionManager.takeStillAddressesTheScreenAgent(takeAddressesTheScreenAgent: true, isDictationInProgress: false))
+        #expect(CompanionManager.takeStillAddressesTheScreenAgent(takeAddressesTheScreenAgent: true, isDictationInProgress: true))
+        #expect(!CompanionManager.takeStillAddressesTheScreenAgent(takeAddressesTheScreenAgent: false, isDictationInProgress: true))
+    }
+
+    @Test func refusingToAnswerAnApprovalCardKeepsItsWaitingLineUp() {
+        guard case let .effectApprovalWaiting(summary) = CompanionManager.handsFreeRefusalEvent(
+            for: .refuseToAnswerTheApprovalCard, pushToTalkShortcutText: "Control + Option"
+        ) else {
+            Issue.record("the approval card's refusal must keep its waiting line up")
+            return
+        }
+        #expect(summary == ElfEffectApprovalGate.spokenAnswerRefusalHint)
+        guard case let .hintRequested(hintText) = CompanionManager.handsFreeRefusalEvent(
+            for: .refuseToAnswerTheCard, pushToTalkShortcutText: "Control + Option"
+        ) else {
+            Issue.record("the consent card's refusal says how to answer it")
+            return
+        }
+        #expect(hintText == "Answer the card with Control + Option held, or click it.")
+        #expect(CompanionManager.handsFreeRefusalEvent(for: .takeAsATurn, pushToTalkShortcutText: "Fn") == nil)
+        #expect(CompanionManager.handsFreeRefusalEvent(for: .drop, pushToTalkShortcutText: "Fn") == nil)
+    }
+
     @Test func aHandsFreeSentenceIsNeverAnsweredAsTheCard() {
         #expect(CompanionManager.handsFreeTranscriptHandling(transcript: "yes, send it", isHandsFreeOn: true, hasPendingConsent: true)
             == .refuseToAnswerTheCard)

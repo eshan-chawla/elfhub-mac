@@ -3220,7 +3220,10 @@ final class CompanionManager: ObservableObject {
 
         // Said to the running screen agent: appended to its run (or "stop"
         // stops it); a card that's up keeps its own spoken-yes rules below.
-        if currentTakeAddressesTheScreenAgent {
+        if Self.transcriptGoesToTheScreenAgent(
+            takeAddressesTheScreenAgent: currentTakeAddressesTheScreenAgent,
+            cameFromHandsFree: cameFromHandsFree
+        ) {
             currentTakeAddressesTheScreenAgent = false
             if takeUsersWordsForTheRunningScreenAgent(finalTranscript, from: .spoken) {
                 heldVoiceScreenCapture.drop()
@@ -3303,15 +3306,35 @@ final class CompanionManager: ObservableObject {
         takeAddressesTheScreenAgent && !isDictationInProgress
     }
 
+    /// Pure: whether a transcript goes to the running screen agent through
+    /// the press's flag. Only a push-to-talk press sets it; a hands-free
+    /// sentence never goes there by it (its words become a turn, which never
+    /// answers a card and authorizes nothing).
+    static func transcriptGoesToTheScreenAgent(takeAddressesTheScreenAgent: Bool, cameFromHandsFree: Bool) -> Bool {
+        takeAddressesTheScreenAgent && !cameFromHandsFree
+    }
+
+    /// Pure: whether the flag stays once dictation changed: a take that
+    /// ended with no words leaves none behind for later words.
+    static func takeStillAddressesTheScreenAgent(takeAddressesTheScreenAgent: Bool, isDictationInProgress: Bool) -> Bool {
+        takeAddressesTheScreenAgent
+            && !takeEndedWithoutWordsForTheRun(takeAddressesTheScreenAgent: takeAddressesTheScreenAgent, isDictationInProgress: isDictationInProgress)
+    }
+
     /// Lets the run go on at once when the take that spoke to it ended with
-    /// no words, instead of waiting out the time for words. The flag stays,
-    /// so words that still come go to the run.
+    /// no words, instead of waiting out the time for words, and clears the
+    /// flag: the take is over (a transcript takes the flag before this runs),
+    /// so no later words go to the run by it.
     private func releaseTheRunsHoldIfTheTakeEndedWithoutWords() {
         guard Self.takeEndedWithoutWordsForTheRun(
             takeAddressesTheScreenAgent: currentTakeAddressesTheScreenAgent,
             isDictationInProgress: buddyDictationManager.isDictationInProgress
         ) else { return }
         screenActionCoordinator.noteUsersTakeEndedWithoutWords()
+        currentTakeAddressesTheScreenAgent = Self.takeStillAddressesTheScreenAgent(
+            takeAddressesTheScreenAgent: currentTakeAddressesTheScreenAgent,
+            isDictationInProgress: buddyDictationManager.isDictationInProgress
+        )
     }
 
     /// Whether the running turn's screen agent takes words typed in this chat now.
@@ -3752,6 +3775,20 @@ final class CompanionManager: ObservableObject {
         return hasWaitingApprovalCard ? .refuseToAnswerTheApprovalCard : .takeAsATurn
     }
 
+    /// Pure: what the pill shows when a hands-free sentence is refused: how to
+    /// answer a consent card (a hint), or, for an approval card, its waiting
+    /// line, kept up (unlike a hint, which fades) until the card is answered.
+    static func handsFreeRefusalEvent(for handling: HandsFreeTranscriptHandling, pushToTalkShortcutText: String) -> CompanionEvent? {
+        switch handling {
+        case .refuseToAnswerTheCard:
+            return .hintRequested("Answer the card with \(pushToTalkShortcutText) held, or click it.")
+        case .refuseToAnswerTheApprovalCard:
+            return .effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint)
+        case .drop, .takeAsATurn:
+            return nil
+        }
+    }
+
     /// Pure: a hands-free turn is answered in the turn, never handed to a
     /// background task, whose worker would judge its instruction as the
     /// user's words for consent.
@@ -3763,21 +3800,23 @@ final class CompanionManager: ObservableObject {
     /// except that they never answer a card waiting for a yes (that stays
     /// the key's or a click), and authorize no consequential screen step.
     private func handleHandsFreeTranscript(_ finalTranscript: String) {
-        switch Self.handsFreeTranscriptHandling(
+        let handsFreeTranscriptHandling = Self.handsFreeTranscriptHandling(
             transcript: finalTranscript,
             isHandsFreeOn: handsFreeSession.isOn,
             hasPendingConsent: screenActionCoordinator.pendingConsent != nil,
             hasWaitingApprovalCard: ElfEffectApprovalGate.spokenWordsAnswerNoCard && effectApprovalGate.hasWaitingCard
-        ) {
+        )
+        switch handsFreeTranscriptHandling {
         case .drop:
             heldVoiceScreenCapture.drop()
-        case .refuseToAnswerTheCard:
+        case .refuseToAnswerTheCard, .refuseToAnswerTheApprovalCard:
             heldVoiceScreenCapture.drop()
-            companionEventBus.emit(.hintRequested("Answer the card with \(pushToTalkShortcutOption.displayText) held, or click it."))
-        case .refuseToAnswerTheApprovalCard:
-            heldVoiceScreenCapture.drop()
-            // Kept up (unlike a hint, which fades) until the card is answered.
-            companionEventBus.emit(.effectApprovalWaiting(summary: ElfEffectApprovalGate.spokenAnswerRefusalHint))
+            if let refusalEvent = Self.handsFreeRefusalEvent(
+                for: handsFreeTranscriptHandling,
+                pushToTalkShortcutText: pushToTalkShortcutOption.displayText
+            ) {
+                companionEventBus.emit(refusalEvent)
+            }
         case .takeAsATurn:
             // The user is there: the quiet minutes start over.
             handsFreeSession.noteSentenceBecameATurn()
