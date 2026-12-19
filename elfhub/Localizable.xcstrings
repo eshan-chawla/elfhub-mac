@@ -4892,32 +4892,11 @@
     "More information" : {
       "comment" : "Shown by SettingsInfoButton in SettingsListComponents.swift."
     },
+    "Morning brief" : {
+      "comment" : "Heading of the sheet that adds the Morning brief schedule."
+    },
     "Morning brief…" : {
       "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift."
-    },
-    "morning-brief.instruction" : {
-      "comment" : "The Morning brief's fixed instruction, read by the language model on each run",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Write today's morning brief on this schedule's page with update_result_page. Read today's events with find_calendar_events, the reminders due today or overdue with find_reminders, the open tasks with list_open_tasks and, when you're offered them, the connector tools that only read and find_messages (messages from the last day that may need an answer). Keep one short section per source with a short id (today, reminders, tasks, messages, and one per connector), replace last time's sections rather than adding new ones, and remove a section with nothing left in it. If a source can't be read, say so in one line. Read and write only this page: no files, no changes to the calendar, reminders or anything else, nothing sent, no screen. Then call finish_task with one sentence."
-          }
-        }
-      }
-    },
-    "morning-brief.title" : {
-      "comment" : "The Morning brief schedule's name on the Scheduled card",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Morning brief"
-          }
-        }
-      }
     },
     "Most natural" : {
       "comment" : "Voice chooser: section of Premium and Enhanced voices."

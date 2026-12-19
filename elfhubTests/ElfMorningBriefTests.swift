@@ -118,6 +118,23 @@ struct ElfMorningBriefTests {
         #expect(makeDraft(existingScheduleCount: ElfScheduleRunner.maximumSchedulesPerElf).validated() == .failure(.tooManySchedules))
     }
 
+    /// The model reads the instruction and the schedule saves and compares it: the same bytes in every language,
+    /// so neither the instruction nor the saved name is in the string catalog.
+    @Test func theInstructionAndSavedNameAreTheSameInEveryLanguage() throws {
+        let catalog = try StringCatalogScanner.loadCatalog()
+        let catalogKeys = Set(catalog.entries.map(\.key))
+        #expect(!catalogKeys.contains("morning-brief.instruction"))
+        #expect(!catalogKeys.contains("morning-brief.title"))
+        #expect(!catalogKeys.contains(ElfMorningBrief.instruction))
+        #expect(ElfMorningBrief.instruction.hasPrefix("Write today's morning brief on this schedule's page with update_result_page."))
+        let instructionIsASCII = ElfMorningBrief.instruction.unicodeScalars.allSatisfy { $0.isASCII }
+        #expect(instructionIsASCII, "English, as written in the source")
+        #expect(ElfMorningBrief.title == "Morning brief")
+        let savedBrief = try makeDraft().validated().get()
+        #expect(savedBrief.instruction.utf8.elementsEqual(ElfMorningBrief.instruction.utf8))
+        #expect(savedBrief.title == "Morning brief")
+    }
+
     @Test func aScheduleFromAnOlderBuildHasNoTemplate() throws {
         let brief = try makeDraft().validated().get()
         var olderJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(brief)) as! [String: Any]

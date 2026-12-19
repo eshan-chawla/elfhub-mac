@@ -260,7 +260,7 @@ struct ElfMorningBriefSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(ElfMorningBrief.title)
+            Text(ElfMorningBrief.sheetHeading)
                 .font(DS.Typography.interface(size: 18, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
             Text("Each morning a brief from today's calendar, due reminders, open tasks and connectors that only read, on its own page. It changes nothing and sends nothing.")

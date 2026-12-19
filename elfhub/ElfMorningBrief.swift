@@ -106,16 +106,21 @@ enum ElfMorningBrief {
         schedules.first { $0.elfIdentifier == elfIdentifier && $0.template == .morningBrief }
     }
 
-    nonisolated static var title: String {
-        String(localized: "morning-brief.title", defaultValue: "Morning brief", comment: "The Morning brief schedule's name on the Scheduled card")
+    /// The name a new brief's schedule is saved with. Not localized: it is saved
+    /// (and the user may rename it), so it stays the same whatever language
+    /// elfhub was in when the brief was made. The add sheet's heading is
+    /// `sheetHeading`.
+    nonisolated static let title = "Morning brief"
+
+    /// The add sheet's heading, in the app's language.
+    nonisolated static var sheetHeading: String {
+        String(localized: "Morning brief", comment: "Heading of the sheet that adds the Morning brief schedule.")
     }
 
     /// elfhub's own fixed words, never a model's. They count as the user's own
-    /// words in its runs, and name no web address.
-    nonisolated static var instruction: String {
-        String(
-            localized: "morning-brief.instruction",
-            defaultValue: """
+    /// words in its runs, and name no web address. Not localized: the model
+    /// reads it, and it is saved with the schedule and compared as is.
+    nonisolated static let instruction = """
             Write today's morning brief on this schedule's page with update_result_page. Read today's events with \
             find_calendar_events, the reminders due today or overdue with find_reminders, the open tasks with \
             list_open_tasks and, when you're offered them, the connector tools that only read and find_messages (messages \
@@ -124,10 +129,7 @@ enum ElfMorningBrief {
             and remove a section with nothing left in it. If a source can't be read, say so in one line. Read and write \
             only this page: no files, no changes to the calendar, reminders or anything else, nothing sent, no screen. \
             Then call finish_task with one sentence.
-            """,
-            comment: "The Morning brief's fixed instruction, read by the language model on each run"
-        )
-    }
+            """
 
     /// The only worker tools a brief keeps: its notes, a question, finishing, and its page.
     private static let workerToolNamesKept: Set<String> = ["report_progress", "ask_user", "finish_task", UpdateResultPageTool.toolName]
