@@ -744,6 +744,7 @@ private struct SidebarBackButton: View {
                     .foregroundColor(rowState.labelColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .help(Text(title))
                 Spacer(minLength: 4)
                 DSKeycap("Esc")
                     .opacity(isHovered ? 1 : 0)

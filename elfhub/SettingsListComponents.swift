@@ -142,12 +142,14 @@ struct SettingsLabeledRow<Control: View>: View {
                     Text(title)
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let detail {
                     SettingsInfoLine(info: info) {
                         Text(detail)
                             .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
                             .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

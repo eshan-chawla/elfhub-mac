@@ -136,6 +136,7 @@ struct AccountKeyPicker: View {
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textSecondary)
                     .lineLimit(1)
+                    .help(Text("Uses your \(onlyAccount.name) key (\(serviceAccountStore.keyEnding(for: onlyAccount)))"))
             } else {
                 Picker("", selection: Binding(
                     get: { resolvedAccount?.id ?? matchingAccounts[0].id },

@@ -48,6 +48,7 @@ struct ChatAttachmentChip: View {
                             .foregroundColor(attachment.deliveryNote == nil ? DS.Colors.textTertiary : DS.Colors.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .help(Text(detailText))
                     }
                 }
                 .contentShape(Rectangle())

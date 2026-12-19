@@ -119,6 +119,7 @@ struct AddLanguageModelSheet: View {
                 .foregroundColor(DS.Colors.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(Text(title))
             Spacer(minLength: 8)
             Button("Cancel", action: cancelAndClose)
                 .dsGhostButtonStyle(size: .small)
@@ -778,6 +779,7 @@ private struct AddLanguageModelPickModelStepFields: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(Text(connectionSummaryText))
             Spacer(minLength: 8)
             Button("Change", action: onChangeConnection)
                 .dsGhostButtonStyle(size: .small)
@@ -1103,12 +1105,14 @@ private struct AddLanguageModelChoiceRow: View {
                         .font(DS.Typography.interface(size: 13, weight: .medium))
                         .foregroundColor(DS.Colors.textPrimary)
                         .lineLimit(1)
+                        .help(Text(title))
                     if let detail, !detail.isEmpty {
                         Text(detail)
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.textTertiary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .help(Text(detail))
                     }
                 }
                 Spacer(minLength: 4)

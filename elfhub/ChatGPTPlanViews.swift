@@ -155,6 +155,7 @@ struct ChatGPTPlanEditor: View {
                     .foregroundColor(DS.Colors.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(Text(email.map { String(localized: "Signed in as \($0)", comment: "ChatGPT plan card: the signed-in account's email.") } ?? String(localized: "Signed in", comment: "ChatGPT plan card: signed in, no email known.")))
                 Spacer()
                 signOutButton
             }

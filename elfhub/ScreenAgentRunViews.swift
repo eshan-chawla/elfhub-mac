@@ -257,6 +257,7 @@ struct ScreenAgentRunCard: View {
                         .font(DS.Typography.interface(size: 11, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .help(Text(verbatim: ScreenAgentRunWording.headerText(for: run)))
                 }
                 .foregroundColor(isHeaderHovered ? DS.Colors.textSecondary : DS.Colors.textTertiary)
                 .padding(.horizontal, 6)

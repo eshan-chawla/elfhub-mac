@@ -134,12 +134,14 @@ struct SettingsToggleRow: View {
                         Text(title)
                             .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                             .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if let detail {
                         SettingsInfoLine(info: info) {
                             Text(detail)
                                 .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                                 .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

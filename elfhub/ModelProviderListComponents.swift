@@ -65,12 +65,14 @@ struct ModelProviderRow: View {
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                     .foregroundColor(isQuiet && !isActive ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                     .lineLimit(1)
+                    .help(Text(title))
                 if let detail, !detail.isEmpty {
                     Text(detail)
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(Text(detail))
                 }
             }
 
@@ -178,11 +180,13 @@ struct ModelProviderPresetTile: View {
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(1)
+                    .help(Text(title))
                 if subtitle != nil || reservesSubtitleLine {
                     Text(subtitle ?? " ")
                         .font(DS.Typography.interface(size: 10))
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(1)
+                        .help(Text(subtitle ?? " "))
                         .accessibilityHidden(subtitle == nil)
                 }
             }

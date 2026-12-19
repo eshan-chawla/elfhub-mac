@@ -1144,6 +1144,7 @@ struct UsageSpendChart: View {
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textSecondary)
                         .lineLimit(1)
+                        .help(Text(series.chartSeriesName))
                 }
             }
             Spacer(minLength: 0)
@@ -1173,6 +1174,7 @@ private struct UsageSpendChartReadout: View {
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textSecondary)
                         .lineLimit(1)
+                        .help(Text(segment.series.chartSeriesName))
                 }
             }
             if bucket.segments.count > 1 {
@@ -1372,6 +1374,7 @@ struct UsageProviderCardView: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .lineLimit(1)
+                    .help(Text(unitsLine(for: modelRow)))
             }
             Spacer(minLength: 8)
             if modelRow.canSetPrice {
@@ -1521,6 +1524,7 @@ struct UsageProviderCardView: View {
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(1)
+                        .help(Text(detail))
                 }
             }
         case .failed(let message):

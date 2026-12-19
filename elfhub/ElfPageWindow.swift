@@ -332,6 +332,7 @@ struct ElfPageWindowView: View {
                     .font(DS.Typography.micro)
                     .foregroundColor(DS.Colors.textTertiary)
                     .lineLimit(1)
+                    .help(Text(pageStatusLine))
                 if let problemMessageForSave = model.problemMessageForSave {
                     Text(problemMessageForSave)
                         .font(DS.Typography.micro)

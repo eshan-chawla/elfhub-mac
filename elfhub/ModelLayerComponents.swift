@@ -38,13 +38,16 @@ struct ModelLayerCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
+                    // Both wrap: a translation can be half as long again as the English.
                     Text(title)
                         .font(DS.Typography.headingSmall)
                         .foregroundColor(DS.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                     SettingsInfoLine(info: info) {
                         Text(subtitle)
                             .font(DS.Typography.interface(size: 12))
                             .foregroundColor(DS.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -1014,6 +1017,7 @@ struct OnDeviceLanguageModelAssistantView: View {
                             .font(DS.Typography.interface(size: 10))
                             .foregroundColor(DS.Colors.textTertiary)
                             .lineLimit(1)
+                            .help(Text(detail))
                     }
                     if let memoryWarning, !isInstalled {
                         Text(memoryWarning)

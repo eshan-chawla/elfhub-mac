@@ -239,6 +239,7 @@ struct KitActivityCard: View {
                         .font(DS.Typography.interface(size: 11, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(Text(verbatim: KitActivityWording.headerText(for: activity)))
                     DSStatusBadge(
                         text: KitActivityWording.statusWords(for: activity),
                         tone: KitActivityWording.statusTone(for: activity)
