@@ -283,6 +283,58 @@ struct ProtectedSavePlacesTests {
         #expect(try String(contentsOfFile: credentialsPath, encoding: .utf8) == newText)
     }
 
+    /// A credential file's old and new text never reach the change log's backups: its card says it can't be undone,
+    /// its change list entry says why, and Undo refuses it. An ordinary protected file stays undoable.
+    @Test func aCredentialFileKeepsNoUndoCopyOnDisk() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let credentialsPath = fixture.grantedFolder.appendingPathComponent(".aws/credentials").path
+        try FileManager.default.createDirectory(atPath: (credentialsPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try Data("[default]\naws_secret_access_key = 0ldS3cretValue\n".utf8).write(to: URL(fileURLWithPath: credentialsPath))
+        let tool = try fixture.writeTool()
+        let save = Task { @MainActor in
+            try await tool.run(
+                argumentsJSON: arguments(path: credentialsPath, content: "[default]\naws_secret_access_key = n3wS3cretValue\n"),
+                context: fixture.approvalFixture.foregroundContext()
+            )
+        }
+        let card = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(card.request.exactPayload.contains("This can't be undone"))
+        fixture.approvalFixture.gate.answer(requestIdentifier: card.id, with: .allowOnce, source: .click)
+        let outcome = try await save.value
+        #expect(!outcome.isFailure)
+        #expect(try String(contentsOfFile: credentialsPath, encoding: .utf8).contains("n3wS3cretValue"))
+
+        let changeLog = ElfChangeLog(home: fixture.juniper.home)
+        let backupNames = (try? FileManager.default.contentsOfDirectory(atPath: changeLog.backupsDirectory.path)) ?? []
+        for backupName in backupNames {
+            let backupText = (try? String(contentsOf: changeLog.backupsDirectory.appendingPathComponent(backupName), encoding: .utf8)) ?? ""
+            #expect(!backupText.contains("S3cretValue"), "no copy of the credentials file's text is kept")
+        }
+        let credentialEntry = try #require(changeLog.entries().first { $0.path == credentialsPath })
+        #expect(!credentialEntry.isUndoable)
+        #expect(credentialEntry.previousContentSHA256 == nil && credentialEntry.newContentSHA256 == nil)
+        #expect(ElfFileTools.chatNote(for: credentialEntry).contains("not undoable (credentials file)"))
+        #expect(throws: ElfChangeLogError.notUndoableCredentialsFile) {
+            try changeLog.undo(entryIdentifier: credentialEntry.id, force: true)
+        }
+        #expect(try String(contentsOfFile: credentialsPath, encoding: .utf8).contains("n3wS3cretValue"))
+
+        // A protected file that isn't a credentials file keeps its Undo.
+        let zshrcPath = fixture.grantedFolder.appendingPathComponent(".zshrc").path
+        let zshrcSave = Task { @MainActor in
+            try await tool.run(argumentsJSON: arguments(path: zshrcPath, content: "export A=1\n"), context: fixture.approvalFixture.foregroundContext())
+        }
+        let zshrcCard = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(!zshrcCard.request.exactPayload.contains("This can't be undone"))
+        fixture.approvalFixture.gate.answer(requestIdentifier: zshrcCard.id, with: .allowOnce, source: .click)
+        _ = try await zshrcSave.value
+        let zshrcEntry = try #require(changeLog.entries().first { $0.path == zshrcPath })
+        #expect(zshrcEntry.isUndoable)
+        try changeLog.undo(entryIdentifier: zshrcEntry.id, force: false)
+        #expect(!FileManager.default.fileExists(atPath: zshrcPath))
+    }
+
     @Test func aBackgroundRunParksOnTheCardAndSavesNothing() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }

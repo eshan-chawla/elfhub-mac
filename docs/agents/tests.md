@@ -967,7 +967,8 @@ One entry per test file, with what it covers.
   a background task's screen work asks on the card without parking)
 - `ProtectedSavePlacesTests` (A2: which paths are protected and which aren't, the later-added places and a `core.hooksPath` folder; a
   Save dialog judged by path or names; the diff lists every changed line, a credential file's only line numbers and key names and
-  its text kept out of the payload; write_user_file into `.ssh` waits for the card and saves exactly it, never by voice; Don't allow
+  its text kept out of the payload and out of Undo's backups (its card says it can't be undone, Undo refuses it, a `.zshrc` save stays
+  undoable); write_user_file into `.ssh` waits for the card and saves exactly it, never by voice; Don't allow
   saves nothing; a file changed after the card isn't overwritten, nor one that's there but can't be read; a background run parks;
   ordinary paths unchanged, other hidden folders still refused; no gate, no save; a Save dialog into a protected place waits, and
   saves only while its destination is unchanged; a commit whose folder can't be read is the user's step; Space and any button may

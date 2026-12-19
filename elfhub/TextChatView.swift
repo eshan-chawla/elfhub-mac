@@ -2420,7 +2420,7 @@ private struct ChatFileChangeRow: View {
                     Text("undone")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
-                } else {
+                } else if savedFileChange.isUndoable {
                     Button("Undo") { undo(force: false) }
                         .buttonStyle(.plain)
                         .font(DS.Typography.interface(size: 11, weight: .medium))

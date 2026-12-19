@@ -128,14 +128,19 @@ enum ElfFileTools {
         return nil
     }
 
+    /// What a change's note ends with when no copy of its text was kept.
+    static let notUndoableNoteSuffix = " — not undoable (credentials file)"
+
     /// One line per changed file, for the chat.
     static func chatNote(for fileChange: ElfChangeLogEntry) -> String {
+        let note: String
         switch fileChange.operation {
-        case .create, .modify: return "saved \(fileChange.path)"
-        case .delete: return "deleted \(fileChange.path)"
-        case .rename: return "moved \(fileChange.path) to \(fileChange.renamedToPath ?? "")"
-        case .revert: return "undid a change to \(fileChange.path)"
+        case .create, .modify: note = "saved \(fileChange.path)"
+        case .delete: note = "deleted \(fileChange.path)"
+        case .rename: note = "moved \(fileChange.path) to \(fileChange.renamedToPath ?? "")"
+        case .revert: note = "undid a change to \(fileChange.path)"
         }
+        return fileChange.isUndoable ? note : note + notUndoableNoteSuffix
     }
 }
 

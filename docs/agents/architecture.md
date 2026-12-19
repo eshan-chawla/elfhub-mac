@@ -2233,7 +2233,10 @@
   one it isn't saved). A credential file (`credentialMasking(forPath:)`: `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`,
   `.aws/credentials`, `.docker/config.json`, `.config/gh/hosts.yml`, `.ssh` keys) shows only line numbers and key names
   (`ProtectedSaveDiff.ValueMasking`), and its new text stays in memory (`ProtectedSaveCredentialTexts`, by SHA-256), never in the
-  payload a parked task saves; after a relaunch such a card can't be carried out and is asked again. A file that's there but can't be
+  payload a parked task saves; after a relaunch such a card can't be carried out and is asked again. Nor does Undo keep it:
+  `ElfChangeLog.keepsNoUndoCopy(ofPath:)` (the same list) stores no backup or hash of its text before or after, marks the entry
+  `keepsNoUndoCopy` (`isUndoable` false, `undo` throws `notUndoableCredentialsFile`), its note ends "— not undoable (credentials
+  file)" with no Undo button, and its card says "This can't be undone". A file that's there but can't be
   read is refused (`unreadableExistingFileReason`), never taken for a new one. `ProtectedSavePerformer` saves through `ElfChangeLog`
   only while the folder is still granted for writing, the path resolves the same, it isn't a link and the file's SHA-256 is what it
   was. A Save dialog's destination is read before any step that may commit it (`SaveDialogRules.mayCommitASaveDialog`: Return,

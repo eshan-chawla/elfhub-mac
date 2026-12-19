@@ -1204,6 +1204,9 @@ private struct ElfChangeRow: View {
                 Text("undone")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
+            } else if !changeLogEntry.isUndoable {
+                // Its note says why: a credentials file, of which no copy was kept.
+                EmptyView()
             } else {
                 Button(changeLogEntry.operation == .revert ? "Redo" : "Undo") { onUndo() }
                     .buttonStyle(.plain)

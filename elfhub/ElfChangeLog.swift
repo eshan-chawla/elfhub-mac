@@ -10,7 +10,9 @@
 //  be undone too. An undo is refused when the file changed since (someone
 //  edited it by hand, say) unless the user forces it. The log keeps the
 //  last 500 changes from the last 30 days and at most 20 MB of backups.
-//  It lives in .elfhub/, which elf tools can never reach.
+//  It lives in .elfhub/, which elf tools can never reach. A credentials
+//  file's change (logins, tokens, keys) keeps no copy of its text, so it
+//  can't be undone; its entry and its card say so.
 //
 
 import CryptoKit
@@ -80,8 +82,13 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
     /// The undo of this entry, if it was undone. Worked out when reading
     /// the log, never stored.
     var revertedByEntryIdentifier: UUID?
+    /// A credentials file's change (`ProtectedSavePlaces.credentialMasking`):
+    /// no copy of its text before or after is kept (nor their hashes), so it
+    /// can't be undone. Nil for every other change, and in older logs.
+    var keepsNoUndoCopy: Bool? = nil
 
     var isUndone: Bool { revertedByEntryIdentifier != nil }
+    var isUndoable: Bool { keepsNoUndoCopy != true }
 }
 
 /// One content a file had, kept in the change log's backups.
@@ -102,6 +109,8 @@ nonisolated enum ElfChangeLogError: LocalizedError, Equatable {
     case missingBackup(path: String)
     /// The elf's folder is gone (deleted, or removed in Finder).
     case elfFolderGone
+    /// A credentials file's change: no copy of its text was kept.
+    case notUndoableCredentialsFile
 
     var errorDescription: String? {
         switch self {
@@ -115,6 +124,8 @@ nonisolated enum ElfChangeLogError: LocalizedError, Equatable {
             return "The earlier version of \(path) is no longer kept, so this can't be undone."
         case .elfFolderGone:
             return "This Elf's folder is gone."
+        case .notUndoableCredentialsFile:
+            return "This was a credentials file, so elfhub kept no copy of it and it can't be undone."
         }
     }
 }
@@ -149,8 +160,10 @@ nonisolated struct ElfChangeLog {
         let fileURL = try fileURL(forLoggedPath: path)
         let previousContent = try? Data(contentsOf: fileURL)
         let newContent = Data(newText.utf8)
-        let previousContentSHA256 = try previousContent.map(storeBackup)
-        let newContentSHA256 = try storeBackup(newContent)
+        // A credentials file's text is never copied into the backups (nor hashed): it can't be undone.
+        let keepsNoUndoCopy = Self.keepsNoUndoCopy(ofPath: path)
+        let previousContentSHA256 = keepsNoUndoCopy ? nil : try previousContent.map(storeBackup)
+        let newContentSHA256: String? = keepsNoUndoCopy ? nil : try storeBackup(newContent)
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try newContent.write(to: fileURL, options: .atomic)
         return try appendEntry(ElfChangeLogEntry(
@@ -163,7 +176,8 @@ nonisolated struct ElfChangeLog {
             newContentSHA256: newContentSHA256,
             origin: origin,
             influencedBy: influencedBy,
-            revertsEntryIdentifier: nil
+            revertsEntryIdentifier: nil,
+            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil
         ))
     }
 
@@ -177,7 +191,8 @@ nonisolated struct ElfChangeLog {
         try requireElfFolder()
         let fileURL = try fileURL(forLoggedPath: path)
         let previousContent = try Data(contentsOf: fileURL)
-        let previousContentSHA256 = try storeBackup(previousContent)
+        let keepsNoUndoCopy = Self.keepsNoUndoCopy(ofPath: path)
+        let previousContentSHA256 = keepsNoUndoCopy ? nil : try storeBackup(previousContent)
         try FileManager.default.removeItem(at: fileURL)
         return try appendEntry(ElfChangeLogEntry(
             id: UUID(),
@@ -189,7 +204,8 @@ nonisolated struct ElfChangeLog {
             newContentSHA256: nil,
             origin: origin,
             influencedBy: influencedBy,
-            revertsEntryIdentifier: nil
+            revertsEntryIdentifier: nil,
+            keepsNoUndoCopy: keepsNoUndoCopy ? true : nil
         ))
     }
 
@@ -283,6 +299,7 @@ nonisolated struct ElfChangeLog {
             throw ElfChangeLogError.unknownEntry
         }
         guard !undoneEntry.isUndone else { throw ElfChangeLogError.alreadyUndone }
+        guard undoneEntry.isUndoable else { throw ElfChangeLogError.notUndoableCredentialsFile }
 
         if let renamedToPath = undoneEntry.renamedToPath {
             // A rename (or the undo of one) is undone by moving it back.
@@ -408,6 +425,13 @@ nonisolated struct ElfChangeLog {
             throw ElfChangeLogError.elfFolderGone
         }
         return URL(fileURLWithPath: resolvedLoggedPath)
+    }
+
+    /// Whether a change to this path keeps no copy of its text: a file of
+    /// logins, tokens or keys (the same list whose values a protected save's
+    /// card hides), so Undo history never holds credentials on disk.
+    static func keepsNoUndoCopy(ofPath path: String) -> Bool {
+        ProtectedSavePlaces.credentialMasking(forPath: path) != nil
     }
 
     static func isInsideElfhubData(_ path: String, elfhubDataFolderPath: String) -> Bool {

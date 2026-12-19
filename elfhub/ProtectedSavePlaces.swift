@@ -409,8 +409,15 @@ nonisolated enum ProtectedSaveEffect: ElfEffectKindDefinition {
             placeLine = "Save “\(fileName)” in the folder “\(folderName)”"
         }
         let applicationPart = payload.dialogApplicationName.map { " from " + ElfEffectPayloadText.visibleOnOneLine($0) } ?? ""
-        return placeLine + applicationPart + " — " + payload.protectedPlace + ".\n" + payload.diffSummary
+        // An Elf's save of a credentials file keeps no copy for Undo (`ElfChangeLog.keepsNoUndoCopy`).
+        let undoLine = payload.origin != nil && payload.path.map(ElfChangeLog.keepsNoUndoCopy(ofPath:)) == true
+            ? "\n" + cantBeUndoneText
+            : ""
+        return placeLine + applicationPart + " — " + payload.protectedPlace + ".\n" + payload.diffSummary + undoLine
     }
+
+    static let cantBeUndoneText = "This can't be undone: elfhub keeps no copy of a credentials file's text."
+
 
     static func alwaysAllowOffer(for payload: ProtectedSave) -> ElfEffectAlwaysAllowProposal<AlwaysAllowPattern>? { nil }
 

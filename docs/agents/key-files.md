@@ -586,7 +586,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfChangeLog.swift`** (~500 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
-  backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
+  backups in `.elfhub/change-backups/<sha256>` (none for a credentials file, `keepsNoUndoCopy`, which can't be undone); `undo` (refused
+  when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day); `didRecordChangeNotification` after each recorded change (the Elf's
   folder and the changed paths), which a task's result page view follows.
 - **`ElfToolRegistry.swift`** (~510 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →

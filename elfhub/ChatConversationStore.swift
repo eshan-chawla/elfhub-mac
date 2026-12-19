@@ -175,6 +175,12 @@ struct SavedElfFileChange: Codable, Equatable {
         self.isUndone = isUndone
     }
 
+    /// Whether Undo is offered: not for a credentials file, of which no copy
+    /// was kept (its note says so, `ElfFileTools.notUndoableNoteSuffix`).
+    var isUndoable: Bool {
+        !note.hasSuffix(ElfFileTools.notUndoableNoteSuffix)
+    }
+
     /// The path the change left a file at, read from its note
     /// (`ElfFileTools.chatNote(for:)`: "saved x", "moved x to y"), or nil
     /// when it left none. A hint for the row only (whether to offer "Open
