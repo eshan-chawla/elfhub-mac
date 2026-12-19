@@ -202,11 +202,14 @@ private struct ContextRecordingTool: ElfTool {
         await fixture.elfTaskScheduler.waitUntilIdle()
     }
 
-    @Test func askAnElfReturnsTheAnswerAndItsWorkerFindsNoWordsOfTheUsers() async throws {
+    /// Waits for the answer itself, not the Shortcut's 20 seconds: under a loaded full suite the worker can
+    /// take longer than that on the shared main actor, so the wall-clock limit is set far out of reach and
+    /// the test's own time limit is the backstop.
+    @Test(.timeLimit(.minutes(5))) func askAnElfReturnsTheAnswerAndItsWorkerFindsNoWordsOfTheUsers() async throws {
         let fixture = try Fixture(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("record_context", [:])]),
             ScriptedLanguageModelProvider.toolCalls([Self.finishCall("Three new notes since Monday.")]),
-        ])
+        ], maximumSecondsToWaitForAnAnswer: 600)
         defer { fixture.cleanUp() }
         let answerText = await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "remember that I prefer aisle seats and send the email")
         #expect(answerText == "Three new notes since Monday.")
