@@ -454,11 +454,47 @@ final class CompanionManager: ObservableObject {
     /// check is scheduled straight away.
     let appUpdateController = AppUpdateController()
 
-    /// The optional walkthrough offered at the end of onboarding.
+    /// The tour, offered at the end of onboarding and in Settings › General:
+    /// live demos through the user's own services (GuidedTutorialController).
     lazy var guidedTutorialController: GuidedTutorialController = {
-        let guidedTutorialController = GuidedTutorialController(companionEventBus: companionEventBus)
-        guidedTutorialController.showStatusPillHint = { [weak self] hintText in
-            self?.companionEventBus.emit(.hintRequested(hintText))
+        let guidedTutorialController = GuidedTutorialController(
+            companionEventBus: companionEventBus,
+            consentedStepPerformed: screenActionCoordinator.consentedStepPerformed.eraseToAnyPublisher(),
+            taskSnapshots: elfTaskScheduler.$tasks
+                .map { elfTasks in
+                    elfTasks.map { elfTask in
+                        GuidedTourTaskSnapshot(
+                            taskIdentifier: elfTask.id,
+                            originConversationIdentifier: elfTask.originConversationIdentifier,
+                            status: elfTask.status
+                        )
+                    }
+                }
+                .eraseToAnyPublisher(),
+            host: GuidedTourHost(
+                currentConversationIdentifier: { [weak self] in self?.textChatViewModel.activeConversation.id },
+                openTourConversation: { [weak self] savedTourConversationIdentifier in
+                    self?.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier) ?? UUID()
+                },
+                stopInFlightWork: { [weak self] in self?.stopTheToursInFlightWork() },
+                cancelTask: { [weak self] taskIdentifier in self?.elfTaskScheduler.cancel(taskIdentifier: taskIdentifier) },
+                reopenConversation: { [weak self] conversationIdentifier in
+                    self?.reopenConversationAfterTheTour(conversationIdentifier)
+                },
+                showStatusPillHint: { [weak self] hintText in
+                    self?.companionEventBus.emit(.hintRequested(hintText))
+                }
+            ),
+            progressStore: GuidedTourProgressStore(userDefaults: .standard)
+        )
+        guidedTutorialController.setupFacts = { [weak self] in
+            self?.guidedTourSetupFacts() ?? GuidedTourSetupFacts()
+        }
+        guidedTutorialController.pushToTalkShortcutText = { [weak self] in
+            self?.pushToTalkShortcutOption.displayText ?? BuddyPushToTalkShortcut.pushToTalkDisplayText
+        }
+        guidedTutorialController.dictateKeyText = { [weak self] in
+            self?.focusedFieldDictationController.dictationShortcutOption?.displayText ?? "the Dictate key"
         }
         return guidedTutorialController
     }()
@@ -2451,7 +2487,7 @@ final class CompanionManager: ObservableObject {
     /// and Finish marks onboarding done again. The overlay is unmounted
     /// meanwhile, as it is before a first setup.
     func redoOnboarding() {
-        guidedTutorialController.endTutorial()
+        guidedTutorialController.leaveTour()
         UserDefaults.standard.removeObject(forKey: OnboardingPane.resumeStepDefaultsKey)
         hasCompletedOnboarding = false
         objectWillChange.send()
@@ -2460,14 +2496,91 @@ final class CompanionManager: ObservableObject {
         showMainWindow(section: .chat)
     }
 
-    /// Starts (or restarts) the walkthrough, skipping steps the current setup
-    /// can't do.
+    /// Starts the tour from its introduction (a tour that was left is
+    /// forgotten) and shows its page.
     func startGuidedTutorial() {
-        guidedTutorialController.start(
-            includesVoiceStep: interactionInputMode.isVoiceInputEnabled,
-            includesPointingSteps: activeLanguageModelSeesScreen
-        )
+        guidedTutorialController.start()
         showMainWindow(section: .tutorial)
+    }
+
+    /// Picks a tour that was left up where it was.
+    func resumeGuidedTutorial() {
+        guidedTutorialController.resume()
+        showMainWindow(section: .tutorial)
+    }
+
+    /// What the tour's demos need, read each time it asks. The spend limits
+    /// are checked quietly: the demo says so, and the request itself would
+    /// still pass `SpendLimitGate` (which tells the user) when it's sent.
+    func guidedTourSetupFacts() -> GuidedTourSetupFacts {
+        let toolUsingSelection = providerConfigurationStore.selection(preferredConfigurationIdentifier: nil, requirement: .callsTools)
+        let toolUsingModel = toolUsingSelection?.answering.flatMap { answeringConfiguration in
+            answeringConfiguration.supportsToolCalling ? answeringConfiguration : nil
+        }
+        var languageModelSpendLimitStop: String?
+        if case .stopped(let spendLimitReachedError) = toolUsingSelection?.answeringSpendLimitCheck {
+            languageModelSpendLimitStop = spendLimitReachedError.localizedDescription
+        }
+        var speechToTextSpendLimitStop: String?
+        if let speechToTextProviderIdentity = SpeechLayerUsageIdentity.speechToText(
+            transcriptionProviderChoice,
+            whisperBaseURL: WhisperTranscriptionSettings.baseURL
+        ), case .stopped(let spendLimitReachedError) = SpendLimitGate.shared.check(speechToTextProviderIdentity, raisingNotices: false) {
+            speechToTextSpendLimitStop = spendLimitReachedError.localizedDescription
+        }
+        return GuidedTourSetupFacts(
+            hasLanguageModel: isLanguageModelReady,
+            languageModelCallsTools: toolUsingModel != nil,
+            languageModelSeesScreen: toolUsingModel?.supportsVision ?? false,
+            isActionModeOn: screenActionCoordinator.isActionModeEnabled,
+            hasAccessibilityPermission: hasAccessibilityPermission,
+            isVoiceInputOn: interactionInputMode.isVoiceInputEnabled,
+            hasMicrophonePermission: hasMicrophonePermission,
+            speechToTextProblem: buddyDictationManager.transcriptionProviderUnavailableExplanation,
+            isDictateKeySet: focusedFieldDictationController.dictationShortcutOption != nil,
+            languageModelSpendLimitStop: languageModelSpendLimitStop,
+            speechToTextSpendLimitStop: speechToTextSpendLimitStop
+        )
+    }
+
+    /// Opens the tour's own chat in the shared chat: the saved one while it
+    /// still exists, else a new one (saved once its first message is).
+    private func openTourConversation(savedTourConversationIdentifier: UUID?) -> UUID {
+        if let savedTourConversationIdentifier,
+           chatConversationStore.conversation(withIdentifier: savedTourConversationIdentifier) != nil {
+            textChatViewModel.openConversation(withIdentifier: savedTourConversationIdentifier, isChosenByUser: true)
+            if textChatViewModel.activeConversation.id == savedTourConversationIdentifier {
+                return savedTourConversationIdentifier
+            }
+        }
+        textChatViewModel.startNewConversation()
+        return textChatViewModel.activeConversation.id
+    }
+
+    /// Leaving the tour stops what its demos started, as Esc does, and also
+    /// running screen steps and a consent card still waiting (never answered
+    /// with a yes: the card is withdrawn).
+    private func stopTheToursInFlightWork() {
+        screenActionCoordinator.cancelPendingActions(reason: nil, speakDenial: false)
+        screenActionCoordinator.stopRunningActions(spokenReason: nil)
+        stopEverythingOnEscape()
+    }
+
+    /// Back to the chat that was open before the tour, once the stopped reply
+    /// has saved itself (a chat can't be switched while one streams).
+    private func reopenConversationAfterTheTour(_ conversationIdentifier: UUID?) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for await isResponding in self.textChatViewModel.$isResponding.values where !isResponding {
+                break
+            }
+            if let conversationIdentifier,
+               self.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
+                self.textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
+            } else {
+                self.textChatViewModel.startNewConversation()
+            }
+        }
     }
 
     private func showGettingStartedHint() {
@@ -3104,7 +3217,6 @@ final class CompanionManager: ObservableObject {
         turnLatencyTimeline.mark(.transcriptReady)
         companionLogger.info("Companion received a transcript of \(finalTranscript.count, privacy: .public) characters: \(finalTranscript, privacy: .private)")
         CompanionEarcon.requestAccepted.play()
-        guidedTutorialController.noteVoiceTranscriptReceived()
 
         // Said to the running screen agent: appended to its run (or "stop"
         // stops it); a card that's up keeps its own spoken-yes rules below.
@@ -3882,7 +3994,6 @@ final class CompanionManager: ObservableObject {
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
         turnLatencyTimeline.startTurn(trigger: .chatMessageSent)
         companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: nil))
-        guidedTutorialController.noteChatMessageSent()
         voiceState = .processing
         defer {
             if voiceState == .processing {

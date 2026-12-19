@@ -3,8 +3,8 @@
 //  elfhubTests
 //
 //  On-device chat storage, the provider catalog, the Ollama download
-//  progress/listing parsers, the push-to-talk shortcut setting and the
-//  guided tutorial's step selection.
+//  progress/listing parsers and the push-to-talk shortcut setting (the
+//  tour's tests are in GuidedTourTests).
 //
 
 import Foundation
@@ -192,52 +192,5 @@ struct DesktopFirstTests {
         #expect(BuddyPushToTalkShortcut.currentShortcutOption == .shiftControl)
         #expect(BuddyPushToTalkShortcut.pushToTalkDisplayText == "Shift + Control")
         #expect(UserDefaults.standard.string(forKey: "pushToTalkShortcutOption") == "shiftControl")
-    }
-
-    // MARK: - Guided tutorial
-
-    @Test func tutorialLeavesOutStepsTheSetupCantDo() {
-        let guidedTutorialController = GuidedTutorialController(companionEventBus: CompanionEventBus())
-
-        guidedTutorialController.start(includesVoiceStep: false, includesPointingSteps: false)
-        #expect(guidedTutorialController.steps == [.textChat, .screenActions])
-
-        guidedTutorialController.start(includesVoiceStep: true, includesPointingSteps: true)
-        #expect(guidedTutorialController.steps == GuidedTutorialStep.allCases)
-        #expect(guidedTutorialController.currentStep == .pushToTalk)
-
-        guidedTutorialController.noteVoiceTranscriptReceived()
-        #expect(guidedTutorialController.isCurrentStepComplete)
-        guidedTutorialController.goToNextStep()
-        #expect(guidedTutorialController.currentStep == .pointing)
-
-        guidedTutorialController.endTutorial()
-        #expect(!guidedTutorialController.isActive)
-        #expect(guidedTutorialController.currentStep == nil)
-    }
-
-    @Test func tutorialWritesKeysAsTheBrandDoesAndQuotesCurly() {
-        func pillHint(of tutorialStep: GuidedTutorialStep) -> String? {
-            tutorialStep.statusPillHint(pushToTalkShortcutText: "Control + Option")
-        }
-        #expect(pillHint(of: .pushToTalk) == "Hold Control + Option and say hi.")
-        #expect(pillHint(of: .pointing) == "Ask where the Apple menu is.")
-        #expect(pillHint(of: .dismissWithEscape) == "Press Esc to clear the pointer.")
-        #expect(pillHint(of: .textChat) == nil)
-        #expect(pillHint(of: .screenActions) == nil)
-
-        #expect(GuidedTutorialStep.pushToTalk.instruction(pushToTalkShortcutText: "Fn")
-            == "Hold Fn, say “hi, what can you do?”, then let go. elfhub answers out loud and in the pill at the top of your screen.")
-        #expect(GuidedTutorialStep.pointing.instruction(pushToTalkShortcutText: "Fn")
-            == "Ask about something you can see, like “where's the Apple menu?” — a pointer appears right on it.")
-    }
-
-    @Test func escapeOnlyCountsAfterSomethingWasPointedAt() {
-        let companionEventBus = CompanionEventBus()
-        let guidedTutorialController = GuidedTutorialController(companionEventBus: companionEventBus)
-        guidedTutorialController.start(includesVoiceStep: false, includesPointingSteps: true)
-
-        companionEventBus.emit(.allGuidanceDismissed)
-        #expect(!guidedTutorialController.completedSteps.contains(.dismissWithEscape))
     }
 }

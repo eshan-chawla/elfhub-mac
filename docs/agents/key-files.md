@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.file` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,050 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,170 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -54,13 +54,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
 - **`MainAppView.swift`** (~950 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
-  chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
+  chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
   Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
-  list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
-- **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
-  status).
+  list) → your data with the "Take the tour" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
+- **`GuidedTutorialPane.swift`** (~350 lines) — The tour's page in the main window: the four demos' list (done, skipped, or not set up
+  with its reason, a "Set up" link and "Try it now" once it is), the introduction card (tokens, spend limits, Leave tour / Esc), the
+  current demo's card (the example phrase, shown only; the dictation field; a spend-limit stop with Skip; Skip, Next, Leave tour), the
+  finished card, and the real `TextChatView` under the card for the chat demos; the natural voice's download status.
 - **`MainElfMemory.swift`** (~520 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
   `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions, how a failure
   is sorted and how long it waits) and `MainElfMemoryKeeper` (the timer, the checks, the backoff and the change-log write).
@@ -106,7 +108,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`,
+  updates, with the tour and setup (Take the tour, or Resume the tour and Start over; Redo onboarding…) under More; Models (`ModelsSettingsContent`,
   ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`); Usage and limits (`UsageAndLimitsSettingsContent`,
   hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`); Tools and capabilities — acting on your screen (Take actions with
   only the chosen "Before acting" mode's short line (all three behind its ⓘ), the model for screen work (`ScreenAgentModelSettingsRow`),
@@ -181,8 +183,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
-- **`GuidedTutorialController.swift`** (~181 lines) — `GuidedTutorialStep`s and the controller that starts, advances (from events), skips
-  and ends the optional walkthrough.
+- **`GuidedTutorialController.swift`** (~550 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
+  a background task), `GuidedTourSetupFacts.availability` (not set up with a one-line reason and its Settings page, or at a spend limit),
+  `GuidedTourProgress` and its UserDefaults store (resume), `GuidedTourHost` (the app's closures: open the tour's chat, stop in-flight
+  work, cancel a task, reopen the earlier chat, the pill hint), and `GuidedTutorialController`, which moves only on the user's press and
+  completes a demo from what it watches: a pointer placed, `ScreenActionCoordinator.consentedStepPerformed`, a Dictate take that changed
+  its field, a task from the tour's chat that reported.
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).

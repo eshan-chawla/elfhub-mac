@@ -15,7 +15,7 @@ import SwiftUI
 // MARK: - Categories
 
 enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
-    /// Startup, sounds, updates, then the tutorial and setup.
+    /// Startup, sounds, updates, then the tour and setup.
     /// First, so Settings opens here.
     case general
     case models
@@ -70,7 +70,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .general:
-            return "Startup, sounds, updates, and the tutorial and setup."
+            return "Startup, sounds, updates, and the tour and setup."
         case .models:
             return "The language model, speech-to-text and the voice."
         case .providersAndKeys:
@@ -167,12 +167,22 @@ private struct GeneralSettingsContent: View {
             SettingsMoreDisclosure {
                 SettingsRowDivider()
                 SettingsLabeledRow(
-                    title: "Tutorial",
-                    detail: "Walk through talking, pointing, chatting and acting on your screen again."
+                    title: "Tour",
+                    detail: "Four short live demos with your own models. Uses a few tokens."
                 ) {
-                    // The pane's default secondary button, so it reads as a button.
-                    Button("Replay the tutorial") { companionManager.startGuidedTutorial() }
-                        .pointerCursor()
+                    // The pane's default secondary buttons, so they read as buttons.
+                    // A tour that was left picks up where it was; Start over forgets it.
+                    if companionManager.guidedTutorialController.hasProgressToResume {
+                        HStack(spacing: 8) {
+                            Button("Start over") { companionManager.startGuidedTutorial() }
+                                .pointerCursor()
+                            Button("Resume the tour") { companionManager.resumeGuidedTutorial() }
+                                .pointerCursor()
+                        }
+                    } else {
+                        Button("Take the tour") { companionManager.startGuidedTutorial() }
+                            .pointerCursor()
+                    }
                 }
                 SettingsRowDivider()
                 SettingsLabeledRow(

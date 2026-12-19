@@ -2,7 +2,7 @@
 //  MainAppOnboardingViews.swift
 //  elfhub
 //
-//  First-run setup and the optional tutorial, shown in the main window's
+//  First-run setup and the optional tour, shown in the main window's
 //  detail pane. Both use MainAppPage, the same fixed reading column as every
 //  other page, so the window never resizes and the content never shifts
 //  between steps.
@@ -29,7 +29,7 @@
 //       on this Mac with one Install per browser (BrowserExtensionBrowserList,
 //       also in Settings); optional, Continue works either way.
 //    8. Your data on this Mac (saving chats, screenshots, the action log)
-//       and the "Start tutorial" checkbox (checked by default).
+//       and the "Take the tour" checkbox (checked by default).
 //  If permissions are revoked later, only the checklist returns. Settings ›
 //  General › "Redo onboarding…" (CompanionManager.redoOnboarding) shows all
 //  eight steps again, each filled in from the current settings.
@@ -103,7 +103,7 @@ struct OnboardingPane: View {
     @State private var browserExtensionRowState = BrowserExtensionSettingsRowState()
     private let browserExtensionSetup = BrowserExtensionSetup()
 
-    /// "Start tutorial" — checked by default, never forced.
+    /// "Take the tour" — checked by default, never forced.
     @State private var shouldStartTutorial = true
 
     /// The step setup was on, kept so a relaunch picks up there: granting
@@ -738,10 +738,10 @@ struct OnboardingPane: View {
 
             Toggle(isOn: $shouldStartTutorial) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Start the tutorial")
+                    Text("Take the tour")
                         .font(DS.Typography.bodyMedium)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text("A short, hands-on walkthrough: talk, get pointed at something, clear it, and chat. Skip any step, or the whole thing.")
+                    Text("Four short live demos with your own models: ask about the screen, one step, a dictation, a background task. They use a few tokens; skip any, or leave whenever you like.")
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -752,7 +752,7 @@ struct OnboardingPane: View {
             .mainAppCard()
 
             stepFooter(
-                primaryTitle: shouldStartTutorial ? "Finish and start tutorial" : "Finish setup",
+                primaryTitle: shouldStartTutorial ? "Finish and take the tour" : "Finish setup",
                 isPrimaryEnabled: companionManager.hasPermissionsRequiredForActiveModes,
                 hintWhenDisabled: "Grant the permissions in the shortcut and permissions step to finish.",
                 primaryAction: {

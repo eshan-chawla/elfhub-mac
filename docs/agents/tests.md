@@ -1043,7 +1043,11 @@ One entry per test file, with what it covers.
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, a step call from an Elf decodes to nothing, the prompt hands over instead of acting and mentions no acting
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
-- `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
+- `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut)
+- `GuidedTourTests` (the tour: each missing setup passes over its demo with one line and its Settings page, a spend limit says so and
+  offers Skip, nothing moves on by itself, the consented step counts only a step that passed the gate and its example is an ordinary
+  step judged on the user's own words, the tour's code never sends, fills the composer or answers a card, leaving at any step stops its
+  turn and the tour chat's tasks and brings back the earlier chat, resume and Start over, dictation and task completion, Reduce Motion)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatAttachmentStoreTests` (a saved chat's files kept beside it by name and back after a relaunch, an unsaved chat's only in memory,
   turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only

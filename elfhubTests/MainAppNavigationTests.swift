@@ -44,7 +44,7 @@ struct MainAppNavigationTests {
 
         mainAppNavigation.open(.tutorial)
         mainAppNavigation.open(.settings(.tools))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back to the tutorial")
+        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back to the tour")
 
         mainAppNavigation.open(.elf("gone"))
         mainAppNavigation.open(.settings(.privacy))

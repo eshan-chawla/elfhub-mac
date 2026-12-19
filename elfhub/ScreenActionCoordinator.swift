@@ -678,6 +678,10 @@ final class ScreenActionCoordinator: ObservableObject {
     // MARK: - Execution state
 
     @Published private(set) var isRunningActions = false
+    /// Sent after each run step that passed its consent gate went through.
+    /// Only watched (the tour's one-step demo completes on it); nothing that
+    /// listens can answer or arm consent.
+    let consentedStepPerformed = PassthroughSubject<Void, Never>()
     private var isStopRequested = false
     /// The unit-test host never taps the real keyboard and mouse: a step
     /// tests fire (an element step on a pretend control) watches nothing.
@@ -2269,6 +2273,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // its events or refused at delivery leaves it as it was.
         if delivery == .performed {
             computerUseRunInputState.noteStepFired(isElementStep: isElementStep)
+            consentedStepPerformed.send()
         }
         // Stopped partway because the Mac slept or locked.
         if isStopRequested, let screenUnavailability {

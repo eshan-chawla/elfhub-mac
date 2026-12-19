@@ -15,7 +15,7 @@
   default and remembered; folded, the main Elf's row stands for the open chat); "Recents" — the newest five, one line each, the time in
   the tooltip — and "All chats (N)", which opens every chat searchable and grouped by day with a Close button beside the header (Esc in
   the empty search field, folding, or New chat also go back); a "Search chats" row under New chat opens the same full list with its
-  field focused; never remembered, so every launch starts with the short sidebar); a Tutorial row while it runs; at the bottom Support,
+  field focused; never remembered, so every launch starts with the short sidebar); a Tour row while it runs; at the bottom Support,
   then Settings last (`SidebarFooterButtons`; no Quit — the Dock and ⌘Q quit; Support opens `SupportSheet`: first the elfhub Discord
   (`https://discord.gg/ZGVzhv4ggS`, marked Recommended — the preferred way in for quick questions and basic support), then on GitHub a
   bug report, a feature request or a question (`SupportRequestKind`, each its own issue title, label and template), then email the
@@ -23,7 +23,7 @@
   without a link hidden); no home page; Settings (the sidebar row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in
   `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers and
   keys, Usage and limits, Tools and capabilities, Kits, Controls, Privacy and permissions — the sidebar's Settings row and ⌘, open General;
-  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc
+  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tour" row (`MainAppNavigation.settingsBackTitle`), Esc
   and ⌘[ going back
   too; the title bar is part of the content (`MainWindowChrome.swift`, `MainWindowPresenter.applyContentTitleBar`:
   `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified toolbar so the band is 52 pt with the
@@ -50,7 +50,7 @@
   history, screenshots, chat names, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
   on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (chat names shows only the current
   state's sentence; the memory row is shared with onboarding, which shows the same short line and ⓘ).
-  General and Tools and capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the
+  General and Tools and capabilities follow it: Tour and Onboarding sit under General's More; Tools' Acting on your screen shows the
   chosen
   "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
   three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
@@ -88,11 +88,11 @@
   hears — Apple on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box
   ticked and a short voice list; when the user moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the
   background and switches the voice to it once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it
-  on the later steps and in the tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or
+  on the later steps and in the tour) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or
   tap, the fn-key warning, and a `TextEditor` to try it in — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or
   Continue; a note instead in text-only mode) → 7 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this
   Mac — see Browser pages › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save
-  screenshots (off), action log (on), the same settings as Settings › Privacy and permissions — and a "Start the tutorial" checkbox checked
+  screenshots (off), action log (on), the same settings as Settings › Privacy and permissions — and a "Take the tour" checkbox checked
   by default) → `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…"
   (`CompanionManager.redoOnboarding`, after a confirmation, for testing) shows all eight steps again from the welcome, as a new user sees
   them; nothing is reset, so each step opens filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks
@@ -103,9 +103,22 @@
   name) and one primary button. People who finished onboarding before naming existed and still have an Elf called "elf" get a one-time
   `NameYourElfCard` above the chat (`ElfNamingPrompt`) with the same suggestion and color picker; Save, Keep or its × answer it for good,
   and so does renaming the main Elf anywhere (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt,
-  voice preview `ElfVoicePreview`, the action consent card). The optional `GuidedTutorialController` walkthrough (talk → point → Esc → chat
-  → actions) advances itself from `CompanionEvent`s and voice/chat signals; every step is skippable; while it runs it has a Tutorial row in
-  the sidebar; replay from Settings › General › More › Tutorial.
+  voice preview `ElfVoicePreview`, the action consent card). The optional tour (`GuidedTutorialController`, `GuidedTutorialPane`) is four
+  live demos with the user's own services, in order: ask about the screen (push-to-talk or typed; done when a pointer or mark is placed),
+  one consented step ("Click the Finder's Go menu.", said or typed by the user; done on `ScreenActionCoordinator.consentedStepPerformed`,
+  sent after a run step that passed its gate went through), a dictation into a field the tour shows (elfhub's own text view; done when a
+  Dictate take changed it; the text stays in memory), and a background task ("In the background, find three facts about otters."; done
+  when a task from the tour's chat reports). The chat demos happen in the tour's own chat (a new chat, kept with the others, the real
+  `TextChatView` under the card). The introduction says the demos use a few tokens through the user's services and spend limits and that
+  the tour can be left at any step. A demo whose feature isn't set up (`GuidedTourSetupFacts`: a language model with tools; one that sees
+  the screen; action mode and Accessibility; voice input, the microphone, speech-to-text and a Dictate key) is passed over with a one-line
+  reason and a "Set up" link to its Settings page, and offers "Try it now" once set up; one at its spend limit (checked quietly) says so
+  and offers Skip. Nothing moves on by itself: Next (once the demo worked), Skip and Leave tour (Esc) on every card. The tour only shows
+  its example phrases: it never sends a message, fills the composer, answers a card or hands words to `ConsentPolicy`. Leaving stops the
+  turn (as Esc does, also running screen steps and a waiting consent card, withdrawn), cancels tasks from the tour's chat still running,
+  clears the field and reopens the chat from before (once a stopped reply settled); progress (`guidedTourProgress` in UserDefaults:
+  demo outcomes, the current demo, the tour's chat) is kept so Settings › General › More › Tour offers "Resume the tour" and "Start
+  over"; Close tour at the end forgets it. While it runs it has a Tour row in the sidebar.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —

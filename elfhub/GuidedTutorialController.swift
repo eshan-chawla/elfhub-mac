@@ -2,180 +2,550 @@
 //  GuidedTutorialController.swift
 //  elfhub
 //
-//  The optional walkthrough offered at the end of onboarding ("Start tutorial",
-//  checked by default) and from Settings. Each step asks the user to try one
-//  thing for real — talk, get pointed at something, dismiss it, chat — and
-//  completes by itself when it sees that happen on the event bus. Every step
-//  can be skipped and the whole tutorial ended at any time.
+//  The tour: four short live demos, offered at the end of onboarding and
+//  from Settings › General. Each demo uses the real feature with the user's
+//  own models and services — ask about the screen, one consented screen
+//  step, a dictation, a background task — so it goes through every gate a
+//  normal request does (the consent gate, the Dictate rules, the spend
+//  limits). The tour only watches for the feature to work; it never sends a
+//  message, fills the composer, answers a card or speaks for the user.
+//
+//  A demo whose feature isn't set up is passed over with a one-line reason
+//  and a place in Settings to set it up. Nothing moves on by itself: the
+//  user presses Next, Skip or Leave tour (Esc). Progress is kept in
+//  UserDefaults so a tour that was left can be resumed.
 //
 
 import Combine
 import Foundation
 
-enum GuidedTutorialStep: String, CaseIterable, Identifiable {
-    case pushToTalk
-    case pointing
-    case dismissWithEscape
-    case textChat
-    case screenActions
+// MARK: - Demos
+
+/// The tour's demos, in the order they're shown.
+enum GuidedTourDemo: String, CaseIterable, Codable, Identifiable {
+    case askAboutTheScreen
+    case oneConsentedStep
+    case dictation
+    case backgroundTask
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .pushToTalk: return "Talk to elfhub"
-        case .pointing: return "Let it point"
-        case .dismissWithEscape: return "Clear the screen"
-        case .textChat: return "Or type instead"
-        case .screenActions: return "Let it act (optional)"
+        case .askAboutTheScreen: return "Ask about your screen"
+        case .oneConsentedStep: return "Let it take one step"
+        case .dictation: return "Dictate into a field"
+        case .backgroundTask: return "Start a background task"
         }
     }
 
-    func instruction(pushToTalkShortcutText: String) -> String {
+    /// What the user can say or type for this demo. Shown only: the tour
+    /// never sends it, never puts it in the composer and never hands it to
+    /// the consent gate, so it is never the user's words.
+    var examplePhrase: String? {
         switch self {
-        case .pushToTalk:
-            return "Hold \(pushToTalkShortcutText), say “hi, what can you do?”, then let go. elfhub answers out loud and in the pill at the top of your screen."
-        case .pointing:
-            return "Ask about something you can see, like “where's the Apple menu?” — a pointer appears right on it."
-        case .dismissWithEscape:
-            return "Press Esc. The pointer and any marks disappear. Esc also stops elfhub whenever it's listening, thinking, talking or acting for you."
-        case .textChat:
-            return "Open a chat in the sidebar and send a message. Chats are saved only on this Mac."
-        case .screenActions:
-            return "In Settings › Tools and capabilities you can let your Elfs click and type for you. They always show where they'll act first, ask before anything risky, and stop the moment you press Esc or touch the mouse."
+        case .askAboutTheScreen: return "Where's the Apple menu?"
+        case .oneConsentedStep: return "Click the Finder's Go menu."
+        case .dictation: return nil
+        case .backgroundTask: return "In the background, find three facts about otters."
         }
     }
 
-    /// Steps that complete when the user reads them, not by doing something.
-    var completesOnAcknowledgement: Bool {
-        self == .screenActions
-    }
-
-    /// The short line shown in the on-screen status pill for this step.
-    func statusPillHint(pushToTalkShortcutText: String) -> String? {
+    func instruction(pushToTalkShortcutText: String, dictateKeyText: String) -> String {
         switch self {
-        case .pushToTalk: return "Hold \(pushToTalkShortcutText) and say hi."
-        case .pointing: return "Ask where the Apple menu is."
-        case .dismissWithEscape: return "Press Esc to clear the pointer."
-        case .textChat, .screenActions: return nil
+        case .askAboutTheScreen:
+            return "Hold \(pushToTalkShortcutText) and ask it, or type it in the chat below. Your Elf looks at the screen and points."
+        case .oneConsentedStep:
+            return "Say it or type it yourself. Your Elf shows where it will click, asks first when a step needs your yes, and Esc stops it."
+        case .dictation:
+            return "Click the field below, hold \(dictateKeyText) and say a sentence. Your words are typed into the field; nothing is sent and Return is never pressed."
+        case .backgroundTask:
+            return "Type it in the chat below. Your Elf hands it to a background copy of itself, which reports in this chat when it's done."
         }
+    }
+
+    /// The status pill's line when the demo starts.
+    func statusPillHint(pushToTalkShortcutText: String, dictateKeyText: String) -> String {
+        switch self {
+        case .askAboutTheScreen: return "Hold \(pushToTalkShortcutText) and ask where the Apple menu is."
+        case .oneConsentedStep: return "Ask your Elf to click the Finder's Go menu."
+        case .dictation: return "Click the tour's field and hold \(dictateKeyText)."
+        case .backgroundTask: return "Ask for three facts about otters, in the background."
+        }
+    }
+
+    /// Whether the demo happens in the tour's chat, shown under its card.
+    var usesTheTourChat: Bool {
+        self != .dictation
     }
 }
+
+/// How a demo ended.
+enum GuidedTourDemoOutcome: String, Codable, Equatable {
+    /// The feature worked.
+    case done
+    /// The user pressed Skip.
+    case skipped
+    /// Its feature wasn't set up when the tour reached it.
+    case notSetUp
+}
+
+/// Whether a demo can run with the user's setup now.
+enum GuidedTourDemoAvailability: Equatable {
+    case ready
+    /// One line saying what's missing, and the Settings page that sets it up.
+    case notSetUp(reason: String, setUpIn: SettingsCategory)
+    /// The service it would use is at its monthly spend limit (the stop's own
+    /// words). The demo says so and offers Skip; the request would be stopped
+    /// by `SpendLimitGate` anyway.
+    case atSpendLimit(reason: String)
+}
+
+/// What the tour needs to know about the user's setup, read when it's needed.
+struct GuidedTourSetupFacts: Equatable {
+    var hasLanguageModel = false
+    var languageModelCallsTools = false
+    var languageModelSeesScreen = false
+    var isActionModeOn = false
+    var hasAccessibilityPermission = false
+    var isVoiceInputOn = false
+    var hasMicrophonePermission = false
+    /// Why speech-to-text can't be used yet (a missing key), or nil.
+    var speechToTextProblem: String? = nil
+    var isDictateKeySet = false
+    /// The stop's words when the language model the demos would use is at a spend limit.
+    var languageModelSpendLimitStop: String? = nil
+    /// The stop's words when the speech-to-text service is at a spend limit.
+    var speechToTextSpendLimitStop: String? = nil
+
+    /// A missing setup is told before a spend limit: setting it up comes first.
+    func availability(of demo: GuidedTourDemo) -> GuidedTourDemoAvailability {
+        if let missingSetup = missingSetup(for: demo) {
+            return .notSetUp(reason: missingSetup.reason, setUpIn: missingSetup.settingsCategory)
+        }
+        let spendLimitStop = demo == .dictation ? speechToTextSpendLimitStop : languageModelSpendLimitStop
+        if let spendLimitStop {
+            return .atSpendLimit(reason: spendLimitStop)
+        }
+        return .ready
+    }
+
+    private func missingSetup(for demo: GuidedTourDemo) -> (reason: String, settingsCategory: SettingsCategory)? {
+        switch demo {
+        case .askAboutTheScreen:
+            return missingToolUsingModel() ?? missingScreenSight()
+        case .oneConsentedStep:
+            if let missing = missingToolUsingModel() ?? missingScreenSight() { return missing }
+            if !isActionModeOn { return ("Needs action mode turned on.", .tools) }
+            if !hasAccessibilityPermission { return ("Needs Accessibility permission.", .privacy) }
+            return nil
+        case .dictation:
+            if !isVoiceInputOn { return ("Needs voice input; you chose to type only.", .controls) }
+            if !hasMicrophonePermission { return ("Needs microphone access.", .privacy) }
+            if let speechToTextProblem { return (speechToTextProblem, .models) }
+            if !isDictateKeySet { return ("Needs a Dictate key.", .controls) }
+            return nil
+        case .backgroundTask:
+            return missingToolUsingModel()
+        }
+    }
+
+    private func missingToolUsingModel() -> (reason: String, settingsCategory: SettingsCategory)? {
+        guard hasLanguageModel, languageModelCallsTools else {
+            return ("Needs a language model that can use tools.", .models)
+        }
+        return nil
+    }
+
+    private func missingScreenSight() -> (reason: String, settingsCategory: SettingsCategory)? {
+        languageModelSeesScreen ? nil : ("Needs a model that can see the screen.", .models)
+    }
+}
+
+// MARK: - Progress
+
+/// Where the tour is, kept so a tour that was left can be resumed.
+struct GuidedTourProgress: Codable, Equatable {
+    var hasPassedIntroduction = false
+    /// The demo on screen; nil after the last one (or before the first).
+    var currentDemo: GuidedTourDemo? = nil
+    var outcomes: [GuidedTourDemo: GuidedTourDemoOutcome] = [:]
+    /// The tour's own chat, reopened on resume while it still exists.
+    var tourConversationIdentifier: UUID? = nil
+}
+
+/// Keeps `GuidedTourProgress` in UserDefaults (a throwaway suite in tests).
+struct GuidedTourProgressStore {
+    static let defaultsKey = "guidedTourProgress"
+    let userDefaults: UserDefaults
+
+    func load() -> GuidedTourProgress? {
+        guard let storedData = userDefaults.data(forKey: Self.defaultsKey) else { return nil }
+        return try? JSONDecoder().decode(GuidedTourProgress.self, from: storedData)
+    }
+
+    func save(_ progress: GuidedTourProgress) {
+        guard let encodedData = try? JSONEncoder().encode(progress) else { return }
+        userDefaults.set(encodedData, forKey: Self.defaultsKey)
+    }
+
+    func clear() {
+        userDefaults.removeObject(forKey: Self.defaultsKey)
+    }
+}
+
+// MARK: - What the tour asks of the rest of elfhub
+
+/// The tour's reach into the app, as closures so tests can stand in for it.
+/// None of them sends a message, fills the composer or answers a card.
+struct GuidedTourHost {
+    /// The chat open now, so leaving the tour can bring it back.
+    var currentConversationIdentifier: () -> UUID? = { nil }
+    /// Opens the tour's chat — the saved one while it exists, else a new one —
+    /// and returns its identifier.
+    var openTourConversation: (_ savedTourConversationIdentifier: UUID?) -> UUID = { savedIdentifier in savedIdentifier ?? UUID() }
+    /// Stops a turn (spoken or typed), speech, screen steps and a waiting
+    /// consent card, a Dictate take, and the pointer and marks.
+    var stopInFlightWork: () -> Void = {}
+    var cancelTask: (_ taskIdentifier: UUID) -> Void = { _ in }
+    /// Reopens the chat that was open before the tour (a new one when it was
+    /// never saved), once a stopped reply has settled.
+    var reopenConversation: (_ conversationIdentifier: UUID?) -> Void = { _ in }
+    var showStatusPillHint: (String) -> Void = { _ in }
+}
+
+/// A background task as the tour sees it.
+struct GuidedTourTaskSnapshot: Equatable {
+    let taskIdentifier: UUID
+    let originConversationIdentifier: UUID?
+    let status: ElfTaskStatus
+}
+
+/// Where the tour is on screen.
+enum GuidedTourPhase: Equatable {
+    case introduction
+    case demo(GuidedTourDemo)
+    case finished
+}
+
+/// The tour's fixed words.
+enum GuidedTourText {
+    static let introductionTitle = "Try elfhub in four short demos"
+    static let introduction = "Each demo uses your own models and services, so it uses a few tokens and counts toward your spend limits. Skip any demo, or press Leave tour (or Esc) at any step; you can resume later. Nothing moves on until you press Next."
+}
+
+/// Motion on the tour page.
+enum GuidedTourMotion {
+    /// The waiting line spins only when Reduce Motion is off; with it on, a
+    /// still symbol says the same.
+    static func showsSpinnerWhileWaiting(reduceMotion: Bool) -> Bool {
+        !reduceMotion
+    }
+}
+
+// MARK: - Controller
 
 @MainActor
 final class GuidedTutorialController: ObservableObject {
     @Published private(set) var isActive = false
-    @Published private(set) var steps: [GuidedTutorialStep] = []
-    @Published private(set) var currentStepIndex = 0
-    @Published private(set) var completedSteps: Set<GuidedTutorialStep> = []
-    /// True after the last step, until the user closes the tutorial.
-    @Published private(set) var isFinished = false
+    @Published private(set) var progress = GuidedTourProgress()
+    /// The dictation demo's field. In memory only, like every Dictate take's words.
+    @Published var dictationFieldText = ""
 
-    /// Shows a hint in the on-screen status pill.
-    var showStatusPillHint: ((String) -> Void)?
-    /// Current push-to-talk shortcut, read when instructions are shown.
+    /// Read whenever availability is asked, so it follows Settings.
+    var setupFacts: () -> GuidedTourSetupFacts = { GuidedTourSetupFacts() }
     var pushToTalkShortcutText: () -> String = { BuddyPushToTalkShortcut.pushToTalkDisplayText }
+    var dictateKeyText: () -> String = { "the Dictate key" }
 
-    private var eventSubscription: AnyCancellable?
+    private let host: GuidedTourHost
+    private let progressStore: GuidedTourProgressStore
+    private var subscriptions = Set<AnyCancellable>()
 
-    init(companionEventBus: CompanionEventBus) {
-        eventSubscription = companionEventBus.events.sink { [weak self] companionEvent in
-            self?.handle(companionEvent)
-        }
+    /// The chat that was open when the tour started, brought back on leaving.
+    private var conversationOpenBeforeTheTour: UUID?
+    /// Whether this visit opened the tour's chat (and so may have started a
+    /// turn or a task that leaving must stop).
+    private var hasOpenedTheTourConversation = false
+    /// The dictation field's text when the current Dictate take started; nil
+    /// when no take has started during the dictation demo.
+    private var dictationFieldTextAtTakeStart: String?
+    /// A take ended without changing the field yet: its words may still be
+    /// on their way into it.
+    private var isWaitingForDictatedWords = false
+    /// Tasks from the tour's chat seen running during this visit; only one of
+    /// these that reports counts, and leaving cancels those still running.
+    private var runningTourTaskIdentifiers: Set<UUID> = []
+
+    init(
+        companionEventBus: CompanionEventBus,
+        consentedStepPerformed: AnyPublisher<Void, Never>,
+        taskSnapshots: AnyPublisher<[GuidedTourTaskSnapshot], Never>,
+        host: GuidedTourHost,
+        progressStore: GuidedTourProgressStore
+    ) {
+        self.host = host
+        self.progressStore = progressStore
+        companionEventBus.events
+            .sink { [weak self] companionEvent in self?.handle(companionEvent) }
+            .store(in: &subscriptions)
+        consentedStepPerformed
+            .sink { [weak self] in self?.noteConsentedStepPerformed() }
+            .store(in: &subscriptions)
+        taskSnapshots
+            .sink { [weak self] taskSnapshots in self?.noteTaskSnapshots(taskSnapshots) }
+            .store(in: &subscriptions)
+        $dictationFieldText
+            .dropFirst()
+            .sink { [weak self] newFieldText in self?.noteDictationFieldChanged(to: newFieldText) }
+            .store(in: &subscriptions)
     }
 
-    var currentStep: GuidedTutorialStep? {
-        guard isActive, !isFinished, steps.indices.contains(currentStepIndex) else { return nil }
-        return steps[currentStepIndex]
+    var phase: GuidedTourPhase {
+        if !progress.hasPassedIntroduction { return .introduction }
+        if let currentDemo = progress.currentDemo { return .demo(currentDemo) }
+        return .finished
     }
 
-    var isCurrentStepComplete: Bool {
-        guard let currentStep else { return false }
-        return completedSteps.contains(currentStep)
+    var currentDemo: GuidedTourDemo? {
+        guard isActive, case let .demo(currentDemo) = phase else { return nil }
+        return currentDemo
     }
 
-    /// Starts from the first step. Voice and pointing steps are left out when
-    /// they can't work with the user's setup (text-only input, or a model
-    /// that can't see the screen).
-    func start(includesVoiceStep: Bool, includesPointingSteps: Bool) {
-        steps = GuidedTutorialStep.allCases.filter { tutorialStep in
-            switch tutorialStep {
-            case .pushToTalk: return includesVoiceStep
-            case .pointing, .dismissWithEscape: return includesPointingSteps
-            case .textChat, .screenActions: return true
-            }
-        }
-        completedSteps = []
-        currentStepIndex = 0
-        isFinished = false
-        isActive = true
-        showHintForCurrentStep()
+    var isCurrentDemoDone: Bool {
+        guard let currentDemo else { return false }
+        return progress.outcomes[currentDemo] == .done
     }
 
-    func goToNextStep() {
-        guard isActive else { return }
-        if currentStepIndex + 1 < steps.count {
-            currentStepIndex += 1
-            showHintForCurrentStep()
+    /// A tour was left after its introduction and can be picked up again.
+    var hasProgressToResume: Bool {
+        progressStore.load() != nil
+    }
+
+    func availability(of demo: GuidedTourDemo) -> GuidedTourDemoAvailability {
+        setupFacts().availability(of: demo)
+    }
+
+    // MARK: Starting and resuming
+
+    /// From the introduction; a tour that was left is forgotten.
+    func start() {
+        if isActive {
+            stopTheToursWork()
         } else {
-            isFinished = true
+            conversationOpenBeforeTheTour = host.currentConversationIdentifier()
+        }
+        progressStore.clear()
+        progress = GuidedTourProgress()
+        isActive = true
+    }
+
+    /// Where the tour was left, its own chat open again.
+    func resume() {
+        guard let savedProgress = progressStore.load() else {
+            start()
+            return
+        }
+        if !isActive {
+            conversationOpenBeforeTheTour = host.currentConversationIdentifier()
+        }
+        progress = savedProgress
+        isActive = true
+        guard progress.hasPassedIntroduction else { return }
+        openTheTourConversation()
+        if let currentDemo, case .notSetUp = availability(of: currentDemo) {
+            progress.outcomes[currentDemo] = .notSetUp
+            moveToTheNextDemo()
+        } else {
+            saveProgress()
+            showHintForTheCurrentDemo()
         }
     }
 
-    func skipCurrentStep() {
-        goToNextStep()
+    /// The introduction's "Start the tour".
+    func beginDemos() {
+        guard isActive, phase == .introduction else { return }
+        progress.hasPassedIntroduction = true
+        openTheTourConversation()
+        moveToTheNextDemo()
     }
 
-    func acknowledgeCurrentStep() {
-        guard let currentStep else { return }
-        completedSteps.insert(currentStep)
-        goToNextStep()
+    // MARK: Moving through the demos (only ever by the user's press)
+
+    func skipCurrentDemo() {
+        guard let currentDemo else { return }
+        if progress.outcomes[currentDemo] != .done {
+            progress.outcomes[currentDemo] = .skipped
+        }
+        moveToTheNextDemo()
     }
 
-    func endTutorial() {
+    /// Next: only once the demo worked.
+    func goToNextDemo() {
+        guard isCurrentDemoDone else { return }
+        moveToTheNextDemo()
+    }
+
+    /// A demo passed over because it wasn't set up, tried now that it is.
+    func tryDemoAgain(_ demo: GuidedTourDemo) {
+        guard isActive, progress.hasPassedIntroduction,
+              progress.outcomes[demo] == .notSetUp,
+              !isNotSetUp(demo) else { return }
+        progress.outcomes[demo] = nil
+        progress.currentDemo = demo
+        resetTheDemoSignals()
+        saveProgress()
+        showHintForTheCurrentDemo()
+    }
+
+    private func isNotSetUp(_ demo: GuidedTourDemo) -> Bool {
+        if case .notSetUp = availability(of: demo) { return true }
+        return false
+    }
+
+    /// The first demo without an outcome; one whose feature isn't set up is
+    /// passed over with its reason, straight away (no timer).
+    private func moveToTheNextDemo() {
+        var nextDemo = firstDemoWithoutAnOutcome()
+        while let candidateDemo = nextDemo, isNotSetUp(candidateDemo) {
+            progress.outcomes[candidateDemo] = .notSetUp
+            nextDemo = firstDemoWithoutAnOutcome()
+        }
+        progress.currentDemo = nextDemo
+        resetTheDemoSignals()
+        saveProgress()
+        showHintForTheCurrentDemo()
+    }
+
+    private func firstDemoWithoutAnOutcome() -> GuidedTourDemo? {
+        GuidedTourDemo.allCases.first { demo in progress.outcomes[demo] == nil }
+    }
+
+    // MARK: Leaving
+
+    /// Leave tour (or Esc), at any step: what the demos started stops, the
+    /// chat from before comes back, and the progress is kept for Resume.
+    func leaveTour() {
+        guard isActive else { return }
+        stopTheToursWork()
+        if progress.hasPassedIntroduction {
+            saveProgress()
+        } else {
+            progressStore.clear()
+        }
         isActive = false
-        isFinished = false
-        steps = []
-        completedSteps = []
-        currentStepIndex = 0
     }
 
-    // MARK: - Progress signals
-
-    /// A push-to-talk transcript arrived (called by CompanionManager).
-    func noteVoiceTranscriptReceived() {
-        markCompleted(.pushToTalk)
+    /// Close tour, after the last demo: as leaving, and the progress is forgotten.
+    func finishTour() {
+        guard isActive else { return }
+        stopTheToursWork()
+        progressStore.clear()
+        progress = GuidedTourProgress()
+        isActive = false
     }
 
-    /// A chat message was sent (called by CompanionManager).
-    func noteChatMessageSent() {
-        markCompleted(.textChat)
+    private func stopTheToursWork() {
+        if hasOpenedTheTourConversation {
+            host.stopInFlightWork()
+            for runningTourTaskIdentifier in runningTourTaskIdentifiers.sorted(by: { $0.uuidString < $1.uuidString }) {
+                host.cancelTask(runningTourTaskIdentifier)
+            }
+            host.reopenConversation(conversationOpenBeforeTheTour)
+        }
+        runningTourTaskIdentifiers = []
+        hasOpenedTheTourConversation = false
+        dictationFieldText = ""
+        resetTheDemoSignals()
     }
+
+    // MARK: What the demos watch
 
     private func handle(_ companionEvent: CompanionEvent) {
-        guard isActive else { return }
-        switch companionEvent {
-        case let .guidancePlaced(pointer, annotations, _):
+        guard let currentDemo, !isCurrentDemoDone else { return }
+        switch (companionEvent, currentDemo) {
+        case let (.guidancePlaced(pointer, annotations, _), .askAboutTheScreen):
             if pointer != nil || !annotations.isEmpty {
-                markCompleted(.pointing)
+                markTheCurrentDemoDone()
             }
-        case .allGuidanceDismissed:
-            // Esc only counts once there was something to dismiss.
-            if completedSteps.contains(.pointing) {
-                markCompleted(.dismissWithEscape)
+        case (.dictationListening, .dictation):
+            // Sent again when a tap makes the take hands-free: the take's
+            // start is the first one.
+            if dictationFieldTextAtTakeStart == nil || isWaitingForDictatedWords {
+                dictationFieldTextAtTakeStart = dictationFieldText
+                isWaitingForDictatedWords = false
+            }
+        case (.dictationFinished, .dictation):
+            guard dictationFieldTextAtTakeStart != nil else { return }
+            if fieldChangedSinceTheTakeStarted(dictationFieldText) {
+                markTheCurrentDemoDone()
+            } else {
+                isWaitingForDictatedWords = true
             }
         default:
             break
         }
     }
 
-    private func markCompleted(_ tutorialStep: GuidedTutorialStep) {
-        guard isActive, steps.contains(tutorialStep) else { return }
-        completedSteps.insert(tutorialStep)
+    private func noteDictationFieldChanged(to newFieldText: String) {
+        guard currentDemo == .dictation, !isCurrentDemoDone, isWaitingForDictatedWords,
+              fieldChangedSinceTheTakeStarted(newFieldText) else { return }
+        markTheCurrentDemoDone()
     }
 
-    private func showHintForCurrentStep() {
-        guard let currentStep, let statusPillHint = currentStep.statusPillHint(pushToTalkShortcutText: pushToTalkShortcutText()) else { return }
-        showStatusPillHint?(statusPillHint)
+    private func fieldChangedSinceTheTakeStarted(_ fieldText: String) -> Bool {
+        guard let dictationFieldTextAtTakeStart else { return false }
+        return fieldText != dictationFieldTextAtTakeStart
+            && !fieldText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func noteConsentedStepPerformed() {
+        guard currentDemo == .oneConsentedStep, !isCurrentDemoDone else { return }
+        markTheCurrentDemoDone()
+    }
+
+    private func noteTaskSnapshots(_ taskSnapshots: [GuidedTourTaskSnapshot]) {
+        guard isActive, let tourConversationIdentifier = progress.tourConversationIdentifier else { return }
+        for taskSnapshot in taskSnapshots where taskSnapshot.originConversationIdentifier == tourConversationIdentifier {
+            if !taskSnapshot.status.isFinished {
+                runningTourTaskIdentifiers.insert(taskSnapshot.taskIdentifier)
+                continue
+            }
+            // Only a task seen running during this visit counts once it reports.
+            guard runningTourTaskIdentifiers.remove(taskSnapshot.taskIdentifier) != nil,
+                  taskSnapshot.status != .cancelled,
+                  currentDemo == .backgroundTask, !isCurrentDemoDone else { continue }
+            markTheCurrentDemoDone()
+        }
+    }
+
+    private func markTheCurrentDemoDone() {
+        guard let currentDemo else { return }
+        progress.outcomes[currentDemo] = .done
+        saveProgress()
+    }
+
+    private func resetTheDemoSignals() {
+        dictationFieldTextAtTakeStart = nil
+        isWaitingForDictatedWords = false
+    }
+
+    // MARK: Helpers
+
+    private func openTheTourConversation() {
+        progress.tourConversationIdentifier = host.openTourConversation(progress.tourConversationIdentifier)
+        hasOpenedTheTourConversation = true
+    }
+
+    private func saveProgress() {
+        guard progress.hasPassedIntroduction else { return }
+        progressStore.save(progress)
+    }
+
+    private func showHintForTheCurrentDemo() {
+        guard let currentDemo, availability(of: currentDemo) == .ready else { return }
+        host.showStatusPillHint(currentDemo.statusPillHint(
+            pushToTalkShortcutText: pushToTalkShortcutText(),
+            dictateKeyText: dictateKeyText()
+        ))
     }
 }

@@ -79,7 +79,7 @@ struct MainAppNavigation: Equatable {
         case .chat:
             return "Back to chat"
         case .tutorial:
-            return "Back to the tutorial"
+            return "Back to the tour"
         case let .elf(elfIdentifier):
             guard let elfName = elfName(elfIdentifier) else { return "Back" }
             return "Back to \(elfName)"
@@ -460,7 +460,7 @@ struct MainAppView: View {
         if guidedTutorialController.isActive {
             sidebarRow(
                 iconName: "graduationcap",
-                title: "Tutorial",
+                title: "Tour",
                 isSelected: mainAppNavigation.selectedSection == .tutorial,
                 badgeColor: DS.Colors.warning,
                 action: { mainAppNavigation.open(.tutorial) }
@@ -585,6 +585,7 @@ struct MainAppView: View {
                 GuidedTutorialPane(
                     companionManager: companionManager,
                     guidedTutorialController: guidedTutorialController,
+                    chatViewModel: chatViewModel,
                     onSelectSection: { mainAppNavigation.open($0) }
                 )
             case .chat, .tutorial:
