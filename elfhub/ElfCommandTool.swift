@@ -132,7 +132,7 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
                 comment: "Command approval card: a file it runs and its checksum."
             ))
         }
-        let timeLimitDescription = timeLimitText(seconds: payload.timeLimitSeconds)
+        let timeLimitDescription = shownTimeLimitText(seconds: payload.timeLimitSeconds)
         lines.append(String(localized: "Time limit: \(timeLimitDescription)", comment: "Command approval card: how long it may run."))
         lines += ElfCommandAskReason.shownAlwaysAsksLines(for: payload.alwaysAsksReasons)
         return lines.joined(separator: "\n")
@@ -145,6 +145,24 @@ nonisolated enum RunCommandEffect: ElfEffectKindDefinition {
         let remainingSeconds = seconds % 60
         let minutesText = minutes == 1 ? "1 minute" : "\(minutes) minutes"
         return remainingSeconds == 0 ? minutesText : "\(minutesText) \(remainingSeconds) seconds"
+    }
+
+    /// The time limit as the card shows it, in the app's language. The card's
+    /// text is rendered again before the command runs and must come out the
+    /// same (`ElfEffectApprovalGate.refusal`), so the units are named in the
+    /// app's language only, never by the region's settings. English keeps
+    /// `timeLimitText`'s words, so a card parked before this still renders equal.
+    static func shownTimeLimitText(seconds: Int, languageIdentifier: String? = ElfEffectApprovalRequest.currentAppLanguage) -> String {
+        guard let languageIdentifier, Locale(identifier: languageIdentifier).language.languageCode != .english else {
+            return timeLimitText(seconds: seconds)
+        }
+        var calendarInTheAppsLanguage = Calendar(identifier: .gregorian)
+        calendarInTheAppsLanguage.locale = Locale(identifier: languageIdentifier)
+        let durationFormatter = DateComponentsFormatter()
+        durationFormatter.calendar = calendarInTheAppsLanguage
+        durationFormatter.unitsStyle = .full
+        durationFormatter.allowedUnits = [.minute, .second]
+        return durationFormatter.string(from: TimeInterval(seconds)) ?? timeLimitText(seconds: seconds)
     }
 
     /// Always allow these exact words, for a plain line that may be covered.

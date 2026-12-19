@@ -26,6 +26,20 @@ struct ElfCommandToolTests {
 
     // MARK: - Reading a line
 
+    /// The card's time limit is in the app's language, pinned to it (never the region), so a card renders the same
+    /// when it's asked and when it runs; English keeps the words the model reads, so a card parked before stays equal.
+    @Test func theCardsTimeLimitIsInTheAppsLanguage() {
+        #expect(RunCommandEffect.shownTimeLimitText(seconds: 120, languageIdentifier: "en") == "2 minutes")
+        #expect(RunCommandEffect.shownTimeLimitText(seconds: 90, languageIdentifier: "en") == RunCommandEffect.timeLimitText(seconds: 90))
+        let spanishTimeLimit = RunCommandEffect.shownTimeLimitText(seconds: 90, languageIdentifier: "es")
+        #expect(spanishTimeLimit.contains("minuto") && spanishTimeLimit.contains("30 segundos"), "\(spanishTimeLimit)")
+        #expect(spanishTimeLimit == RunCommandEffect.shownTimeLimitText(seconds: 90, languageIdentifier: "es"))
+        let hindiTimeLimit = RunCommandEffect.shownTimeLimitText(seconds: 600, languageIdentifier: "hi")
+        #expect(hindiTimeLimit.contains("मिनट") && !hindiTimeLimit.contains("minutes"), "\(hindiTimeLimit)")
+        // The model's words stay English.
+        #expect(RunCommandEffect.timeLimitText(seconds: 90) == "1 minute 30 seconds")
+    }
+
     @Test func plainLinesRunAsTheirWords() throws {
         #expect(try ElfCommandLine.read("git status").get() == .plainWords(["git", "status"]))
         #expect(try ElfCommandLine.read("echo 'a b' \"c d\" e=f --x=1").get() == .plainWords(["echo", "a b", "c d", "e=f", "--x=1"]))

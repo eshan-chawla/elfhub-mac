@@ -501,6 +501,13 @@ struct ChatGPTPlanAccountTests {
         #expect(LoopbackOAuthCallbackListener.htmlEscaped("टैब बंद करें।") == "टैब बंद करें।")
     }
 
+    /// Each page says its language, the app's, so the browser reads it as that language.
+    @Test func theBrowserPagesSayTheirLanguage() {
+        let languageAttribute = "<html lang=\"\(Bundle.main.preferredLocalizations.first ?? "en")\">"
+        #expect(LoopbackOAuthCallbackListener.returnToAppPage.contains(languageAttribute))
+        #expect(LoopbackOAuthCallbackListener.unexpectedSignInPage.contains(languageAttribute))
+    }
+
     @Test func busyPreferredPortFallsBackToAnotherPortInsteadOfHanging() async throws {
         let occupyingListener = try await LoopbackOAuthCallbackListener.start(preferredPort: 0)
         defer { occupyingListener.stop() }
