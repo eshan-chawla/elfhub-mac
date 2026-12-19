@@ -30,6 +30,7 @@ An Elf's spoken address “%@, …” is the Elf's name; the words after it are 
   Automation → Automatización; Notifications → Notificaciones; menu bar → barra de menús; Dock → Dock;
   Keychain → Llavero (macOS app/keychain storage: "tu Llavero"); Login Items → Ítems de inicio; Calendar → Calendario;
   Reminders → Recordatorios; Contacts → Contactos; Secure Event Input → Entrada segura de eventos (keep short)
+- Library folder (~/Library) → carpeta Biblioteca, "la Biblioteca" (Finder's Spanish name for it; never "Library" or "Librería")
 - main Elf → Elf principal; side Elf → Elf secundario; background task → tarea en segundo plano
 - chat → chat (m), chats; New chat → Nuevo chat
 - push-to-talk → pulsar para hablar; Dictate key → tecla Dictar; Dictate → Dictar; dictation → dictado; take (a dictation
@@ -50,7 +51,7 @@ An Elf's spoken address “%@, …” is the Elf's name; the words after it are 
   OK → OK; Continue (button) → Continuar; Back → Atrás; Next → Siguiente; Skip → Omitir; Undo → Deshacer; Delete → Eliminar;
   Remove → Quitar; Add → Añadir; Edit → Editar; Save → Guardar; Open → Abrir; Download → Descargar; Retry/Try again →
   Reintentar / Vuelve a intentarlo; Stop → Detener; Pause → Pausar; Resume → Reanudar; Learn more → Más información;
-  Check balance → Consultar saldo; Update now → Actualizar ahora; Browse → Explorar; View code → Ver código;
+  Check balance → Consultar saldo; Check now → Comprobar ahora; Update now → Actualizar ahora; Browse → Explorar; View code → Ver código;
   Start over → Empezar de nuevo; Show more → Mostrar más; Copy → Copiar; Paste → Pegar
 - private website → sitio web privado; blocked app → app bloqueada; app → app (f, "la app")
 - screenshot → captura de pantalla; screen → pantalla; window → ventana; tab → pestaña; browser → navegador;

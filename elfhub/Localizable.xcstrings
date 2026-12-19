@@ -16950,7 +16950,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elfs बार-बार के काम kit कमांड में सेव करके खुद ठीक करते हैं।"
+            "value" : "Elfs बार-बार के काम kit कमांड में सेव करके बिना पूछे ठीक करते हैं।"
           }
         }
       }
@@ -21261,7 +21261,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se revisa antes de que un Elf lo use por primera vez, o ahora con Revisar ahora."
+            "value" : "Se revisa antes de que un Elf lo use por primera vez, o ahora con Comprobar ahora."
           }
         },
         "hi" : {
@@ -29372,7 +29372,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige una carpeta concreta, no todo el disco, tu carpeta de inicio ni Library."
+            "value" : "Elige una carpeta concreta, no todo el disco, tu carpeta de inicio ni la Biblioteca."
           }
         },
         "hi" : {
@@ -32407,7 +32407,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se guardan solo en este Mac, en tu carpeta Library; nunca en un servidor."
+            "value" : "Se guardan solo en este Mac, en tu carpeta Biblioteca; nunca en un servidor."
           }
         },
         "hi" : {
