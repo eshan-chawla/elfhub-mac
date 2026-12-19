@@ -7820,19 +7820,19 @@
         }
       }
     },
-    "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\"." : {
-      "comment" : "Reason a background hand-off was refused: it needs the user's own words.",
+    "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"%@\"." : {
+      "comment" : "Reason a background hand-off was refused: it needs the user's own words. The argument is an English example request (the app reads only English words here): keep it, and say it is in English.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "después de leer tus notas u otro texto, solo empiezo trabajo en segundo plano cuando dices qué hacer con tus propias palabras, como \"investiga hoteles en Oporto\"."
+            "value" : "después de leer tus notas u otro texto, solo empiezo trabajo en segundo plano cuando dices qué hacer con tus propias palabras en inglés, como \"%@\"."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपके नोट्स या कोई और टेक्स्ट पढ़ने के बाद, मैं बैकग्राउंड काम तभी शुरू करता हूँ जब आप अपने शब्दों में बताएँ कि क्या करना है, जैसे \"Porto में होटल खोजो\"।"
+            "value" : "आपके नोट्स या कोई और टेक्स्ट पढ़ने के बाद, मैं बैकग्राउंड काम तभी शुरू करता हूँ जब आप अंग्रेज़ी में अपने शब्दों में बताएँ कि क्या करना है, जैसे \"%@\"।"
           }
         }
       }
@@ -30739,19 +30739,25 @@
         }
       }
     },
-    "Reminders and repeating work for %@. Press Add, or ask in your own words — “every weekday at 8, …”." : {
-      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift.",
+    "Reminders and repeating work for %@. Press Add, or ask in your own words — “%@”." : {
+      "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift. The Elf's name, then an English example request (side Elfs, and any Elf after reading outside content, read only English words for schedules): keep it, and say it is in English.",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reminders and repeating work for %1$@. Press Add, or ask in your own words — “%2$@”."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recordatorios y trabajo repetido para %@. Pulsa Añadir o pídelo con tus palabras: “cada día laborable a las 8, …”."
+            "value" : "Recordatorios y trabajo repetido para %1$@. Pulsa Añadir o pídelo con tus palabras en inglés: “%2$@”."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ के लिए रिमाइंडर और बार-बार होने वाला काम। जोड़ें दबाएँ, या अपने शब्दों में कहें — “हर कामकाजी दिन 8 बजे, …”।"
+            "value" : "%1$@ के लिए रिमाइंडर और बार-बार होने वाला काम। जोड़ें दबाएँ, या अंग्रेज़ी में अपने शब्दों में कहें — “%2$@”।"
           }
         }
       }

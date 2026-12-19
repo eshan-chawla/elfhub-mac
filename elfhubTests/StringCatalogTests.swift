@@ -264,14 +264,17 @@ struct StringCatalogTests {
         matchedWords.insert(ScreenAgentRunWording.resumeMessageText)
         matchedWords.formUnion(ConsentPolicy.launcherReturnConfirmationVerbKeywords)
         matchedWords.formUnion(TerminalCommandEffect.spokenYesVerbKeywords)
+        // Examples of what to say that English-only matchers read (compared lowercased, as isAMatchedWord does).
+        matchedWords.insert(TaskRequest.backgroundWorkExampleRequest.lowercased())
+        matchedWords.insert(ElfScheduleRequest.outrightRequestExample.lowercased())
         return matchedWords
     }
 
-    /// The words translatable text tells the user to say or type: each quoted part (“go”, "yes, run") and the
+    /// The words translatable text tells the user to say or type: each quoted part (“go”, ‘go’, "yes, run") and the
     /// word right after "say" or "type" ("type allow").
     static func wordsNamedForTheUser(in text: String) -> [String] {
         var namedWords: [String] = []
-        let quotedPattern = #"[“"]([^”"]+)[”"]"#
+        let quotedPattern = #"[“"‘]([^”"’]+)[”"’]"#
         let afterSayOrTypePattern = #"(?i)\b(?:say|type)\s+([A-Za-z']+)"#
         for pattern in [quotedPattern, afterSayOrTypePattern] {
             let expression = try! NSRegularExpression(pattern: pattern)
@@ -300,6 +303,23 @@ struct StringCatalogTests {
         #expect(Self.wordsNamedForTheUser(in: "Say “yes, run”, or type allow.").filter { Self.isAMatchedWord($0) }.count == 2)
         #expect(!Self.wordsNamedForTheUser(in: "Say “%@”, or type %@.").contains { Self.isAMatchedWord($0) })
         #expect(!Self.wordsNamedForTheUser(in: "Turn on its “Allow User Scripts” switch.").contains { Self.isAMatchedWord($0) })
+        #expect(Self.wordsNamedForTheUser(in: "Or just say ‘go’.").contains { Self.isAMatchedWord($0) })
+        #expect(!Self.wordsNamedForTheUser(in: "Don’t worry, it’s fine.").contains { Self.isAMatchedWord($0) })
+        #expect(Self.wordsNamedForTheUser(in: "ask in your own words — “every weekday at 8, …”.").contains { Self.isAMatchedWord($0) })
+        #expect(Self.wordsNamedForTheUser(in: "such as \"research hotels in Porto\".").contains { Self.isAMatchedWord($0) })
+    }
+
+    /// An example of what to say that an English-only matcher reads comes from the matcher's own constant, and
+    /// that matcher accepts it: the background-work refusal and the Scheduled card show it as an argument, so a
+    /// translation keeps it in English (and says so) instead of offering words the matcher would refuse.
+    @MainActor
+    @Test func examplesOfWhatToSayComeFromTheMatchersAndPassThem() {
+        #expect(TaskRequest.userAskedForBackgroundWork(userUtterance: TaskRequest.backgroundWorkExampleRequest))
+        #expect(ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal.contains("\"\(TaskRequest.backgroundWorkExampleRequest)\""))
+        #expect(ElfScheduleRequest.userWordsAllowCreating(
+            isWatch: false, userUtterance: ElfScheduleRequest.outrightRequestExample, turnReadOutsideContent: true
+        ))
+        #expect(ElfScheduleRequest.asksForAScheduleOutright(ElfScheduleRequest.outrightRequestExample))
     }
 
     /// A translator could change a word the app matches in English, and the text would then promise a word that
@@ -327,7 +347,7 @@ struct StringCatalogTests {
     /// would promise a word that does nothing. Only quoted words are read here ("say"/"type" are English).
     @MainActor
     @Test func noTranslationQuotesAWordTheAppMatches() throws {
-        let quotedPattern = try NSRegularExpression(pattern: #"[“"«„]([^”"»“]+)[”"»“]"#)
+        let quotedPattern = try NSRegularExpression(pattern: #"[“"«„‘]([^”"»“’]+)[”"»“’]"#)
         var offendingTranslations: [String] = []
         for entry in try StringCatalogScanner.loadCatalog().entries where entry.shouldTranslate {
             for (language, values) in entry.valuesByLanguage where language != "en" {

@@ -428,7 +428,8 @@ struct ElfSchedulesSection: View {
                 Button("Add…") { isShowingAddSheet = true }
                     .dsSecondaryButtonStyle(size: .small)
             }
-            Text("Reminders and repeating work for \(elfName). Press Add, or ask in your own words — “every weekday at 8, …”.")
+            // The example is the matcher's own English words: translations say it's in English.
+            Text("Reminders and repeating work for \(elfName). Press Add, or ask in your own words — “\(ElfScheduleRequest.outrightRequestExample)”.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

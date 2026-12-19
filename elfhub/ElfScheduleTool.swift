@@ -37,6 +37,10 @@ nonisolated enum ElfScheduleRequest {
         "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays",
     ]
     private static let wordsAfterEveryOrEach: Set<String> = ["day", "morning", "afternoon", "evening", "night", "week", "weekday"]
+    /// An example of asking for a repeat outright, shown on the Scheduled
+    /// card: the words above are English, so it's shown in English in every
+    /// language (an argument, never written into a translation).
+    static let outrightRequestExample = "every weekday at 8, …"
 
     // Only words that name the change: "on", "back", "start", "now", "try"
     // and "off" turn up in too many other sentences.

@@ -148,9 +148,11 @@ nonisolated enum ElfToolTags {
     private static func reasonForTheUser(_ refusal: String) -> String {
         switch refusal {
         case ElfTaskTools.backgroundWorkNeedsTheUsersOwnAskRefusal:
+            // The example is the matcher's own English words: translations say it's in English.
+            let exampleRequest = TaskRequest.backgroundWorkExampleRequest
             return String(
-                localized: "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"research hotels in Porto\".",
-                comment: "Reason a background hand-off was refused: it needs the user's own words."
+                localized: "after reading your notes or other text, I start background work only when you say what to do in your own words, such as \"\(exampleRequest)\".",
+                comment: "Reason a background hand-off was refused: it needs the user's own words. The argument is an English example request (the app reads only English words here): keep it, and say it is in English."
             )
         case ElfTaskTools.instructionAddsAnAddressRefusal:
             return String(
