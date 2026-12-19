@@ -3586,7 +3586,14 @@ final class CompanionManager: ObservableObject {
             self?.isHandsFreeSentenceAllowedNow ?? false
         }
         handsFreeSession.isReplySpeechPlaying = { [weak self] in
-            self?.streamingSpeechPlayer.isSpeaking ?? false
+            Self.isReplySpeechPlaying(
+                isLiveVoiceSpeaking: self?.streamingSpeechPlayer.isSpeaking ?? false,
+                lessonReplayCoordinator: .shared
+            )
+        }
+        // A lesson's voice is the Elf speaking too: the quiet minutes start over.
+        SavedLessonReplayCoordinator.shared.onReplayVoiceStartedOrEnded = { [weak self] in
+            self?.handsFreeSession.noteElfSpoke()
         }
         handsFreeSession.stopReplyVoiceForUserSpeech = { [weak self] in
             self?.stopReplyVoiceForHandsFreeSpeech()
@@ -3675,11 +3682,35 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// Reply speech as hands-free hears it: the live voice, or a saved
+    /// lesson's voice replaying in a chat.
+    static func isReplySpeechPlaying(isLiveVoiceSpeaking: Bool, lessonReplayCoordinator: SavedLessonReplayCoordinator) -> Bool {
+        isLiveVoiceSpeaking || lessonReplayCoordinator.isReplayPlaying
+    }
+
+    /// Stops what hands-free heard speech over: the live voice
+    /// (`stopLiveVoice` returns whether it was speaking, which it passes on)
+    /// and a lesson replaying.
+    static func stopReplySpeechForHandsFreeSpeech(
+        stopLiveVoice: () -> Bool,
+        lessonReplayCoordinator: SavedLessonReplayCoordinator
+    ) -> Bool {
+        let wasLiveVoiceSpeaking = stopLiveVoice()
+        lessonReplayCoordinator.stopActiveReplay()
+        return wasLiveVoiceSpeaking
+    }
+
     /// Speech heard over a playing reply: its voice stops at once (the
     /// reply's text carries on in its chat until words arrive).
     private func stopReplyVoiceForHandsFreeSpeech() {
-        let wasSpeaking = streamingSpeechPlayer.isSpeaking
-        stopSpeech()
+        let wasSpeaking = Self.stopReplySpeechForHandsFreeSpeech(
+            stopLiveVoice: { [self] in
+                let wasLiveVoiceSpeaking = streamingSpeechPlayer.isSpeaking
+                stopSpeech()
+                return wasLiveVoiceSpeaking
+            },
+            lessonReplayCoordinator: .shared
+        )
         if wasSpeaking {
             companionEventBus.emit(.speechFinished)
         }

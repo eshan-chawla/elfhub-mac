@@ -202,18 +202,30 @@ final class SavedLessonReplayCoordinator {
     /// The replay playing or paused now, if any.
     private(set) weak var activeReplayPlayer: SavedLessonReplayPlayer?
 
+    /// Whether a lesson's voice is playing now. Hands-free hears it as reply
+    /// speech (the echo threshold applies, and speech over it stops it).
+    var isReplayPlaying: Bool {
+        activeReplayPlayer?.playbackState == .playing
+    }
+
+    /// Called when a replay starts or ends: the Elf spoke, for hands-free's
+    /// quiet minutes.
+    var onReplayVoiceStartedOrEnded: (() -> Void)?
+
     /// A replay starts or resumes: any other one stops.
     func replayStarted(_ replayPlayer: SavedLessonReplayPlayer) {
         if let activeReplayPlayer, activeReplayPlayer !== replayPlayer {
             activeReplayPlayer.stop()
         }
         activeReplayPlayer = replayPlayer
+        onReplayVoiceStartedOrEnded?()
     }
 
     /// A replay stopped or played to its end.
     func replayEnded(_ replayPlayer: SavedLessonReplayPlayer) {
         guard activeReplayPlayer === replayPlayer else { return }
         activeReplayPlayer = nil
+        onReplayVoiceStartedOrEnded?()
     }
 
     /// Push-to-talk, the live voice or a hidden window takes over.

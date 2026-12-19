@@ -987,6 +987,47 @@ struct SavedLessonTests {
         #expect(replayCoordinator.activeReplayPlayer == nil)
     }
 
+    // MARK: - A replay is reply speech to hands-free
+
+    @Test func aPlayingReplayIsReplySpeechToHandsFree() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput(), replayCoordinator: replayCoordinator)
+        #expect(!CompanionManager.isReplySpeechPlaying(isLiveVoiceSpeaking: false, lessonReplayCoordinator: replayCoordinator))
+        replayPlayer.play()
+        // The echo threshold applies while a lesson's voice plays, as for a live reply.
+        #expect(CompanionManager.isReplySpeechPlaying(isLiveVoiceSpeaking: false, lessonReplayCoordinator: replayCoordinator))
+        replayPlayer.pause()
+        #expect(!CompanionManager.isReplySpeechPlaying(isLiveVoiceSpeaking: false, lessonReplayCoordinator: replayCoordinator))
+        #expect(CompanionManager.isReplySpeechPlaying(isLiveVoiceSpeaking: true, lessonReplayCoordinator: replayCoordinator))
+    }
+
+    @Test func aHandsFreeSentenceStopsAReplayLikeTheLiveVoice() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        let audioOutput = RecordingLessonReplayAudioOutput()
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: audioOutput, replayCoordinator: replayCoordinator)
+        replayPlayer.play()
+        var liveVoiceStopCount = 0
+        let wasLiveVoiceSpeaking = CompanionManager.stopReplySpeechForHandsFreeSpeech(
+            stopLiveVoice: { liveVoiceStopCount += 1; return false },
+            lessonReplayCoordinator: replayCoordinator
+        )
+        #expect(!wasLiveVoiceSpeaking)
+        #expect(liveVoiceStopCount == 1)
+        #expect(replayPlayer.playbackState == .notStarted)
+        #expect(audioOutput.stopCount >= 1)
+    }
+
+    @Test func aReplayStartingOrEndingCountsAsTheElfSpeaking() {
+        let replayCoordinator = SavedLessonReplayCoordinator()
+        var elfSpokeCount = 0
+        replayCoordinator.onReplayVoiceStartedOrEnded = { elfSpokeCount += 1 }
+        let replayPlayer = makeReplayPlayer(lesson: makeReplayLesson(withAudio: true), audioOutput: RecordingLessonReplayAudioOutput(), replayCoordinator: replayCoordinator)
+        replayPlayer.play()
+        #expect(elfSpokeCount == 1)
+        replayPlayer.stop()
+        #expect(elfSpokeCount == 2)
+    }
+
     @Test func aReplayThatEndsIsNoLongerTheActiveOne() {
         let replayCoordinator = SavedLessonReplayCoordinator()
         let audioOutput = RecordingLessonReplayAudioOutput()
