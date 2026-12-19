@@ -25,6 +25,23 @@ struct ElfChangeLogTests {
         try? String(contentsOf: home.directory.appendingPathComponent(relativePath), encoding: .utf8)
     }
 
+    /// The Elf page warns on a change made after reading anyone else's text,
+    /// whatever kind it was; the user's own screen alone isn't such text.
+    @Test func theWarningCoversEveryKindOfReadTextButTheScreen() throws {
+        #expect(!ElfChangeLogEntry.wasSteeredByWhatItRead(influencedBy: []))
+        #expect(!ElfChangeLogEntry.wasSteeredByWhatItRead(influencedBy: [.screen]))
+        for readKind in [ElfChangeLogEntry.Influence.file, .web, .connector, .attachment, .sharedText, .macData, .command] {
+            #expect(ElfChangeLogEntry.wasSteeredByWhatItRead(influencedBy: [readKind]), "\(readKind)")
+            #expect(ElfChangeLogEntry.wasSteeredByWhatItRead(influencedBy: [.screen, readKind]), "\(readKind)")
+        }
+        // Older files keep their kinds, and new kinds read back.
+        let decodedKinds = try JSONDecoder().decode(
+            [ElfChangeLogEntry.Influence].self,
+            from: Data(#"["file","web","shared-text","attachment"]"#.utf8)
+        )
+        #expect(decodedKinds == [.file, .web, .sharedText, .attachment])
+    }
+
     @Test func undoingACreateDeletesTheFile() throws {
         let (home, changeLog, cleanUp) = try makeTemporaryHome()
         defer { cleanUp() }

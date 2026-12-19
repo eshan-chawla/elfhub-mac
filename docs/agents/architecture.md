@@ -1206,7 +1206,8 @@
   user's words, so any words do, in any language. A turn has read outside content when its `influencedBy` isn't empty: a page
   (`fetch_page`, `web_search`, the model's own search, a kit command's output, a kit's listing or failed check, an `inspect_page`
   outline: `.web`), an Elf's words or a file (`list_tasks`, `check_task`, `search_chats`, the status block's reports, preloaded notes,
-  the file tools, a Services quote in the message: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did:
+  the file tools: `.file`; a Services quote in the message or a Shortcut's text: `.sharedText`; a file attached to the message:
+  `.attachment`), the screen (`.screen`) — or when an earlier turn of the same chat did:
   `ChatConversation.hasReadOutsideContent` (saved with the chat, `decodeIfPresent`, never cleared; `ChatConversationStore.save` keeps
   it when the chat window saves an older copy; an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends
   (stopped or failed too) with anything in `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and
@@ -1347,7 +1348,7 @@
   `respondToChatMessage(quotesOutsideText:)` never hands it to a background task, and the pipeline's `runTurn(quotesOutsideText:)`
   gives the model the whole message but judges only the user's own words (`ServicesQuote.usersOwnWords`: every line starting with
   `>` left out) — the screen agent's consent words, the kit offer, skill saving and the tools' `userUtterance`
-  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.file`); the Elf addressed is found from those words
+  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.sharedText`); the Elf addressed is found from those words
   too, and a waiting action is never answered by such a message (Send shows Stop while a reply runs: `canSendDraft`). The memory keeper
   leaves the quoted lines out of messages saved with `quotesOutsideText` (`MainElfMemoryPlanner.usersOwnMessages`); the user's own
   Markdown quotes in other messages count. Addresses in the quote aren't ones the user gave, so
@@ -1517,7 +1518,7 @@
   session (with the original file's URL, memory only, for its preview); turning saving on writes them, deleting a chat or every chat
   deletes them, `.elf` exports leave them out. A message can be only files (the chat is then titled with the first file's name).
   **Into the turn** (`CompanionTurnPipeline.runTurn(attachments:)`, typed chat only): the chat is marked `hasReadOutsideContent` (kind
-  `.file`) at once and the turn's tool context gets `influencedBy: [.file]` (`turnToolContext(turnCarriesAttachments:)`), so memory, schedules
+  `.attachment`) at once and the turn's tool context gets `influencedBy: [.attachment]` (`turnToolContext(turnCarriesAttachments:)`), so memory, schedules
   and `assign_task` treat the turn as one that read a file, and a task it hands out carries the mark (the hand-off adds the turn's
   `influencedBy`); no Elf report counts as the turn's only outside content (`taskWhoseReportIsTheOnlyOutsideContent` is nil); the user's words stay `userText` alone (consent, memory quotes, kit offers). A side Elf answers a message with files
   in the foreground (`CompanionManager.mayHandLongRequestToBackgroundTask`): a task would get only the words, never the files.

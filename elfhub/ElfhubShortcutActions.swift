@@ -255,7 +255,7 @@ final class ElfhubShortcutActions {
                 title: runTitle,
                 // Outside content from the start: what it changes is flagged, and
                 // remember, schedules and the consent check find no words of the user's.
-                influencedBy: [.file],
+                influencedBy: [.sharedText],
                 instructionCameFromAShortcut: true
             )
         } catch {

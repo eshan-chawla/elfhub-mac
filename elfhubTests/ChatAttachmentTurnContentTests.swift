@@ -417,7 +417,7 @@ struct ChatAttachmentTurnContentTests {
             chatHasReadOutsideContent: false,
             turnEffectLedger: ElfTurnEffectLedger()
         )
-        #expect(toolContext.influencedBy.contains(.file))
+        #expect(toolContext.influencedBy == [.attachment])
         // The user's words stay theirs alone: the file never becomes what they said.
         #expect(toolContext.userUtterance == "remember what this says")
 
@@ -456,7 +456,7 @@ struct ChatAttachmentTurnContentTests {
         let outcome = try await assignTaskTool.run(argumentsJSON: argumentsJSON, context: toolContext)
         #expect(!outcome.isFailure)
         let assignedTask = try #require(scheduler.tasks.first)
-        #expect(assignedTask.influencedBy.contains(.file))
+        #expect(assignedTask.influencedBy.contains(.attachment))
         await scheduler.waitUntilIdle()
     }
 

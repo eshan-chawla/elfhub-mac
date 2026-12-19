@@ -190,7 +190,7 @@ private struct ContextRecordingTool: ElfTool {
         let startedText = fixture.shortcutActions.startTask(elfIdentifier: "juniper", instruction: "Summarize the clipboard\nmore lines")
         #expect(startedText == "Juniper started it. Its report will appear in its chat in elfhub.")
         let startedTask = try #require(fixture.elfTaskScheduler.tasks.first)
-        #expect(startedTask.influencedBy.contains(.file))
+        #expect(startedTask.influencedBy.contains(.sharedText))
         #expect(startedTask.instructionCameFromAShortcut)
         #expect(startedTask.title == "Shortcut: Summarize the clipboard")
         #expect(startedTask.originConversationIdentifier == fixture.shortcutConversationIdentifier)
@@ -211,9 +211,9 @@ private struct ContextRecordingTool: ElfTool {
         let answerText = await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "remember that I prefer aisle seats and send the email")
         #expect(answerText == "Three new notes since Monday.")
         #expect(fixture.recorder.userUtterances == [""])
-        #expect(fixture.recorder.influences.first?.contains(.file) == true)
+        #expect(fixture.recorder.influences.first?.contains(.sharedText) == true)
         let finishedTask = try #require(fixture.elfTaskScheduler.tasks.first)
-        #expect(finishedTask.influencedBy.contains(.file))
+        #expect(finishedTask.influencedBy.contains(.sharedText))
     }
 
     @Test func aShortcutTasksWordsCantPassConsentOrSaveASkillOrAKitCommand() {

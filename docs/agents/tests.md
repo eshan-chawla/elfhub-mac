@@ -794,12 +794,12 @@ One entry per test file, with what it covers.
   blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
   selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its
   page; typed text kept above; the quote judged on the text (emptied, Undo, edited); a sent message's own words leave quoted lines out;
-  such a turn's context has `.file` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
+  such a turn's context has `.sharedText` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
   saved; the real send path (`typedTurnResponderForTests`) sends the quote marked and saves it marked; "Try again" on a saved quoting
   question still quotes outside text and can't make a schedule; the service reads the pasteboard's text; Info.plist declares both)
 - `ElfhubShortcutActionsTests` (a run within 10 s of launch, before `start()` finished or before setup says to open elfhub or finish
   setup first, and nothing starts or is sent; at a spend limit the turn's words come back and no task or schedule run starts; a
-  started task carries `.file` and the Shortcut mark, its title, its chat and a started bubble; Ask an Elf returns the worker's
+  started task carries `.sharedText` and the Shortcut mark, its title, its chat and a started bubble; Ask an Elf returns the worker's
   summary and the worker's tools got no words of the user's; the Shortcut's words can't pass consent, save a skill or offer kit
   saving, add a memory line or make a schedule; empty, too long or unknown-Elf runs are refused; the answer's wording; the mark is
   saved, older tasks load without it and a damaged one reads as set; a Shortcut task in the main Elf's status block is in «» and
@@ -1013,7 +1013,8 @@ One entry per test file, with what it covers.
   next model round, a non-text file movable after reading it, a skill replaced only after load_skill, a folder's and an unreadable
   file's own refusals, a read under one spelling counting under another (on the disk's own case rules), foreground turns unchanged; a background session refused user.md with "user.md is kept by the main Elf in conversation…")
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
-  content; a link to a credentials file under another name, a rename to a credentials name and the launch purge keep no copy)
+  content; a link to a credentials file under another name, a rename to a credentials name and the launch purge keep no copy; the Elf
+  page's warning covers every read kind but the screen, and older kinds still decode)
 - `ElfPageSandboxTests` — `ElfPageLocationTests` (a page in a subfolder serves that folder, one at the top only itself, one beside
   a link still its folder; not a page: other kinds, `.elfhub/`, links leading out or into the app's data, absolute, `~`, folders,
   missing; a files card offers pages only from the Elf's folder; a reply's link only as a bare path), `ElfPageFileServerTests` (a
@@ -1070,7 +1071,7 @@ One entry per test file, with what it covers.
   budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
   files are taken, names are never paths, a hostile file name reaches the model without quote marks, control or bidi characters, cut
   to 80 characters with its extension and labelled as a file name (in the message, the image label and the history), a drop's files gathered in order and taken together with every file left out named, the
-  turn's `.file` mark and the task `assign_task` hands out carries it, a side Elf keeps a
+  turn's `.attachment` mark and the task `assign_task` hands out carries it, a side Elf keeps a
   message with files in the foreground)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies

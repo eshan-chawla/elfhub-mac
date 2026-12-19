@@ -1199,7 +1199,7 @@ private struct ElfChangeRow: View {
     @State private var isUndoHovered = false
 
     private var wasSteeredByWhatItRead: Bool {
-        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData, .command])
+        ElfChangeLogEntry.wasSteeredByWhatItRead(influencedBy: changeLogEntry.influencedBy)
     }
 
     var body: some View {

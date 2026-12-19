@@ -8,7 +8,7 @@
 //
 //  The quote is someone else's text, so it counts as outside content: a
 //  message sent while the composer still holds it marks its turn as having
-//  read outside content (`influencedBy` gets `.file`, and its chat's
+//  read outside content (`influencedBy` gets `.sharedText`, and its chat's
 //  `hasReadOutsideContent` is set), and its quoted lines never count as the
 //  user's own words — not for consent to act on the screen, the tools' word
 //  checks (memory, schedules, tasks, skills, kits, addresses), nor which Elf

@@ -315,7 +315,9 @@ final class CompanionTurnPipeline {
             // and so does another app's text quoted through Services, and so
             // do files the user attached: their content is someone else's
             // text, never the user's own words.
-            influencedBy: promptReadTextInfluence.union(userMessageQuotesOutsideText || turnCarriesAttachments ? [.file] : []),
+            influencedBy: promptReadTextInfluence
+                .union(userMessageQuotesOutsideText ? [.sharedText] : [])
+                .union(turnCarriesAttachments ? [.attachment] : []),
             // A quote or an attached file is outside content besides the report.
             taskWhoseReportIsTheOnlyOutsideContent: userMessageQuotesOutsideText || turnCarriesAttachments
                 ? nil
@@ -490,7 +492,7 @@ final class CompanionTurnPipeline {
         // having read it from now on, whether or not this turn's Elf has tools
         // (and even if the turn fails after the file went out).
         if !attachments.isEmpty, let conversationIdentifier {
-            onConversationReadOutsideContent(conversationIdentifier, [.file])
+            onConversationReadOutsideContent(conversationIdentifier, [.attachment])
         }
         // Documents are read once, on this Mac, for every model the turn tries.
         let attachmentDocumentReadings = await ChatAttachmentTurnPreparation.documentReadings(for: attachments)

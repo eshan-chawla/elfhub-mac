@@ -217,8 +217,8 @@ struct AskElfhubServiceTests {
             userMessageQuotesOutsideText: true,
             turnEffectLedger: ElfTurnEffectLedger()
         )
-        // Read text, like a file: memory, schedules and tasks treat the turn as steered.
-        #expect(quotingTurnContext.influencedBy == [.file])
+        // Someone else's text: memory, schedules and tasks treat the turn as steered.
+        #expect(quotingTurnContext.influencedBy == [.sharedText])
         // The tools judge only the user's own words.
         #expect(quotingTurnContext.userUtterance == "summarise this")
 

@@ -65,6 +65,13 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
         case command
     }
 
+    /// Whether the change came after reading someone else's text: every
+    /// kind but the screen (the user's own view) — so a kind added later is
+    /// warned about without being listed here.
+    static func wasSteeredByWhatItRead(influencedBy: Set<Influence>) -> Bool {
+        !influencedBy.subtracting([.screen]).isEmpty
+    }
+
     let id: UUID
     let date: Date
     /// The file's path inside the elf's folder ("files/trip.md"), or the

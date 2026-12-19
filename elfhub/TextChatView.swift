@@ -644,7 +644,7 @@ final class TextChatViewModel: ObservableObject {
             // Marked now, not only when the turn ends: the quote is in the
             // chat's history even if the turn never reaches the model (a
             // spend limit, no model), so every later turn counts it.
-            chatConversationStore.markReadOutsideContent(conversationIdentifier: recordedExchange.conversationIdentifier, kinds: [.file])
+            chatConversationStore.markReadOutsideContent(conversationIdentifier: recordedExchange.conversationIdentifier, kinds: [.sharedText])
         }
         // Kept beside the chat the question landed in (saved, or in memory
         // while chats aren't).
@@ -1500,7 +1500,7 @@ final class TextChatViewModel: ObservableObject {
     }
 
     private func markShortcutRunConversationAsHavingReadOutsideContent(_ conversationIdentifier: UUID) {
-        chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: [.file])
+        chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: [.sharedText])
         if activeConversation.id == conversationIdentifier {
             activeConversation.hasReadOutsideContent = true
         }
