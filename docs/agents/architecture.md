@@ -1489,7 +1489,10 @@
   finished (the player's delegate; at most 5 s more for a clip that never says so), so no sentence's end is cut off. Each play from
   the start gets a new `replayRunIdentifier`, which keys the marks' views, so the poster's whole marks aren't eased back to nothing.
   `SavedLessonReplayCoordinator.shared` keeps one replay at a time: starting or resuming one stops another, and push-to-talk
-  key-down, live speech starting (`onSpeechStarted`) and the card's window hiding (occlusion) stop it.
+  key-down, live speech starting (`onSpeechStarted`), a sentence heard hands-free over it
+  (`CompanionManager.stopReplySpeechForHandsFreeSpeech`) and the card's window hiding (occlusion) stop it; while it plays it is reply
+  speech to hands-free (`isReplySpeechPlaying`, the echo threshold) and its start and end count as the Elf speaking
+  (`onReplayVoiceStartedOrEnded` → `noteElfSpoke`).
   `SavedLessonReplayTimeline` feeds the stored sentences to a fresh `ScreenMarkTimeline` with every mark placed at the start (each
   sentence as a new one, `startsNewSentence`, so a sentence said twice is two; live speech is unchanged), so each mark is drawn as its
   sentence is said (Reduce Motion: whole as it starts); a mark whose words no kept sentence holds is whole from the start; before
