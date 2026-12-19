@@ -733,6 +733,26 @@ struct ElfCommandToolTests {
         #expect(kill(-processGroup, 0) == -1 && errno == ESRCH)
     }
 
+    /// Review nit: hidden characters are refused through the parser and the gate, even a letter + ZWJ inside a word.
+    @Test func hiddenCharactersAreRefusedThroughTheParserAndTheGate() async throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        try CommandPatternAllowList(home: fixture.juniper.home).add(patternText: "echo *")
+        let hiddenScalars: [UInt32] = [0x034F, 0x200C, 0x200D, 0xFE0F, 0xE0000, 0xE0001, 0xE0041, 0xE007F]
+        var lines = hiddenScalars.map { "echo a" + String(Character(Unicode.Scalar($0)!)) + "b" }
+        lines.append("echo co\u{200D}py")
+        lines.append("echo \u{200D}")
+        for line in lines {
+            for context in [fixture.approvalFixture.backgroundContext(), fixture.approvalFixture.foregroundContext()] {
+                let outcome = try await fixture.tool.run(argumentsJSON: arguments(line), context: context)
+                #expect(outcome.isFailure, "\(line.unicodeScalars.map { String($0.value, radix: 16) })")
+                #expect(context.parkedEffectApproval == nil)
+            }
+        }
+        #expect(fixture.approvalFixture.gate.waitingCards.isEmpty)
+        #expect(fixture.outputFileTexts().isEmpty, "nothing ran")
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {
