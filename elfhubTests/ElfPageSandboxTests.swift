@@ -597,7 +597,11 @@ private final class LoadFinishedWaiter: NSObject, WKNavigationDelegate, WKUIDele
         await withCheckedContinuation { continuation in self.continuation = continuation }
     }
 
+    /// Every navigation the page started, as WebKit proposed it (before any policy answers it).
+    private(set) var proposedNavigationAddresses: [String] = []
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        proposedNavigationAddresses.append(navigationAction.request.url?.absoluteString ?? "")
         guard let sandboxDelegate else { return .allow }
         return await sandboxDelegate.webView(webView, decidePolicyFor: navigationAction)
     }
@@ -624,6 +628,17 @@ private final class LoadFinishedWaiter: NSObject, WKNavigationDelegate, WKUIDele
         hasFinishedFirstLoad = true
         continuation?.resume()
         continuation = nil
+    }
+}
+
+/// The probing page's report, the first title it sets after "waiting".
+@MainActor
+private final class ReportedTitleRecorder {
+    private(set) var reportedTitle: String?
+
+    func recordIfItIsTheReport(_ title: String?) {
+        guard reportedTitle == nil, let title, title.contains("beside=") else { return }
+        reportedTitle = title
     }
 }
 
@@ -773,19 +788,34 @@ struct ElfPageLoadTests {
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
         let loadFinishedWaiter = LoadFinishedWaiter(sandboxDelegate: nil)
         webView.navigationDelegate = loadFinishedWaiter
+        // The page reports in its title, then leaves 300 ms later (`location = …`
+        // turns the title into the image's): the title is taken the moment it
+        // changes, never read after the page may have gone, on a main actor the
+        // suite keeps busy.
+        let reportedTitleRecorder = ReportedTitleRecorder()
+        let titleObservation = webView.observe(\.title, options: [.new]) { observedWebView, _ in
+            MainActor.assumeIsolated { reportedTitleRecorder.recordIfItIsTheReport(observedWebView.title) }
+        }
+        defer { titleObservation.invalidate() }
         webView.load(URLRequest(url: try #require(URL(string: "elfhubtestpage://test/files/probe.html"))))
         await loadFinishedWaiter.waitForLoad()
-        try await waitForTitle(of: webView)
-        let pageTitle = webView.title ?? ""
         // Until the form, the beacon and `location = …`, sent after the title,
-        // and the rest have reached the probe: nothing blocks them here, so
+        // and the rest have been sent to the probe: nothing blocks them here, so
         // the wait ends when they arrive (two minutes only guard against a
-        // probe that is never reached, on a main actor the suite keeps busy).
+        // probe that is never reached). A main-frame navigation counts when
+        // WebKit proposes it: under load the page's own `location = …`, 200 ms
+        // after the form, can replace the form's navigation before its request
+        // reaches the handler.
+        func probeAddressesSoFar() -> [String] {
+            probeSchemeHandler.requestedAddresses
+                + loadFinishedWaiter.proposedNavigationAddresses.filter { $0.hasPrefix("elfhubprobe:") }
+        }
         let probeDeadline = Date().addingTimeInterval(120)
-        while !Self.probeKinds(of: probeSchemeHandler.requestedAddresses).isSuperset(of: expectedProbeKinds), Date() < probeDeadline {
+        while reportedTitleRecorder.reportedTitle == nil || !Self.probeKinds(of: probeAddressesSoFar()).isSuperset(of: expectedProbeKinds),
+              Date() < probeDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        return ProbeOutcome(title: pageTitle, probeRequests: probeSchemeHandler.requestedAddresses)
+        return ProbeOutcome(title: reportedTitleRecorder.reportedTitle ?? webView.title ?? "", probeRequests: probeAddressesSoFar())
     }
 
     @Test func aPageLoadsImagesBesideItButNothingElse() async throws {
