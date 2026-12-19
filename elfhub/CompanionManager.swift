@@ -2787,6 +2787,10 @@ final class CompanionManager: ObservableObject {
         elfTaskScheduler.stopEffectBeingCarriedOut = { [weak self] requestIdentifier in
             self?.elfCommandRunner.stop(runIdentifier: requestIdentifier)
         }
+        // Asked again just before a command starts: a task stopped meanwhile never runs it.
+        elfCommandRunner.isRunStopped = { [weak self] requestIdentifier in
+            self?.elfTaskScheduler.isEffectOfAStoppedTask(requestIdentifier: requestIdentifier) ?? false
+        }
         // A2: a terminal line before Return (pressed by the screen agent's own
         // step), and a save into a place that runs or unlocks things later.
         effectApprovalGate.registerScreenStepKind(TerminalCommandEffect.self)

@@ -99,6 +99,11 @@ final class ElfCommandRunner {
     /// The user's login shell PATH merged with the standard folders, read once.
     private var cachedSearchPath: String?
     private var stopRequestsByRunIdentifier: [UUID: ElfCommandStopRequest] = [:]
+    /// Runs stopped before they started (a task stopped while its card's yes was being checked): they never start.
+    private var stoppedRunIdentifiers: Set<UUID> = []
+    /// Whether the run's task was stopped meanwhile (set by CompanionManager from the task scheduler), asked again
+    /// just before it starts.
+    var isRunStopped: ((UUID) -> Bool)?
     /// The process group of each run going on now (a test waits for one to start).
     private(set) var runningProcessGroupIdentifiersByRunIdentifier: [UUID: pid_t] = [:]
 
@@ -128,32 +133,49 @@ final class ElfCommandRunner {
         ConnectorLocalEnvironment.environment(searchPath: await searchPath(), userVariables: [:], parentEnvironment: parentEnvironment)
     }
 
-    /// Stops a run going on now (a stopped task's approved command).
+    /// Stops a run going on now, or one that hasn't started yet (a stopped task's approved command): it never starts.
     func stop(runIdentifier: UUID) {
         stopRequestsByRunIdentifier[runIdentifier]?.request()
+        // Kept only for runs that may still come; a handful at most.
+        if stoppedRunIdentifiers.count >= 100 { stoppedRunIdentifiers.removeAll() }
+        stoppedRunIdentifiers.insert(runIdentifier)
     }
+
+    /// What a run stopped before it started reports: it didn't run.
+    nonisolated static let stoppedBeforeStartingReason = "it was stopped before it started, so it didn't run"
 
     /// Runs `executablePath` with `arguments` in `workingFolderPath` until it ends, its time limit passes, the
     /// calling task is cancelled or `stop(runIdentifier:)` is called; whatever its group left running is stopped.
+    /// `checkBeforeStarting` is asked just before it starts, with nothing awaited between: a reason not to start
+    /// (a program that changed since its card) means it doesn't.
     func run(
         executablePath: String,
         arguments: [String],
         workingFolderPath: String,
         timeLimitSeconds: Double,
-        runIdentifier: UUID
+        runIdentifier: UUID,
+        checkBeforeStarting: (() -> String?)? = nil
     ) async -> ElfCommandRunOutcome {
         let stopRequest = ElfCommandStopRequest()
         stopRequestsByRunIdentifier[runIdentifier] = stopRequest
         defer {
             stopRequestsByRunIdentifier[runIdentifier] = nil
+            stoppedRunIdentifiers.remove(runIdentifier)
             runningProcessGroupIdentifiersByRunIdentifier[runIdentifier] = nil
         }
         let environment = await environment()
-        guard !Task.isCancelled else {
-            return ElfCommandRunOutcome(
-                ending: .stopped, standardOutput: Data(), standardOutputByteCount: 0, standardError: Data(), standardErrorByteCount: 0,
-                durationSeconds: 0
-            )
+        // Checked again right before it starts, after every await: a Stop that came while its card's yes was being
+        // checked (the folder, the program, PATH) means it never runs.
+        let wasStoppedBeforeStarting = Task.isCancelled || stopRequest.wasRequested || stoppedRunIdentifiers.contains(runIdentifier)
+            || isRunStopped?(runIdentifier) == true
+        if wasStoppedBeforeStarting || checkBeforeStarting != nil {
+            let reasonNotToStart = wasStoppedBeforeStarting ? Self.stoppedBeforeStartingReason : checkBeforeStarting?()
+            if let reasonNotToStart {
+                return ElfCommandRunOutcome(
+                    ending: .couldNotStart(reason: reasonNotToStart), standardOutput: Data(), standardOutputByteCount: 0,
+                    standardError: Data(), standardErrorByteCount: 0, durationSeconds: 0
+                )
+            }
         }
         let startDate = Date()
         let launchedProcess: ConnectorChildProcess

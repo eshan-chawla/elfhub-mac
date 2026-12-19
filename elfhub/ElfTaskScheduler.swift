@@ -656,6 +656,12 @@ final class ElfTaskScheduler: ObservableObject {
     /// stopped (a command's run, ElfCommandRunner), by its card's request id.
     var stopEffectBeingCarriedOut: ((UUID) -> Void)?
 
+    /// Whether the effect with this card's request id belongs to a task the
+    /// user stopped (asked by a command's run just before it starts).
+    func isEffectOfAStoppedTask(requestIdentifier: UUID) -> Bool {
+        tasks.contains { $0.effectBeingCarriedOut?.requestIdentifier == requestIdentifier && $0.status == .cancelled }
+    }
+
     func cancel(taskIdentifier: UUID) {
         guard var cancelledTask = task(withIdentifier: taskIdentifier), !cancelledTask.status.isFinished else { return }
         if cancelledTask.status == .running, let runningTaskHandle = runningTaskHandles[taskIdentifier] {

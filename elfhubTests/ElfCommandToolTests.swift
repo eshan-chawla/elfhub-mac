@@ -589,6 +589,42 @@ struct ElfCommandToolTests {
         #expect(result.mayHaveHappened)
     }
 
+    /// Review fix 5: a Stop while the card's yes is still being checked (PATH read slowly) means it never starts.
+    @Test func aStopBeforeItStartsMeansItNeverRuns() async throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let slowPathReader = SlowLoginShellPathReader()
+        let slowRunner = ElfCommandRunner(
+            loginShellPathReader: slowPathReader,
+            parentEnvironment: ["HOME": NSTemporaryDirectory(), "TMPDIR": NSTemporaryDirectory()],
+            processRegistry: ConnectorLocalProcessRegistry(recordFileURL: nil)
+        )
+        fixture.approvalFixture.gate.register(RunCommandPerformer(runner: slowRunner))
+        let commandRequest = try fixture.request("echo should never print")
+        let approvalRequest = try ElfEffectApprovalRequest.make(
+            RunCommandEffect.self, payload: commandRequest, offersAlwaysAllow: true, context: fixture.approvalFixture.backgroundContext()
+        )
+        let carryingOut = Task { @MainActor in
+            await fixture.approvalFixture.gate.carryOutApprovedEffect(approvalRequest, elf: fixture.juniper, answer: .allowOnce, source: .click)
+        }
+        await slowPathReader.waitUntilAsked()
+        // The task is stopped (its hook) while the precondition still reads PATH.
+        slowRunner.stop(runIdentifier: approvalRequest.id)
+        slowPathReader.answer()
+        let result = await carryingOut.value
+        #expect(!result.happened)
+        #expect(!result.mayHaveHappened)
+        #expect(result.resultText.contains(ElfCommandRunner.stoppedBeforeStartingReason))
+        #expect(fixture.outputFileTexts().isEmpty, "nothing ran, so no output file")
+
+        // A task the scheduler says was stopped is asked again just before it starts.
+        slowRunner.isRunStopped = { _ in true }
+        let stoppedTaskOutcome = await slowRunner.run(
+            executablePath: "/bin/echo", arguments: ["x"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 5, runIdentifier: UUID()
+        )
+        #expect(stoppedTaskOutcome.ending == .couldNotStart(reason: ElfCommandRunner.stoppedBeforeStartingReason))
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {
@@ -658,6 +694,55 @@ private final class CommandFixture {
         approvalFixture.cleanUp()
         try? FileManager.default.removeItem(at: grantedFolder)
         try? FileManager.default.removeItem(at: outsideFolder)
+    }
+}
+
+/// A PATH reader that waits to answer until the test says so, and says when it was asked.
+private final class SlowLoginShellPathReader: ConnectorLoginShellPathReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var answerContinuation: CheckedContinuation<Void, Never>?
+    private var askedContinuation: CheckedContinuation<Void, Never>?
+    private var wasAsked = false
+    private var wasAnswered = false
+
+    func loginShellPath() async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            wasAsked = true
+            let askedWaiter = askedContinuation
+            askedContinuation = nil
+            if wasAnswered {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                answerContinuation = continuation
+                lock.unlock()
+            }
+            askedWaiter?.resume()
+        }
+        return nil
+    }
+
+    func waitUntilAsked() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if wasAsked {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                askedContinuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+
+    func answer() {
+        lock.lock()
+        wasAnswered = true
+        let waitingContinuation = answerContinuation
+        answerContinuation = nil
+        lock.unlock()
+        waitingContinuation?.resume()
     }
 }
 
