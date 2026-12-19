@@ -970,6 +970,13 @@ final class CompanionManager: ObservableObject {
     /// holds back a long request's background work when the turn's own model
     /// could still answer, so the turn ends with the foreground stop (its
     /// reply text, voice, banner and pill).
+    /// A message carrying files is answered in the foreground, where the
+    /// files are: a background task gets only the instruction's words, never
+    /// the files (nor would it be told what they held).
+    static func mayHandLongRequestToBackgroundTask(messageCarriesAttachments: Bool) -> Bool {
+        !messageCarriesAttachments
+    }
+
     private func turnResultIfHandedToBackgroundTask(
         speakingElf: Elf?,
         userText: String,
@@ -3860,9 +3867,11 @@ final class CompanionManager: ObservableObject {
         /// The message carries a quote from Services › Ask elfhub: the turn
         /// has read outside content, and only the rest is the user's words.
         quotesOutsideText: Bool = false,
+        attachments: [ChatAttachmentPayload] = [],
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
         onTaskHandedOff: @escaping @MainActor (_ taskIdentifier: UUID) -> Void = { _ in },
+        onAttachmentDeliveryNotesDecided: @escaping @MainActor ([UUID: String]) -> Void = { _ in },
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> CompanionTurnPipeline.TurnResult {
@@ -3899,8 +3908,9 @@ final class CompanionManager: ObservableObject {
             var turnResult: CompanionTurnPipeline.TurnResult
             // A message quoting another app's text is answered in the turn,
             // never handed to a background task, whose request would carry
-            // the quote as if the user had asked for it.
-            if !quotesOutsideText, let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
+            // the quote as if the user had asked for it; so is one with files.
+            if !quotesOutsideText, Self.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: !attachments.isEmpty),
+               let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
                 speakingElf: speakingElf,
                 userText: userText,
                 originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id
@@ -3915,6 +3925,7 @@ final class CompanionManager: ObservableObject {
                 speakingElf: speakingElf,
                 conversationIdentifier: conversationIdentifier,
                 quotesOutsideText: quotesOutsideText,
+                attachments: attachments,
                 onReplyTextDelta: { [turnLatencyTimeline] replyTextDelta in
                     turnLatencyTimeline.mark(.firstReplyText)
                     streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)
@@ -3930,6 +3941,7 @@ final class CompanionManager: ObservableObject {
                 },
                 onElfFileChanged: onElfFileChanged,
                 onTaskHandedOff: onTaskHandedOff,
+                onAttachmentDeliveryNotesDecided: onAttachmentDeliveryNotesDecided,
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }

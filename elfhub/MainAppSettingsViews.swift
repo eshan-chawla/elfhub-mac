@@ -781,16 +781,16 @@ private struct ElfsReachSettingsSection: View {
     private static let folderReachExplanation = "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation."
 }
 
-/// Settings › Privacy and permissions: black out personal numbers in screenshots (on by default).
+/// Settings › Privacy and permissions: black out personal numbers in screenshots and attached files (on by default).
 struct PersonalNumberMaskingSettingsSection: View {
     @AppStorage(ScreenshotSensitiveContentMasker.isEnabledKey) private var hidesPersonalNumbersInScreenshots = true
 
     var body: some View {
         SettingsToggleRow(
             iconName: "rectangle.fill.badge.minus",
-            title: "Hide personal numbers in screenshots",
-            detail: "Personal numbers are blacked out on this Mac before screenshots go to your model.",
-            info: "Before a screenshot leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out. The text is read on this Mac.",
+            title: "Hide personal numbers in screenshots and files",
+            detail: "Blacked out on this Mac before screenshots and attached files reach your model.",
+            info: "Before a screenshot or an attached file leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out (in a document, hidden in its text). The text is read on this Mac.",
             isOn: $hidesPersonalNumbersInScreenshots
         )
     }

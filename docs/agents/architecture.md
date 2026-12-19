@@ -1481,6 +1481,63 @@
   sentence is said (Reduce Motion: whole as it starts); a mark whose words no kept sentence holds is whole from the start; before
   playing and after the end every mark shows whole. Replay sends nothing: no model, voice service or network
   (`SavedLessonTests.aWholeReplayReadsOnlyTheLessonsOwnFilesAndPlaysOnlyTheirBytes`, and a source scan as a second check).
+- **Attachments (files in the chat)**: the composer takes images and documents — dropped on its box (`ChatAttachmentDropReader`; the
+  box's edge turns blue while a file is over it; a drop's files and images are gathered first and added in one call, in the order
+  dropped, so the notice names every one left out), pasted with Command + V while it has the keyboard (`ChatComposerPasteWatcher`: a
+  copied file or an image with no text on the clipboard; text always pastes as text) or picked with its paperclip
+  (`ChatComposerAttachButton`, an `NSOpenPanel`). `ChatAttachmentKind` decides what's taken by extension and the system's type: images
+  (anything ImageIO decodes), PDF, Word (.docx, .doc), RTF, CSV, Markdown and other text. Limits (`ChatAttachmentLimits`): 5 files a
+  message, images up to 20 MB and 100 megapixels, documents up to 25 MB, 60,000 characters of document text a message; what's left
+  out is said under the composer, a sentence per file (`ChatAttachmentIntake.noticeText`). Files are read off the main thread and
+  safely (`ChatAttachmentFileReading`): a symlink is followed and held to its target's limit, only an ordinary file is opened
+  (never a pipe, device or socket; checked again once open), never more than one byte past the limit is read, and a cloud file not
+  yet on this Mac (iCloud, or a File Provider "dataless" file) is refused rather than downloaded. An image's pixel size is read
+  from its header and one over 100 megapixels refused before anything decodes it (`ChatAttachmentImageSafety`, also checked before
+  sizing and thumbnails); a Word file's zip central directory is read by hand (`ZipArchiveInspector`) and one that would unpack past
+  100 MB, packs over 1,000 to 1, has over 5,000 entries, zip64 sizes or a broken directory is refused at intake and by the reader.
+  Pending files (`PendingChatAttachment`, with a thumbnail made once at intake) are held in memory, shown as removable chips
+  (`ChatComposerAttachmentStrip`); they belong to the chat they were added in — moving to another chat leaves them waiting there
+  (memory only) and brings that chat's own back. On send, each becomes a `ChatAttachment` on the question
+  (`StoredChatMessage.attachments`: id, display name — the last path component on one line, never a path —, kind, size, stored file
+  name `<id>.<ext>`, delivery note) and its bytes go to `ChatAttachmentStore` (owned by `ChatConversationStore`, the only code that
+  touches `Conversations/Attachments/<conversation id>/`): written there while "Save chats" is on, else kept in memory for the
+  session (with the original file's URL, memory only, for its preview); turning saving on writes them, deleting a chat or every chat
+  deletes them, `.elf` exports leave them out. A message can be only files (the chat is then titled with the first file's name).
+  **Into the turn** (`CompanionTurnPipeline.runTurn(attachments:)`, typed chat only): the chat is marked `hasReadOutsideContent` (kind
+  `.file`) at once and the turn's tool context gets `influencedBy: [.file]` (`turnToolContext(turnCarriesAttachments:)`), so memory, schedules
+  and `assign_task` treat the turn as one that read a file, and a task it hands out carries the mark (the hand-off adds the turn's
+  `influencedBy`); no Elf report counts as the turn's only outside content (`taskWhoseReportIsTheOnlyOutsideContent` is nil); the user's words stay `userText` alone (consent, memory quotes, kit offers). A side Elf answers a message with files
+  in the foreground (`CompanionManager.mayHandLongRequestToBackgroundTask`): a task would get only the words, never the files.
+  Documents are read once per turn off the main thread (`ChatAttachmentTurnPreparation.documentReadings` →
+  `AttachedDocumentTextReader`: PDFKit page by page, `NSAttributedString` for RTF and Word paragraph by paragraph, text, Markdown and CSV
+  line by line or row by row, UTF-8 then UTF-16 then Western encodings; a locked or damaged file is unreadable, one with no text — a
+  scan — says so). Each attempt (a fallback may see differently) builds `ChatAttachmentTurnContent`: images sized to that model's
+  `ModelVisionProfile`, never enlarged, upright, transparent parts on white, JPEG, then masked by `ScreenshotSensitiveContentMasker`
+  while "Hide personal numbers in screenshots and files" is on, sent before any screenshot (which stays the newest image coordinates
+  refer to) and labelled as the user's file, not their screen (and, when numbers were blacked out, that black boxes hide them); a model that can't see gets none, and both its prompt (tell the user) and the chip ("Not sent:
+  this model can't see images") say so. Documents are fenced with `UntrustedContentFence` after the user's words
+  (`AttachedDocumentBudget.fencedDocument`, personal numbers hidden the same way), sharing the 60,000-character budget in order: one
+  that doesn't fit is sent as far as it fits (whole pages, or as much of the first as fits), its chip says "Stopped at page 8 of 20"
+  (row, line or paragraph for other kinds) and a note after the fences tells the Elf to say where it stopped; one with no room left
+  is named as not sent. Each attempt hands its delivery notes over as soon as they're decided, before the request goes
+  (`runTurn(onAttachmentDeliveryNotesDecided:)` → `TextChatViewModel.recordAttachmentDeliveryNotes`), so a turn that then fails or
+  is stopped still shows them; a later attempt's replace an earlier one's (`ChatConversation.setAttachmentDeliveryNotes`). The model's
+  history keeps the files' names, never their content (`ChatAttachment.historyText`), so a later turn knows something was attached.
+  A file's name reaches the model only cleaned (`ChatAttachment.nameForModel`: no quote marks, control, format or bidi characters,
+  one line, at most 80 characters keeping its extension) and introduced as a file name, not the user's words — in the message, the
+  image label and the history;
+  only the turn they came with carries them. A restart on a fallback model sends the same files again; "Try again" sends the
+  question with them straight from the chat, leaving the composer as it is, and when one is no longer kept (an unsaved chat after a
+  relaunch) sends nothing, names it under the composer and puts the question there only when the composer is empty. **In chat**: a question's files show as chips under it (`ChatMessageAttachmentList`, `ChatAttachmentChip`: its thumbnail made off the main thread once and cached by chat, whether its
+  file is there asked of the disk once; a
+  thumbnail or the kind's symbol, the name, the size or the delivery note); a click opens a preview in a sheet over the chat
+  (`ChatAttachmentPreviewSheet`, the file's own name as its title): Quick Look's own (`QLPreviewView`) for images, PDF, CSV and RTF,
+  and plain text for text (HTML included), Markdown and Word (`ChatAttachmentPreviewStyle`, `ChatAttachmentPlainTextPreview`), since
+  Quick Look renders those through WebKit and a page could fetch a picture from the web (Network rule); an unsaved pasted image shows
+  from memory — nothing is written to preview it —, and the chip's menu reveals the kept copy in Finder. Spoken turns don't carry the composer's files
+  (they stay in the composer). While a reply runs, a message's words still go to this chat's running screen agent, answer a waiting
+  action or a card as before, and the files stay in the composer; the screen agent card's Resume sends only "continue", leaving the
+  composer's words and files as they are.
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
   the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.

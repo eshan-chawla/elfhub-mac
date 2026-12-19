@@ -158,6 +158,24 @@ final class TextChatViewModel: ObservableObject {
     /// Answers a typed message instead of `CompanionManager.respondToChatMessage`.
     /// Only unit tests set it, so the send path runs without a model.
     var typedTurnResponderForTests: ((TypedTurnRequest) async throws -> CompanionTurnPipeline.TurnResult)?
+    /// Files dropped, pasted or picked for the next message (at most
+    /// `ChatAttachmentLimits.maximumAttachmentsPerMessage`), held in memory
+    /// until it's sent.
+    @Published private(set) var pendingAttachments: [PendingChatAttachment] = []
+    /// What the composer couldn't take, and why ("“x.mov” can't be read here…").
+    @Published private(set) var attachmentIntakeNotice: String?
+    /// Files left waiting in the composer of chats not on screen: each chat
+    /// keeps its own, so a file meant for one never goes with another's
+    /// message. Memory only, like the composer's.
+    private var pendingAttachmentsWaitingByChat: [ComposerChatKey: [PendingChatAttachment]] = [:]
+
+    /// Which chat a composer's waiting files belong to: a side Elf's one chat,
+    /// the new (empty) main chat, or a saved chat.
+    private enum ComposerChatKey: Hashable {
+        case elfThread(String)
+        case newMainChat
+        case conversation(UUID)
+    }
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -309,7 +327,9 @@ final class TextChatViewModel: ObservableObject {
     /// Starts a fresh conversation; the model forgets the previous one.
     func startNewConversation() {
         guard !isResponding else { return }
+        let previousConversation = activeConversation
         activeConversation = ChatConversation()
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         lastMainConversationIdentifier = nil
         conversationReopenedByUserIdentifier = nil
         companionManager.companionTurnPipeline.clearConversationHistory()
@@ -323,8 +343,10 @@ final class TextChatViewModel: ObservableObject {
         if activeConversation.elfIdentifier == nil, !activeConversation.messages.isEmpty {
             lastMainConversationIdentifier = activeConversation.id
         }
+        let previousConversation = activeConversation
         activeConversation = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
             ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         composerElfSelection = ChatComposerElfSelection()
     }
 
@@ -345,8 +367,10 @@ final class TextChatViewModel: ObservableObject {
         guard isShowingElfThread else { return }
         // The main elf's history wasn't touched while the elf's chat was
         // on screen, so it still matches this chat.
+        let previousConversation = activeConversation
         activeConversation = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
             ?? ChatConversation()
+        movePendingAttachments(from: previousConversation, to: activeConversation)
     }
 
     /// Clicking the main Elf: the chat you had with it most recently. The
@@ -379,7 +403,9 @@ final class TextChatViewModel: ObservableObject {
             openElfThread(forElfIdentifier: elfIdentifier)
             return
         }
+        let previousConversation = activeConversation
         activeConversation = savedConversation
+        movePendingAttachments(from: previousConversation, to: activeConversation)
         lastMainConversationIdentifier = savedConversation.id
         conversationReopenedByUserIdentifier = isChosenByUser ? savedConversation.id : nil
         companionManager.companionTurnPipeline.replaceConversationHistory(
@@ -396,6 +422,7 @@ final class TextChatViewModel: ObservableObject {
         guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
         chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)
         dropLessonMaterial(ofConversationWithIdentifier: conversationIdentifier)
+        pendingAttachmentsWaitingByChat[.conversation(conversationIdentifier)] = nil
         if activeConversation.id == conversationIdentifier {
             startNewConversation()
         }
@@ -407,6 +434,11 @@ final class TextChatViewModel: ObservableObject {
     func deleteAllConversations() {
         chatConversationStore.deleteAllConversations()
         dropAllLessonMaterial()
+        // Files waiting in the composers of deleted chats go with them.
+        pendingAttachmentsWaitingByChat = pendingAttachmentsWaitingByChat.filter { composerChatKey, _ in
+            if case .conversation = composerChatKey { return false }
+            return true
+        }
         // Also while a reply is streaming: its writes then go to a chat that
         // no longer exists, and are dropped (`updateConversation`).
         if let elfIdentifier = activeConversation.elfIdentifier {
@@ -472,29 +504,94 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    // MARK: Attaching files
+
+    /// Whether the composer's send button can send now: words or files, while
+    /// idle (or words that answer an action that's waiting).
+    var canSendComposedMessage: Bool {
+        let hasWords = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isResponding { return canSendDraft && hasWords }
+        return hasWords || !pendingAttachments.isEmpty
+    }
+
+    /// Dropped or picked files, within the limits; what's left out is said
+    /// under the composer. They're read off the main thread, so typing never
+    /// waits for a big file or a slow volume.
+    func addAttachments(fromFileURLs fileURLs: [URL]) {
+        Task { [weak self] in
+            let candidates = await ChatAttachmentIntake.pendingAttachments(fromFilesAt: fileURLs)
+            self?.addAttachmentCandidates(candidates)
+        }
+    }
+
+    /// Everything one drop brought, taken together in the order dropped, so
+    /// the notice names every file left out.
+    func addDroppedItems(_ droppedItems: [ChatAttachmentDroppedItem]) {
+        Task { [weak self] in
+            let candidates = await ChatAttachmentIntake.pendingAttachments(fromDroppedItems: droppedItems)
+            self?.addAttachmentCandidates(candidates)
+        }
+    }
+
+    /// An image pasted from the clipboard (a copied screenshot, say), checked
+    /// and turned into PNG off the main thread.
+    func addPastedImage(_ pastedImageData: Data) {
+        Task { [weak self] in
+            let candidate = await ChatAttachmentIntake.pendingAttachment(fromPastedImageDataOffTheMainThread: pastedImageData)
+            self?.addAttachmentCandidates([candidate])
+        }
+    }
+
+    func addAttachmentCandidates(_ candidates: [Result<PendingChatAttachment, ChatAttachmentIntake.Rejection>]) {
+        let intakeResult = ChatAttachmentIntake.adding(candidates, to: pendingAttachments)
+        pendingAttachments = intakeResult.attachments
+        attachmentIntakeNotice = ChatAttachmentIntake.noticeText(for: intakeResult.rejections)
+    }
+
+    /// The user moved to another chat: the composer's files wait with the
+    /// chat they were added in, and that chat's own come back.
+    private func movePendingAttachments(from previousConversation: ChatConversation, to nextConversation: ChatConversation) {
+        let previousChatKey = Self.composerChatKey(for: previousConversation)
+        let nextChatKey = Self.composerChatKey(for: nextConversation)
+        guard previousChatKey != nextChatKey else { return }
+        pendingAttachmentsWaitingByChat[previousChatKey] = pendingAttachments.isEmpty ? nil : pendingAttachments
+        pendingAttachments = pendingAttachmentsWaitingByChat.removeValue(forKey: nextChatKey) ?? []
+        attachmentIntakeNotice = nil
+    }
+
+    private static func composerChatKey(for conversation: ChatConversation) -> ComposerChatKey {
+        if let elfIdentifier = conversation.elfIdentifier { return .elfThread(elfIdentifier) }
+        return conversation.messages.isEmpty ? .newMainChat : .conversation(conversation.id)
+    }
+
+    func removePendingAttachment(withIdentifier attachmentIdentifier: UUID) {
+        pendingAttachments.removeAll { $0.id == attachmentIdentifier }
+        attachmentIntakeNotice = nil
+    }
+
+    func dismissAttachmentIntakeNotice() {
+        attachmentIntakeNotice = nil
+    }
+
     // MARK: Sending
 
     func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        send(OutgoingChatMessage(text: trimmed, quotesOutsideText: composerHoldsServicesQuote))
-    }
-
-    /// Sends a message typed in the composer, or one tried again (which
-    /// keeps whether it quoted outside text).
-    private func send(_ outgoingChatMessage: OutgoingChatMessage) {
-        let trimmed = outgoingChatMessage.text
+        let attachmentsToSend = pendingAttachments
+        guard !trimmed.isEmpty || !attachmentsToSend.isEmpty else { return }
+        let outgoingChatMessage = OutgoingChatMessage(text: trimmed, quotesOutsideText: composerHoldsServicesQuote)
         // Words to this chat's running screen agent go to its run ("stop"
         // stops it) — never a message carrying a quote from another app; a
-        // yes or no to a card that's up is answered below.
-        if isResponding, !outgoingChatMessage.quotesOutsideText,
+        // yes or no to a card that's up is answered below. Files stay in the
+        // composer for the next message.
+        if isResponding, !trimmed.isEmpty, !outgoingChatMessage.quotesOutsideText,
            companionManager.takeUsersWordsForTheRunningScreenAgent(trimmed, from: .typed(inConversationIdentifier: activeConversation.id)) {
             draft = ""
             return
         }
         // "yes", "no" or "yes, send it" answers an action that's waiting —
         // never a message carrying a quote from another app.
-        if isScreenActionWaitingForAnswer, !outgoingChatMessage.quotesOutsideText,
+        if isScreenActionWaitingForAnswer, !trimmed.isEmpty, !outgoingChatMessage.quotesOutsideText,
            companionManager.answerPendingScreenActionConfirmation(typedText: trimmed) {
             draft = ""
             return
@@ -512,6 +609,17 @@ final class TextChatViewModel: ObservableObject {
         }
         guard !isResponding else { return }
         draft = ""
+        pendingAttachments = []
+        attachmentIntakeNotice = nil
+        send(outgoingChatMessage, attachments: attachmentsToSend)
+    }
+
+    /// Sends a message: the composer's (`sendDraft`), or a question asked
+    /// again ("Try again", which keeps whether it quoted outside text), which
+    /// leaves the composer as it is.
+    private func send(_ outgoingChatMessage: OutgoingChatMessage, attachments attachmentsToSend: [PendingChatAttachment]) {
+        let trimmed = outgoingChatMessage.text
+        guard !isResponding, !trimmed.isEmpty || !attachmentsToSend.isEmpty else { return }
 
         // Who answers is decided now, so the reply is theirs from the start.
         // In an elf's own chat, that elf answers. A quoted name ("> Tom, …")
@@ -526,7 +634,8 @@ final class TextChatViewModel: ObservableObject {
             userText: trimmed,
             inputSource: .typed,
             speakingElfIdentifier: speakingElf?.id,
-            quotesOutsideText: outgoingChatMessage.quotesOutsideText
+            quotesOutsideText: outgoingChatMessage.quotesOutsideText,
+            attachments: attachmentsToSend.map(\.attachment)
         )
         if outgoingChatMessage.quotesOutsideText {
             // Marked now, not only when the turn ends: the quote is in the
@@ -534,6 +643,12 @@ final class TextChatViewModel: ObservableObject {
             // spend limit, no model), so every later turn counts it.
             chatConversationStore.markReadOutsideContent(conversationIdentifier: recordedExchange.conversationIdentifier, kinds: [.file])
         }
+        // Kept beside the chat the question landed in (saved, or in memory
+        // while chats aren't).
+        for pendingAttachment in attachmentsToSend {
+            chatConversationStore.attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+        }
+        let attachmentPayloads = attachmentsToSend.map { ChatAttachmentPayload(attachment: $0.attachment, data: $0.data) }
         isResponding = true
         // Typed in main's chat to a side elf: show its chat, where the
         // question and the reply now are.
@@ -562,6 +677,7 @@ final class TextChatViewModel: ObservableObject {
                     chosenElfIdentifier: chosenElfIdentifier,
                     conversationIdentifier: recordedExchange.conversationIdentifier,
                     quotesOutsideText: outgoingChatMessage.quotesOutsideText,
+                    attachments: attachmentPayloads,
                     onTextChunk: { chunk in
                         rawReplyText += chunk
                         self.showStreamingReply(rawReplyText: rawReplyText, for: recordedExchange)
@@ -571,6 +687,11 @@ final class TextChatViewModel: ObservableObject {
                     },
                     onTaskHandedOff: { taskIdentifier in
                         self.recordStartedTask(taskIdentifier, for: recordedExchange)
+                    },
+                    onAttachmentDeliveryNotesDecided: { attachmentDeliveryNotes in
+                        // Saved as soon as they're decided, so a turn that then
+                        // fails or is stopped still shows what wasn't sent.
+                        self.recordAttachmentDeliveryNotes(attachmentDeliveryNotes, for: recordedExchange)
                     },
                     onScreenAgentProgress: { screenAgentProgress in
                         self.recordScreenAgentProgress(screenAgentProgress, for: recordedExchange)
@@ -636,7 +757,8 @@ final class TextChatViewModel: ObservableObject {
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String? = nil,
         questionDate: Date = Date(),
-        quotesOutsideText: Bool = false
+        quotesOutsideText: Bool = false,
+        attachments: [ChatAttachment] = []
     ) -> RecordedExchange {
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
@@ -658,6 +780,7 @@ final class TextChatViewModel: ObservableObject {
                 inputSource: inputSource,
                 speakingElfIdentifier: speakingElfIdentifier,
                 quotesOutsideText: quotesOutsideText,
+                attachments: attachments,
                 to: &activeConversation
             )
         case let .elfThread(elfIdentifier):
@@ -668,6 +791,7 @@ final class TextChatViewModel: ObservableObject {
                 inputSource: inputSource,
                 speakingElfIdentifier: speakingElfIdentifier,
                 quotesOutsideText: quotesOutsideText,
+                attachments: attachments,
                 to: &elfThread
             )
         case .mainChat:
@@ -684,6 +808,7 @@ final class TextChatViewModel: ObservableObject {
                 inputSource: inputSource,
                 speakingElfIdentifier: nil,
                 quotesOutsideText: quotesOutsideText,
+                attachments: attachments,
                 to: &mainChat
             )
             lastMainConversationIdentifier = mainChat.id
@@ -696,13 +821,15 @@ final class TextChatViewModel: ObservableObject {
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String?,
         quotesOutsideText: Bool,
+        attachments: [ChatAttachment],
         to conversation: inout ChatConversation
     ) -> RecordedExchange {
         let exchangeIdentifiers = conversation.appendExchange(
             userText: userText,
             inputSource: inputSource,
             speakingElfIdentifier: speakingElfIdentifier,
-            quotesOutsideText: quotesOutsideText
+            quotesOutsideText: quotesOutsideText,
+            attachments: attachments
         )
         chatConversationStore.save(conversation)
         return RecordedExchange(
@@ -767,6 +894,10 @@ final class TextChatViewModel: ObservableObject {
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            conversation.setAttachmentDeliveryNotes(
+                turnResult.attachmentDeliveryNotes,
+                userMessageIdentifier: recordedExchange.userMessageIdentifier
+            )
             conversation.recordSpeakingElf(turnResult.elfIdentifier, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordStartedTasks(turnResult.startedTaskIdentifiers, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.recordFileChanges(
@@ -819,7 +950,8 @@ final class TextChatViewModel: ObservableObject {
             : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
         guard let conversation,
               ChatTitleGenerator.shouldGenerateTitle(for: conversation, isEnabled: ChatTitleSettings.isEnabled()),
-              let firstUserText = conversation.messages.first?.text,
+              // A question that was only files is named by them (never their content).
+              let firstUserText = conversation.messages.first.map({ ChatAttachment.historyText(userText: $0.text, attachments: $0.attachments) }),
               let firstReplyText = conversation.messages.last?.text else { return }
         let providerConfigurationStore = companionManager.providerConfigurationStore
         guard let titleConfiguration = providerConfigurationStore.configurationForNextTurn(),
@@ -1077,11 +1209,18 @@ final class TextChatViewModel: ObservableObject {
         saveInterruptedExchange(recordedExchange, rawReplyTextSoFar: rawReplyTextSoFar, wasStoppedByUser: false)
         var restartedExchange = recordedExchange
         updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            // The same files go with the question again (they're kept with the chat already).
+            let originalAttachments = conversation.messages.first { $0.id == recordedExchange.userMessageIdentifier }?.attachments ?? []
             let exchangeIdentifiers = conversation.appendExchange(
                 userText: userText,
                 inputSource: inputSource,
                 speakingElfIdentifier: recordedExchange.speakingElfIdentifier,
-                quotesOutsideText: quotesOutsideText
+                quotesOutsideText: quotesOutsideText,
+                attachments: originalAttachments.map { attachment in
+                    var attachmentWithoutNote = attachment
+                    attachmentWithoutNote.deliveryNote = nil
+                    return attachmentWithoutNote
+                }
             )
             restartedExchange = RecordedExchange(
                 conversationIdentifier: recordedExchange.conversationIdentifier,
@@ -1158,20 +1297,54 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// "Try again" under a failed reply: asks the same question again, as a
-    /// new message, in the chat that's open.
+    /// new message, in the chat that's open, with its files while they're
+    /// kept (in memory or beside the chat). The composer is left as it is.
+    /// A file no longer kept (the chat wasn't saved, and elfhub quit since)
+    /// is never dropped quietly: nothing is sent, the composer says so, and
+    /// the question waits there to be sent again — only when the composer is
+    /// empty, never over what the user is typing.
     func retryQuestion(beforeFailedReplyWithIdentifier failedReplyIdentifier: UUID) {
         guard !isResponding,
               let failedReplyIndex = activeConversation.messages.firstIndex(where: { $0.id == failedReplyIdentifier }),
               let questionMessage = activeConversation.messages[..<failedReplyIndex].last(where: { $0.role == .user }) else { return }
-        draft = questionMessage.text
         // A question that quoted another app's text keeps that when tried
         // again, after a relaunch too (the flag is saved with the message).
         let retriedText = questionMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !retriedText.isEmpty else { return }
-        send(OutgoingChatMessage(
-            text: retriedText,
-            quotesOutsideText: questionMessage.quotesOutsideText || composerHoldsServicesQuote
-        ))
+        let retriedMessageQuotesOutsideText = questionMessage.quotesOutsideText
+            || ServicesQuote.messageCarriesServicesQuote(retriedText, servicesQuotedLines: servicesQuotedLines)
+        let attachmentStore = chatConversationStore.attachmentStore
+        var keptAttachments: [PendingChatAttachment] = []
+        var namesOfAttachmentsNoLongerKept: [String] = []
+        for attachment in questionMessage.attachments {
+            guard let attachmentData = attachmentStore.data(for: attachment, inConversationWithIdentifier: activeConversation.id) else {
+                namesOfAttachmentsNoLongerKept.append(attachment.displayName)
+                continue
+            }
+            keptAttachments.append(PendingChatAttachment(
+                attachment: ChatAttachment(
+                    displayName: attachment.displayName,
+                    kind: attachment.kind,
+                    byteCount: attachmentData.count,
+                    fileExtension: (attachment.storedFileName as NSString).pathExtension
+                ),
+                data: attachmentData,
+                originalFileURL: nil,
+                thumbnail: attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: activeConversation.id)
+            ))
+        }
+        guard namesOfAttachmentsNoLongerKept.isEmpty else {
+            let composerIsEmpty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty
+            if composerIsEmpty {
+                draft = questionMessage.text
+                pendingAttachments = keptAttachments
+            }
+            attachmentIntakeNotice = Self.noticeForAttachmentsNoLongerKept(named: namesOfAttachmentsNoLongerKept)
+            return
+        }
+        send(
+            OutgoingChatMessage(text: retriedText, quotesOutsideText: retriedMessageQuotesOutsideText),
+            attachments: keptAttachments
+        )
     }
 
     /// Whether the open chat still has a paused sub-task to resume (kept
@@ -1181,18 +1354,31 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// The screen agent card's Resume: sends "continue", as the user would,
-    /// keeping whatever they were typing.
+    /// leaving whatever they were typing, and any files waiting, in the composer.
     func resumePausedScreenWork() {
         guard !isResponding else { return }
-        let draftTheUserWasTyping = draft
-        draft = ScreenAgentRunWording.resumeMessageText
-        sendDraft()
-        draft = draftTheUserWasTyping
+        send(OutgoingChatMessage(text: ScreenAgentRunWording.resumeMessageText, quotesOutsideText: false), attachments: [])
+    }
+
+    /// "“budget.txt” is no longer kept on this Mac…", for "Try again".
+    static func noticeForAttachmentsNoLongerKept(named attachmentNames: [String]) -> String {
+        let quotedNames = attachmentNames.map { "“\($0)”" }.joined(separator: ", ")
+        let verb = attachmentNames.count == 1 ? "is" : "are"
+        let pronoun = attachmentNames.count == 1 ? "it" : "them"
+        return "\(quotedNames) \(verb) no longer kept on this Mac (this chat wasn't saved), so the question wasn't sent again. Attach \(pronoun) again to send \(pronoun)."
     }
 
     /// Where a failed reply's "Model settings" button leads.
     func openModelSettings() {
         companionManager.openProviderSettings()
+    }
+
+    /// How the question's files went in the attempt now running ("Not sent:
+    /// this model can't see images"), saved on their chips straight away.
+    func recordAttachmentDeliveryNotes(_ attachmentDeliveryNotes: [UUID: String], for recordedExchange: RecordedExchange) {
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            conversation.setAttachmentDeliveryNotes(attachmentDeliveryNotes, userMessageIdentifier: recordedExchange.userMessageIdentifier)
+        }
     }
 
     func failExchange(_ recordedExchange: RecordedExchange, with error: Error) {
@@ -1345,6 +1531,10 @@ struct TextChatView: View {
     var headerIsInTitleBar = false
     /// Set when the user clicks a saved screenshot; shows it in a sheet.
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
+    /// Set when the user clicks an attachment's chip; Quick Look in a sheet.
+    @State private var attachmentPreviewRequest: ChatAttachmentPreviewRequest?
+    /// A file is being dragged over the composer.
+    @State private var isAttachmentDropTargeted = false
     /// Whether the end of the chat is on screen (see the bottom anchor).
     @State private var isChatBottomVisible = true
     /// Whether the composer's field has the keyboard; its box shows it with a blue border.
@@ -1396,6 +1586,9 @@ struct TextChatView: View {
             }
             // No rule above the composer: it's its own rounded box.
             messageList
+                .sheet(item: $attachmentPreviewRequest) { attachmentPreviewRequest in
+                    ChatAttachmentPreviewSheet(previewRequest: attachmentPreviewRequest)
+                }
             // Cards waiting for the user's yes sit just above the box they can type the answer into.
             ForEach(viewModel.visibleEffectApprovalCards) { approvalCard in
                 ElfEffectApprovalCardView(card: approvalCard) { approvalAnswer in
@@ -1586,44 +1779,56 @@ struct TextChatView: View {
                     .font(DS.Typography.interface(size: 11, weight: .medium))
                     .foregroundColor(DS.Colors.textTertiary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    // Push-to-talk questions are marked so a mixed conversation
-                    // reads clearly.
-                    if isFromUser && message.inputSource == .spoken {
-                        Image(systemName: "mic.fill")
-                            .font(DS.Typography.interface(size: 10, weight: .semibold))
-                            .foregroundColor(DS.Colors.textTertiary)
-                            .help("Asked with push-to-talk")
+                // A message that was only files shows just their chips.
+                if !(isFromUser && message.text.isEmpty && !message.attachments.isEmpty) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        // Push-to-talk questions are marked so a mixed conversation
+                        // reads clearly.
+                        if isFromUser && message.inputSource == .spoken {
+                            Image(systemName: "mic.fill")
+                                .font(DS.Typography.interface(size: 10, weight: .semibold))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .help("Asked with push-to-talk")
+                        }
+                        if !isFromUser && message.isError {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(DS.Typography.interface(size: 12, weight: .semibold))
+                                .foregroundColor(DS.Colors.destructiveText)
+                                .accessibilityLabel("Error")
+                        }
+                        if Self.rendersAsMarkdown(message) {
+                            // Markdown as before, with any reply cards in place;
+                            // the saved text stays the raw markdown.
+                            ReplyMarkdownWithCardsView(
+                                replySegments: viewModel.replyCardSegments(for: message),
+                                fileLocator: viewModel.replyCardFileLocator(for: message)
+                            )
+                        } else {
+                            Text(Self.bubbleText(for: message))
+                                .font(DS.Typography.body)
+                                .foregroundColor(Self.bubbleTextColor(for: message))
+                                .lineSpacing(3)
+                                .textSelection(.enabled)
+                        }
                     }
-                    if !isFromUser && message.isError {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(DS.Typography.interface(size: 12, weight: .semibold))
-                            .foregroundColor(DS.Colors.destructiveText)
-                            .accessibilityLabel("Error")
-                    }
-                    if Self.rendersAsMarkdown(message) {
-                        // Markdown as before, with any reply cards in place;
-                        // the saved text stays the raw markdown.
-                        ReplyMarkdownWithCardsView(
-                            replySegments: viewModel.replyCardSegments(for: message),
-                            fileLocator: viewModel.replyCardFileLocator(for: message)
-                        )
-                    } else {
-                        Text(Self.bubbleText(for: message))
-                            .font(DS.Typography.body)
-                            .foregroundColor(Self.bubbleTextColor(for: message))
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                    }
+                    // Your messages sit in a quiet grey bubble; the Elf's reply
+                    // is plain text on the page.
+                    .padding(.horizontal, isFromUser ? 14 : 2)
+                    .padding(.vertical, isFromUser ? 10 : 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
+                            .fill(isFromUser ? DS.Colors.surface2 : Color.clear)
+                    )
                 }
-                // Your messages sit in a quiet grey bubble; the Elf's reply
-                // is plain text on the page.
-                .padding(.horizontal, isFromUser ? 14 : 2)
-                .padding(.vertical, isFromUser ? 10 : 4)
-                .background(
-                    RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
-                        .fill(isFromUser ? DS.Colors.surface2 : Color.clear)
-                )
+
+                if isFromUser, !message.attachments.isEmpty {
+                    ChatMessageAttachmentList(
+                        attachments: message.attachments,
+                        conversationIdentifier: viewModel.activeConversation.id,
+                        attachmentStore: chatConversationStore.attachmentStore,
+                        onOpenPreview: { attachmentPreviewRequest = $0 }
+                    )
+                }
 
                 if !isFromUser && message.isError {
                     // A failed reply isn't a dead end: ask again, or fix the
@@ -1784,10 +1989,17 @@ struct TextChatView: View {
 
     /// One rounded box: the message on top, the Elf picker and send below.
     private var composer: some View {
-        let canSend = viewModel.canSendDraft && !viewModel.draft.trimmingCharacters(in: .whitespaces).isEmpty
+        let canSend = viewModel.canSendComposedMessage
         // A typed answer to an action that's waiting still goes through Send.
         let showsStopButton = viewModel.isResponding && !canSend
         return VStack(alignment: .leading, spacing: 10) {
+            if !viewModel.pendingAttachments.isEmpty {
+                ChatComposerAttachmentStrip(
+                    pendingAttachments: viewModel.pendingAttachments,
+                    onRemove: viewModel.removePendingAttachment(withIdentifier:),
+                    onOpenPreview: { attachmentPreviewRequest = $0 }
+                )
+            }
             TextField("Message", text: $viewModel.draft, prompt: DS.fieldPrompt(viewModel.composerPlaceholder), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(DS.Typography.interface(size: 14))
@@ -1817,7 +2029,18 @@ struct TextChatView: View {
                     }
                 }
 
+            if let attachmentIntakeNotice = viewModel.attachmentIntakeNotice {
+                Text(attachmentIntakeNotice)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 8) {
+                ChatComposerAttachButton(
+                    isEnabled: viewModel.pendingAttachments.count < ChatAttachmentLimits.maximumAttachmentsPerMessage,
+                    onPickFiles: viewModel.addAttachments(fromFileURLs:)
+                )
                 // In an elf's own chat, that elf answers: no picker.
                 if !viewModel.isShowingElfThread {
                     ChatComposerElfPicker(viewModel: viewModel)
@@ -1867,10 +2090,22 @@ struct TextChatView: View {
                 .fill(DS.Colors.surface1)
         )
         .overlay(
+            // A file dragged over the box shows the same blue edge as focus.
             RoundedRectangle(cornerRadius: DS.CornerRadius.dialog, style: .continuous)
-                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused, hasError: false), lineWidth: 1)
-                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused)
+                .strokeBorder(DSFieldChrome.borderColor(isFocused: isComposerFocused || isAttachmentDropTargeted, hasError: false), lineWidth: 1)
+                .animation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion), value: isComposerFocused || isAttachmentDropTargeted)
         )
+        .onDrop(of: ChatAttachmentDropReader.acceptedTypes, isTargeted: $isAttachmentDropTargeted) { droppedItemProviders in
+            ChatAttachmentDropReader.readDroppedItems(
+                droppedItemProviders,
+                onDroppedItems: viewModel.addDroppedItems
+            )
+        }
+        .modifier(ChatComposerPasteWatcher(
+            isComposerFocused: isComposerFocused,
+            onPasteFiles: viewModel.addAttachments(fromFileURLs:),
+            onPasteImage: viewModel.addPastedImage
+        ))
         .frame(maxWidth: Self.readingColumnWidth)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)

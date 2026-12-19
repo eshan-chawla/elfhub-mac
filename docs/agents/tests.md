@@ -1043,6 +1043,29 @@ One entry per test file, with what it covers.
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
+- `ChatAttachmentStoreTests` (a saved chat's files kept beside it by name and back after a relaunch, an unsaved chat's only in memory,
+  turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only
+  message's title, the history names files but never carries their content, delivery notes, `.elf` exports leave files out; a pending
+  image's thumbnail made once at intake, chips asking the disk once per file, a kept image's thumbnail made off the main thread,
+  deleting a chat forgets its thumbnails; "Try again" with a file no longer kept sends nothing, says so and never overwrites the
+  composer's words; delivery notes decided for a turn kept when it fails or is stopped,
+  a later attempt's notes replacing an earlier one's; text, Markdown and Word previewed as plain text, never rendered, long lines
+  split never cut; files waiting in the composer stay with the chat they were added in)
+- `AttachedDocumentTextReaderTests` (text, Markdown and CSV lines and rows, non-UTF-8 text, a PDF page by page, a PDF with no text, a
+  non-PDF, RTF and Word paragraphs — all made in the test; the budget: whole, stopped at page N, cut inside the first page, stopped at
+  row N, no room for the fence, personal numbers hidden, a fence that can't be closed early)
+- `ChatAttachmentSafetyTests` (a PNG claiming a huge size refused at intake and when pasted, never sized or thumbnailed; bounded
+  thumbnails; a zip-bomb Word file refused at intake and by the reader from its central directory; entries packed too well, too many
+  entries, a lying directory, an unknown method, zip64 sizes; a real Word file still passes and is read — every fixture made in memory;
+  a FIFO and a symlink to /dev/zero refused unread, a symlink held to its target's limit and previewing the target, a read stopped one
+  byte past the limit, a cloud file not yet downloaded refused)
+- `ChatAttachmentTurnContentTests` (images sized to the model and masked before the request is built, never enlarged, the masker off
+  with hiding off, an image with numbers blacked out labelled so, a model that can't see says so, documents fenced after the user's words, a stop note on the chip and to the Elf, one
+  budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
+  files are taken, names are never paths, a hostile file name reaches the model without quote marks, control or bidi characters, cut
+  to 80 characters with its extension and labelled as a file name (in the message, the image label and the history), a drop's files gathered in order and taken together with every file left out named, the
+  turn's `.file` mark and the task `assign_task` hands out carries it, a side Elf keeps a
+  message with files in the foreground)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply

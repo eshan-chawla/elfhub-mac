@@ -11,7 +11,7 @@
 //  to do it. Phone numbers, order numbers, prices and ordinary dates are
 //  left alone so everyday help still works.
 //
-//  On by default ("Hide personal numbers in screenshots", Settings ›
+//  On by default ("Hide personal numbers in screenshots and files", Settings ›
 //  Privacy). The pattern matching is pure (SensitiveIdentifierDetector) and
 //  unit-tested.
 //
