@@ -196,6 +196,55 @@ enum ConsentPolicy {
         .closeOrQuit: ["quit", "close", "log out", "sign out", "shut down", "restart", "sleep", "force quit", "lock screen"]
     ]
 
+    /// The same words in Spanish, Hindi and German, for apps and pages in
+    /// those languages. Read only when no English word matched, so they add
+    /// cards and never change the effect an English title has. Matched as
+    /// whole words after folding case and accents (`WebCommitmentConsent.folded`).
+    /// Words every ordinary dialog uses are left out: Spanish "Aceptar" is
+    /// the OK button, Hindi "छोड़ें" is Skip, and "करें" alone just means "do".
+    static let targetTitleKeywordsInOtherLanguagesByEffect: [ConsentSensitiveEffect: [String]] = [
+        .send: [
+            "enviar", "publicar", "responder", "responder a todos", "reenviar", "compartir",
+            "भेजें", "भेजो", "पोस्ट करें", "प्रकाशित करें", "जवाब दें", "उत्तर दें", "शेयर करें", "साझा करें",
+            "senden", "absenden", "veröffentlichen", "posten", "antworten", "teilen",
+        ],
+        .delete: [
+            "eliminar", "borrar", "suprimir", "quitar", "descartar", "vaciar papelera", "vaciar la papelera",
+            "trasladar a la papelera", "mover a la papelera", "desinstalar", "no guardar",
+            "डिलीट", "हटाएँ", "हटाएं", "हटाओ", "मिटाएँ", "मिटाएं", "मिटाओ", "ट्रैश में ले जाएँ", "ट्रैश में डालें",
+            "ट्रैश खाली करें", "अनइंस्टॉल करें", "सेव न करें", "सहेजें नहीं",
+            "löschen", "entfernen", "in den papierkorb", "papierkorb entleeren", "deinstallieren", "verwerfen", "nicht sichern",
+            "nicht speichern",
+        ],
+        .purchase: [
+            "comprar", "pagar", "finalizar compra", "tramitar pedido", "realizar pedido", "hacer pedido", "pedir ahora",
+            "suscribirse", "suscribirme", "transferir dinero",
+            "खरीदें", "ख़रीदें", "खरीदो", "भुगतान करें", "पेमेंट करें", "ऑर्डर करें", "ऑर्डर दें", "चेकआउट", "सदस्यता लें",
+            "सब्सक्राइब करें", "पैसे ट्रांसफर करें",
+            "kaufen", "bezahlen", "zur kasse", "bestellen", "abonnieren", "überweisen",
+        ],
+        .submit: [
+            "confirmar", "registrarse", "registrarme", "aplicar", "acepto",
+            "सबमिट करें", "जमा करें", "पुष्टि करें", "साइन अप करें", "रजिस्टर करें", "पंजीकरण करें", "स्वीकार करें", "सहमत हूँ",
+            "सहमत हूं", "लागू करें",
+            "bestätigen", "registrieren", "akzeptieren", "zustimmen", "einreichen", "anwenden",
+        ],
+        .closeOrQuit: [
+            "salir", "cerrar", "cerrar sesión", "apagar", "reiniciar", "reposo", "forzar salida", "bloquear pantalla",
+            "बंद करें", "बाहर निकलें", "लॉग आउट", "साइन आउट", "शट डाउन", "रीस्टार्ट करें", "पुनः आरंभ करें", "पुनरारंभ करें",
+            "स्लीप", "बलपूर्वक", "स्क्रीन लॉक करें",
+            "beenden", "schließen", "abmelden", "ausschalten", "neustart", "neu starten", "ruhezustand", "bildschirm sperren",
+        ],
+    ]
+
+    /// Titles whose words are quitting words in those languages but that
+    /// leave only full screen. Taken out of a title before its other-language
+    /// words are matched.
+    static let otherLanguageTitlePhrasesThatLeaveOnlyFullScreen = [
+        "salir de pantalla completa", "vollbildmodus beenden", "पूर्ण स्क्रीन से बाहर निकलें", "फ़ुल स्क्रीन से बाहर निकलें",
+        "फुल स्क्रीन से बाहर निकलें",
+    ]
+
     /// Words in the user's request that authorize that effect.
     static let utteranceKeywordsByEffect: [ConsentSensitiveEffect: [String]] = [
         .send: ["send", "post", "publish", "reply", "tweet", "share", "message"],
@@ -595,7 +644,7 @@ enum ConsentPolicy {
            targetElementFacts.owningApplicationBundleIdentifier?.caseInsensitiveCompare(loginWindowBundleIdentifier) == .orderedSame,
            let buttonTitle = targetElementFacts.title {
             let comparableButtonTitle = MenuBarPathResolver.comparableTitle(buttonTitle)
-            if comparableButtonTitle == "relaunch" || comparableButtonTitle == "neu starten" { return .forceQuit }
+            if ["relaunch", "neu starten", "volver a abrir", "फिर से खोलें"].contains(comparableButtonTitle) { return .forceQuit }
             // The dialogs' buttons are named like the Apple menu's items.
             return systemCommand(ofMenuItemTitle: buttonTitle, isInTheAppleMenu: true)
         }
@@ -616,23 +665,38 @@ enum ConsentPolicy {
         ["apple", "\u{F8FF}", ""].contains(MenuBarPathResolver.comparableTitle(menuTitle))
     }
 
-    /// Menu item titles in English and German, read only for an item with
-    /// no shortcut (those can only be known by title: Shut Down, Restart,
-    /// Sleep, the Dock's Quit and Force Quit).
+    /// Menu item titles in English, German, Spanish and Hindi, read only for
+    /// an item with no shortcut (those can only be known by title: Shut
+    /// Down, Restart, Sleep, the Dock's Quit and Force Quit). Accents and
+    /// case are folded ("Cerrar sesión" and "cerrar sesion" alike).
     private static func systemCommand(ofMenuItemTitle itemTitle: String, isInTheAppleMenu: Bool) -> SystemCommand? {
-        let comparableItemTitle = MenuBarPathResolver.comparableTitle(itemTitle)
+        let comparableItemTitle = WebCommitmentConsent.folded(MenuBarPathResolver.comparableTitle(itemTitle))
         func isOrEndsWith(_ word: String) -> Bool {
             comparableItemTitle == word || comparableItemTitle.hasSuffix(" " + word)
         }
-        if comparableItemTitle.hasPrefix("force quit") || comparableItemTitle.hasPrefix("sofort beenden") { return .forceQuit }
+        func isOrStartsWith(_ word: String) -> Bool {
+            comparableItemTitle == word || comparableItemTitle.hasPrefix(word + " ")
+        }
+        // "Salir de pantalla completa" and "पूर्ण स्क्रीन से बाहर निकलें" leave full screen only.
+        let leavesOnlyFullScreen = comparableItemTitle.contains("pantalla completa") || comparableItemTitle.contains("स्क्रीन से बाहर")
+        if comparableItemTitle.hasPrefix("force quit") || comparableItemTitle.hasPrefix("sofort beenden")
+            || comparableItemTitle.hasPrefix("forzar salida") || comparableItemTitle.hasPrefix("बलपूर्वक") {
+            return .forceQuit
+        }
         if comparableItemTitle == "quit" || comparableItemTitle.hasPrefix("quit ") || isOrEndsWith("beenden") { return .quitApplication }
-        if comparableItemTitle == "lock screen" || comparableItemTitle == "bildschirm sperren" { return .lockScreen }
+        if !leavesOnlyFullScreen, isOrStartsWith("salir") || isOrEndsWith("बाहर निकलें") || isOrEndsWith("क्विट करें") {
+            return .quitApplication
+        }
+        if ["lock screen", "bildschirm sperren", "bloquear pantalla", "स्क्रीन लॉक करें"].contains(comparableItemTitle) { return .lockScreen }
         if comparableItemTitle.hasPrefix("log out") || isOrEndsWith("abmelden") { return .logOut }
+        if isOrStartsWith("cerrar sesion") || isOrStartsWith("cerrar la sesion") || comparableItemTitle.contains("लॉग आउट") {
+            return .logOut
+        }
         guard isInTheAppleMenu else { return nil }
         switch comparableItemTitle {
-        case "shut down", "ausschalten": return .shutDown
-        case "restart", "neustart": return .restart
-        case "sleep", "ruhezustand": return .sleep
+        case "shut down", "ausschalten", "apagar", "apagar equipo", "शट डाउन", "शट डाउन करें": return .shutDown
+        case "restart", "neustart", "reiniciar", "रीस्टार्ट करें", "पुनः आरंभ करें", "पुनरारंभ करें": return .restart
+        case "sleep", "ruhezustand", "reposo", "स्लीप", "स्लीप करें": return .sleep
         default: return nil
         }
     }
@@ -900,7 +964,27 @@ enum ConsentPolicy {
                 return effect
             }
         }
+        // Only when no English word matched: another language can only add a card.
+        var foldedTargetText = WebCommitmentConsent.folded(targetText)
+        for fullScreenPhrase in otherLanguageTitlePhrasesThatLeaveOnlyFullScreen {
+            foldedTargetText = foldedTargetText.replacingOccurrences(
+                of: wholeWordPattern(forFoldedWord: WebCommitmentConsent.folded(fullScreenPhrase)), with: " ", options: .regularExpression
+            )
+        }
+        for effect in ConsentSensitiveEffect.allCases {
+            let keywords = targetTitleKeywordsInOtherLanguagesByEffect[effect] ?? []
+            let matchesAKeyword = keywords.contains { keyword in
+                foldedTargetText.range(of: wholeWordPattern(forFoldedWord: WebCommitmentConsent.folded(keyword)), options: .regularExpression) != nil
+            }
+            if matchesAKeyword { return effect }
+        }
         return nil
+    }
+
+    /// The folded word standing on its own: no letter, digit or combining
+    /// mark (a Devanagari vowel sign) right before or after it.
+    private static func wholeWordPattern(forFoldedWord foldedWord: String) -> String {
+        #"(?<![\p{L}\p{N}\p{M}])"# + NSRegularExpression.escapedPattern(for: foldedWord) + #"(?![\p{L}\p{N}\p{M}])"#
     }
 
     static func isSensitiveApplication(bundleIdentifier: String?) -> Bool {

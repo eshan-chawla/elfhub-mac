@@ -181,6 +181,46 @@ struct SystemCommandTargetTests {
         #expect(Self.resolved(Self.click, target: Self.menuItem("Sichern", shortcut: "cmd+s")).systemCommand == nil)
     }
 
+    /// Items without a shortcut (the Apple menu's Shut Down, Restart and
+    /// Sleep, the Dock's Quit and Force Quit, loginwindow's buttons) are known
+    /// by their Spanish and Hindi titles too.
+    @Test func spanishAndHindiTitlesWithoutAShortcutAreKnown() {
+        let localizedTargets: [(AccessibilityElementFacts, SystemCommand)] = [
+            // Spanish
+            (Self.menuItem("Apagar equipo…", in: "com.apple.finder", isInTheAppleMenu: true), .shutDown),
+            (Self.menuItem("Apagar…", in: "com.apple.finder", isInTheAppleMenu: true), .shutDown),
+            (Self.menuItem("Reiniciar…", in: "com.apple.finder", isInTheAppleMenu: true), .restart),
+            (Self.menuItem("Reposo", in: "com.apple.finder", isInTheAppleMenu: true), .sleep),
+            (Self.menuItem("Bloquear pantalla", in: "com.apple.finder", isInTheAppleMenu: true), .lockScreen),
+            (Self.menuItem("Cerrar sesión de Jamie Appleseed…", in: "com.apple.finder", isInTheAppleMenu: true), .logOut),
+            (Self.menuItem("Salir", in: "com.apple.dock"), .quitApplication),
+            (Self.menuItem("Forzar salida", in: "com.apple.dock"), .forceQuit),
+            (Self.button("Apagar", in: "com.apple.loginwindow"), .shutDown),
+            (Self.button("Volver a abrir", in: "com.apple.loginwindow"), .forceQuit),
+            // Hindi
+            (Self.menuItem("शट डाउन करें…", in: "com.apple.finder", isInTheAppleMenu: true), .shutDown),
+            (Self.menuItem("रीस्टार्ट करें…", in: "com.apple.finder", isInTheAppleMenu: true), .restart),
+            (Self.menuItem("स्लीप", in: "com.apple.finder", isInTheAppleMenu: true), .sleep),
+            (Self.menuItem("स्क्रीन लॉक करें", in: "com.apple.finder", isInTheAppleMenu: true), .lockScreen),
+            (Self.menuItem("Jamie Appleseed को लॉग आउट करें…", in: "com.apple.finder", isInTheAppleMenu: true), .logOut),
+            (Self.menuItem("बाहर निकलें", in: "com.apple.dock"), .quitApplication),
+            (Self.menuItem("बलपूर्वक बाहर निकलें", in: "com.apple.dock"), .forceQuit),
+        ]
+        for (target, expectedCommand) in localizedTargets {
+            let resolvedAction = Self.resolved(Self.click, target: target, applicationName: "Notas")
+            #expect(resolvedAction.systemCommand == expectedCommand, "\(target.title ?? "")")
+            #expect(Self.asksWithEverythingAllowed(resolvedAction), "\(target.title ?? "")")
+        }
+        // Shut Down, Restart and Sleep outside the Apple menu are an app's own commands, as in English.
+        #expect(Self.resolved(Self.click, target: Self.menuItem("Reiniciar", menuBarMenuTitle: "Kernel")).systemCommand == nil)
+        #expect(Self.resolved(Self.click, target: Self.menuItem("रीस्टार्ट करें", menuBarMenuTitle: "Kernel")).systemCommand == nil)
+        // Ordinary items aren't system commands.
+        #expect(Self.resolved(Self.click, target: Self.menuItem("Salida de audio", menuBarMenuTitle: "Ver")).systemCommand == nil)
+        #expect(Self.resolved(Self.click, target: Self.menuItem("Guardar", menuBarMenuTitle: "Archivo")).systemCommand == nil)
+        #expect(Self.resolved(Self.click, target: Self.menuItem("सेव करें", menuBarMenuTitle: "फ़ाइल")).systemCommand == nil)
+        #expect(Self.resolved(Self.click, target: Self.button("Cancelar", in: "com.apple.loginwindow")).systemCommand == nil)
+    }
+
     /// A title only says what an item does when it has no shortcut: an item
     /// whose shortcut is no system command is no system command, whatever
     /// its title ends with ("Vollbildmodus beenden" is ⌃⌘F, leaving full screen).
