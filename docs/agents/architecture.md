@@ -3649,7 +3649,21 @@
   is interpolated as an `Int` (`%lld`) and the catalog carries its English `one`/`other` plural variants. Kept out on purpose, so nothing
   is translated by accident: prompts, tool names and descriptions, tool results and notes for the model, log and action-log text, file
   formats and file names, JSON and defaults keys, and every word list that is parsed (stop words, consent phrases, "yes, run",
-  commitment words); a `// Not localized:` comment marks the cases that look like UI. GitHub error-report bodies stay English for the
+  commitment words); a `// Not localized:` comment marks the cases that look like UI. A word the app matches is named in UI text only
+  as an argument from the matcher's own constant (`SpokenStopCommand.stopWordsAndPhrasesAsShown`,
+  `SpokenConfirmationParser.shortestSpokenYes`, `ElfEffectApprovalTypedAnswer.typedAllowWord`, `ScreenAgentRunWording.resumeMessageText`),
+  so no translation can promise a word nothing listens for; `StringCatalogTests` fails translatable text that quotes, or says to say or
+  type, one. The spoken stop listener recognizes `en-US` whatever the Mac's language (its words are English). Where a model and the user
+  both see a text, the model's copy is English from plain literals and the shown one is translated: an approval card's `plainWords`
+  (model, gate, saved records) and `shownPlainWords` (card, pill); a card's payload values get `ElfEffectPayloadText.visible`, its
+  translated wording never (Hindi conjuncts carry zero-width joiners). A card keeps the language it was asked in (`askedInLanguage`); one
+  parked across a language change is refused with "The app's language changed since this was asked — ask again." Saved values are
+  stable and worded when shown: `ElfEffectAlwaysAllowLabel` (a key and its values; a label saved as text before shows as written),
+  `ChatConversation.isUntitled` (the untitled title is saved in English, shown as `displayTitle`), `SavedKitActivity.wordedTitle`,
+  `MacDataUndoAction.shownPlainWords`. The Morning brief's instruction and saved name are plain English literals. Translated on purpose
+  though a model may read them: an Elf's fixed replies kept in history (`ElfAgentLoop.repeatedToolFailureFallbackReply`,
+  `skippedFinalStepsNote`, `ScreenWorkForTurn.macWentToSleepReply`), `ServicesQuote.cutNote`, push-to-talk key names in tour text,
+  `LanguageModelProviderError.errorDescription` (an error report's title follows the UI language). GitHub error-report bodies stay English for the
   maintainer; App Shortcut phrases belong in an `AppShortcuts.xcstrings` of their own (none yet); the browser extension and kits are out
   of scope. The compiler records every key with its exact format string (`SWIFT_EMIT_LOC_STRINGS = YES` writes a `.stringsdata` per
   source file); `swift scripts/strings/update-string-catalog.swift` runs `xcstringstool sync` on the unit-test build's output, drops stale

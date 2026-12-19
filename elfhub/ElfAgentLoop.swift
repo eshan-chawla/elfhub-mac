@@ -133,12 +133,17 @@ enum ElfAgentLoop {
 
     /// Said, shown and kept in history when that round still says nothing
     /// (it tried another tool instead), so the turn doesn't end in silence.
+    /// Localized although the model reads it in later turns' history: it is
+    /// the Elf's reply to the user, in the user's language (an exception the
+    /// Strings rule names).
     static let repeatedToolFailureFallbackReply = String(
         localized: "A tool kept failing, so I couldn't finish that.",
         comment: "Elf reply when a tool kept failing and the Elf said nothing."
     )
 
     /// Said when the last round asked for screen steps that can't run.
+    /// Localized although it lands in history: part of the Elf's reply (an
+    /// exception the Strings rule names).
     static let skippedFinalStepsNote = String(
         localized: "(i ran out of steps before doing the last part.)",
         comment: "Added to an Elf's reply when its last screen steps couldn't run."
