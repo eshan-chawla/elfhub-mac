@@ -681,6 +681,37 @@ struct ElfCommandToolTests {
         #expect(lastCheckOutcome.ending == .couldNotStart(reason: "it changed"))
     }
 
+    /// Review fix 7: a command's group is in the local commands' crash record, so quitting stops it and the launch
+    /// after a crash kills what it left running (R7's registry, with a stand-in crashed elfhub).
+    @Test func aCommandsGroupIsRecordedForQuitAndTheLaunchAfterACrash() async throws {
+        let recordFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("command-processes-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: recordFileURL)
+            try? FileManager.default.removeItem(at: ConnectorLocalProcessRegistry.lockFileURL(forRecordFileURL: recordFileURL))
+        }
+        let crashedElfhub = ConnectorProcessOwner(processIdentifier: getpid(), startTimeSeconds: 12_345)
+        let launchingElfhub = ConnectorProcessOwner(processIdentifier: getpid(), startTimeSeconds: 67_890)
+        let crashedRunRegistry = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: crashedElfhub)
+        let runner = ElfCommandRunner(
+            loginShellPathReader: ConnectorFixedLoginShellPathReader(fixedPath: nil),
+            parentEnvironment: ["HOME": NSTemporaryDirectory(), "TMPDIR": NSTemporaryDirectory()],
+            processRegistry: crashedRunRegistry
+        )
+        let runIdentifier = UUID()
+        let run = Task { @MainActor in
+            await runner.run(executablePath: "/bin/sleep", arguments: ["30"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 60, runIdentifier: runIdentifier)
+        }
+        let processGroup = try await waitForProcessGroup(of: runIdentifier, in: runner)
+        #expect(FileManager.default.fileExists(atPath: recordFileURL.path), "the running group is recorded")
+        #expect(crashedRunRegistry.runningProcessIdentifiers.contains(processGroup), "quitting stops it (terminateEveryProcessNow)")
+
+        let killedGroups = ConnectorLocalProcessRegistry(recordFileURL: recordFileURL, owner: launchingElfhub).terminateLeftoversFromALastRun()
+        #expect(killedGroups == [processGroup])
+        let outcome = await run.value
+        #expect(outcome.ending == .stoppedBySignal(SIGKILL))
+        #expect(kill(-processGroup, 0) == -1 && errno == ESRCH)
+    }
+
     // MARK: - Helpers
 
     private func arguments(_ commandLine: String, folder: String? = nil) -> String {
