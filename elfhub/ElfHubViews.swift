@@ -567,8 +567,8 @@ struct ElfSettingsContent: View {
             onSave: { try elfEditor.saveSoul($0) },
             resetButtonTitle: String(localized: "Reset to the starter soul…", comment: "Elf settings: button resetting soul.md. Keep the “…”: the dialog swaps it for “?”."),
             resetConfirmationMessage: String(
-                localized: "This replaces soul.md with the soul a new Elf starts with.",
-                comment: "Elf settings: confirmation message before resetting soul.md."
+                localized: "This replaces \(ElfHome.soulFileName) with the soul a new Elf starts with.",
+                comment: "Elf settings: confirmation message before resetting soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
             ),
             onReset: { try elfEditor.resetSoulToStarter() }
         )
@@ -587,8 +587,8 @@ struct ElfSettingsContent: View {
                 onSave: { try elfEditor.saveProfile($0) },
                 resetButtonTitle: String(localized: "Clear…", comment: "Main Elf settings: button clearing user.md. Keep the “…”: the dialog swaps it for “?”."),
                 resetConfirmationMessage: String(
-                    localized: "This deletes every note in user.md.",
-                    comment: "Main Elf settings: confirmation message before clearing user.md."
+                    localized: "This deletes every note in \(ElfHome.userNotesFileName).",
+                    comment: "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
                 ),
                 onReset: { try elfEditor.clearProfile() }
             )
@@ -1740,8 +1740,8 @@ private struct ElfBehaviourSection: View {
                     : String(localized: "Take notes", comment: "Side Elf page: title of the notes switch."),
                 detail: elfEditor.isMainElf
                     ? String(
-                        localized: "Lets your Elf note your personal preferences in user.md as you talk. Every Elf reads these notes.",
-                        comment: "Main Elf page: detail of the Take notes about me switch."
+                        localized: "Lets your Elf note your personal preferences in \(ElfHome.userNotesFileName) as you talk. Every Elf reads these notes.",
+                        comment: "Main Elf page: detail of the Take notes about me switch. File names in the arguments (user.md) are filled in by the app: never translated."
                     )
                     : String(
                         localized: "Lets this Elf keep notes in its own files, like steps that worked on your screen. What it knows about you comes from your main Elf's notes.",
@@ -2203,7 +2203,7 @@ private struct SharedUserNotesNotice: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 LayerFieldLabel(text: String(localized: "What it knows about you", comment: "Elf page: section heading."))
-                Text("user.md")
+                Text(verbatim: ElfHome.userNotesFileName)
                     .font(DS.Typography.mono(size: 10))
                     .foregroundColor(DS.Colors.textTertiary)
                 Spacer()
@@ -2257,12 +2257,12 @@ private struct ElfHomeAndExportSection: View {
             LayerFieldLabel(text: String(localized: "Export", comment: "Elf page: section heading."))
             Text(elfEditor.isMainElf
                  ? String(
-                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported.",
-                     comment: "Main Elf page › Export: caption."
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files; the notes about you (\(ElfHome.userNotesFileName)) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported.",
+                     comment: "Main Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated."
                  )
                  : String(
-                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported.",
-                     comment: "Side Elf page › Export: caption."
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files; chats with it only if you include them. The notes about you (your main Elf's \(ElfHome.userNotesFileName)), keys, its folder grants, changes and tasks are never exported.",
+                     comment: "Side Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated."
                  ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
@@ -2326,14 +2326,17 @@ private struct ElfExportOptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Always included: its config, soul.md, skills and files")
+            Text("Always included: its config, \(ElfHome.soulFileName), skills and files", comment: "Elf export sheet. File names in the arguments (soul.md) are filled in by the app: never translated.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textSecondary)
             if isMainElf {
-                Toggle("Include the notes about you (user.md)", isOn: $exportOptionsModel.options.includesProfile)
+                Toggle(String(
+                    localized: "Include the notes about you (\(ElfHome.userNotesFileName))",
+                    comment: "Elf export sheet: switch. File names in the arguments (user.md) are filled in by the app: never translated."
+                ), isOn: $exportOptionsModel.options.includesProfile)
                     .toggleStyle(.checkbox)
             } else {
-                Text("Never included: the notes about you (your main Elf's user.md)")
+                Text("Never included: the notes about you (your main Elf's \(ElfHome.userNotesFileName))", comment: "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
             }

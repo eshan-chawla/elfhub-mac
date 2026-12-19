@@ -64,7 +64,10 @@ nonisolated enum KitImportProblem: LocalizedError, Equatable {
         case .notAKitFile:
             return String(localized: "This isn't a .kit file elfhub can read.", comment: "Kit import error: the file isn't a .kit.")
         case .noKitDescription:
-            return String(localized: "This .kit has no KIT.md describing it.", comment: "Kit import error: the .kit has no KIT.md file.")
+            return String(
+                localized: "This .kit has no \(Kit.fileName) describing it.",
+                comment: "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated."
+            )
         case .madeByANewerElfhub:
             return String(
                 localized: "This .kit was made by a newer elfhub. Update elfhub to import it.",

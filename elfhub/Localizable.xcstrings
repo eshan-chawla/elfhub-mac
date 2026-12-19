@@ -546,6 +546,31 @@
         }
       }
     },
+    "%@ couldn't be read (%@), and no copy could be kept: look at it before you choose Start over." : {
+      "comment" : "Settings › Connectors: the connectors file is unreadable and no copy was kept. File names in the arguments (Connectors.json) are filled in by the app: never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ couldn't be read (%2$@), and no copy could be kept: look at it before you choose Start over."
+          }
+        }
+      }
+    },
+    "%@ couldn't be read (%@). A copy was kept as %@." : {
+      "comment" : "Settings › Connectors: the connectors file is unreadable; a copy was kept. File names in the arguments (Connectors.json, then the copy) are filled in by the app: never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ couldn't be read (%2$@). A copy was kept as %3$@."
+          }
+        }
+      }
+    },
+    "%@ couldn't be read; choose Start over or Read again in Settings first." : {
+      "comment" : "Settings › Connectors add card: the connectors file is unreadable. File names in the arguments (Connectors.json) are filled in by the app: never translated."
+    },
     "%@ couldn't be saved in the Keychain, so the connector wasn't added." : {
       "comment" : "Settings › Connectors add card: saving a secret variable failed; its name."
     },
@@ -1901,8 +1926,8 @@
     "Always Esc" : {
       "comment" : "Shown by EscapeShortcutInfoRow in ModelLayerComponents.swift."
     },
-    "Always included: its config, soul.md, skills and files" : {
-      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    "Always included: its config, %@, skills and files" : {
+      "comment" : "Elf export sheet. File names in the arguments (soul.md) are filled in by the app: never translated."
     },
     "Always short" : {
       "comment" : "Elf settings: reply length option for short replies."
@@ -2002,8 +2027,8 @@
     "Around 100 languages" : {
       "comment" : "On-device model card: the languages it handles."
     },
-    "As soul.md says" : {
-      "comment" : "Elf settings: reply length option that follows soul.md."
+    "As %@ says" : {
+      "comment" : "Elf settings: reply length option that follows soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
     },
     "As you speak" : {
       "comment" : "Dictation “When to type” option: type while speaking."
@@ -2650,23 +2675,6 @@
     },
     "Connectors" : {
       "comment" : "Settings: section title."
-    },
-    "Connectors.json couldn't be read (%@), and no copy could be kept: look at it before you choose Start over." : {
-      "comment" : "Settings › Connectors: the connectors file is unreadable and no copy was kept."
-    },
-    "Connectors.json couldn't be read (%@). A copy was kept as %@." : {
-      "comment" : "Settings › Connectors: the connectors file is unreadable; a copy was kept.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Connectors.json couldn't be read (%1$@). A copy was kept as %2$@."
-          }
-        }
-      }
-    },
-    "Connectors.json couldn't be read; choose Start over or Read again in Settings first." : {
-      "comment" : "Settings › Connectors add card: the connectors file is unreadable."
     },
     "Contacts" : {
       "comment" : "Settings › Mac data: name of the Contacts switch (Apple's Contacts app)."
@@ -3869,8 +3877,8 @@
     "Grok models, with an xAI API key" : {
       "comment" : "Add a model search: one line under a provider preset’s name."
     },
-    "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo." : {
-      "comment" : "Settings: info of “Build a memory from your chats”."
+    "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (%@), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo." : {
+      "comment" : "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated."
     },
     "Handed out" : {
       "comment" : "Main Elf page: heading of the handed-out work card."
@@ -4222,8 +4230,8 @@
     "Include Messages (this run may search and read your messages)" : {
       "comment" : "Shown by IncludeMessagesCheckbox in MacDataSettingsViews.swift."
     },
-    "Include the notes about you (user.md)" : {
-      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    "Include the notes about you (%@)" : {
+      "comment" : "Elf export sheet: switch. File names in the arguments (user.md) are filled in by the app: never translated."
     },
     "Input" : {
       "comment" : "Language model price sheet: input tokens price field."
@@ -4633,8 +4641,8 @@
     "Lets this Elf keep notes in its own files, like steps that worked on your screen. What it knows about you comes from your main Elf's notes." : {
       "comment" : "Side Elf page: detail of the Take notes switch."
     },
-    "Lets your Elf note your personal preferences in user.md as you talk. Every Elf reads these notes." : {
-      "comment" : "Main Elf page: detail of the Take notes about me switch."
+    "Lets your Elf note your personal preferences in %@ as you talk. Every Elf reads these notes." : {
+      "comment" : "Main Elf page: detail of the Take notes about me switch. File names in the arguments (user.md) are filled in by the app: never translated."
     },
     "Lets your Elf read pages straight from the page. Clicks still ask." : {
       "comment" : "Settings › Tools: browser extension row detail."
@@ -4970,8 +4978,8 @@
     "Needs voice input; you chose to type only." : {
       "comment" : "Guided tour: why a demo can't run yet."
     },
-    "Never included: the notes about you (your main Elf's user.md)" : {
-      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift."
+    "Never included: the notes about you (your main Elf's %@)" : {
+      "comment" : "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated."
     },
     "never run" : {
       "comment" : "Settings › Kits: a command that has never run."
@@ -6335,11 +6343,27 @@
     "Save screenshots with chats" : {
       "comment" : "Onboarding › Your data: toggle title.\nSettings: row title."
     },
-    "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported." : {
-      "comment" : "Side Elf page › Export: caption."
+    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files; chats with it only if you include them. The notes about you (your main Elf's %@), keys, its folder grants, changes and tasks are never exported." : {
+      "comment" : "Side Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; chats with it only if you include them. The notes about you (your main Elf's %2$@), keys, its folder grants, changes and tasks are never exported."
+          }
+        }
+      }
     },
-    "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported." : {
-      "comment" : "Main Elf page › Export: caption."
+    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files; the notes about you (%@) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported." : {
+      "comment" : "Main Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; the notes about you (%2$@) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported."
+          }
+        }
+      }
     },
     "Saved" : {
       "comment" : "ElevenLabs voice menu: category of any other saved voice."
@@ -7523,8 +7547,8 @@
     "This .elf was made by an early test build and can't be imported." : {
       "comment" : "Error importing a .elf file."
     },
-    "This .kit has no KIT.md describing it." : {
-      "comment" : "Kit import error: the .kit has no KIT.md file."
+    "This .kit has no %@ describing it." : {
+      "comment" : "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated."
     },
     "This .kit has too many files." : {
       "comment" : "Kit import error: the .kit has too many files."
@@ -7553,8 +7577,8 @@
     "This copy of elfhub doesn't read the registry." : {
       "comment" : "Settings › Kits › Official kits: note when this build has no registry client."
     },
-    "This deletes every note in user.md." : {
-      "comment" : "Main Elf settings: confirmation message before clearing user.md."
+    "This deletes every note in %@." : {
+      "comment" : "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
     },
     "This downloads the newest version of %@ each time it starts, so its code can change. Pin a version to keep it the same." : {
       "comment" : "Connector add card: warning about an unpinned package; the argument is the package."
@@ -7576,8 +7600,8 @@
         }
       }
     },
-    "This Elf's elf.json couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again." : {
-      "comment" : "Error saving an Elf when its elf.json file is broken."
+    "This Elf's %@ couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again." : {
+      "comment" : "Error saving an Elf when its elf.json file is broken. File names in the arguments (elf.json) are filled in by the app: never translated."
     },
     "This Elf's folder is gone." : {
       "comment" : "Undo of an Elf's change: the Elf's folder was deleted."
@@ -7733,8 +7757,8 @@
     "This removes the recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone." : {
       "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift."
     },
-    "This replaces soul.md with the soul a new Elf starts with." : {
-      "comment" : "Elf settings: confirmation message before resetting soul.md."
+    "This replaces %@ with the soul a new Elf starts with." : {
+      "comment" : "Elf settings: confirmation message before resetting soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
     },
     "This repo has no MLX weights (.safetensors files), so we can't run it. Look for an MLX version of the model." : {
       "comment" : "On-device models: error when the model has no MLX weights."
@@ -8181,9 +8205,6 @@
           }
         }
       }
-    },
-    "user.md" : {
-      "comment" : "Shown by SharedUserNotesNotice in ElfHubViews.swift."
     },
     "Uses macOS's built-in speech recognition." : {
       "comment" : "Apple speech model status: built in."

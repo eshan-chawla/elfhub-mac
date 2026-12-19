@@ -1271,8 +1271,8 @@ struct MainElfMemorySettingsRow: View {
                 comment: "Settings: detail of “Build a memory from your chats”."
             ),
             info: String(
-                localized: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
-                comment: "Settings: info of “Build a memory from your chats”."
+                localized: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (\(ElfHome.userNotesFileName)), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+                comment: "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated."
             ),
             isOn: $buildsMemoryFromChats
         )

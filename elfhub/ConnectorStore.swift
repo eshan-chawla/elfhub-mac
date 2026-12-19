@@ -167,14 +167,14 @@ final class ConnectorStore: ObservableObject {
             if let keptCopyName = keepCopyAside(of: unreadableBytes) {
                 let readProblemText = String(describing: readProblem)
                 loadProblem = String(
-                    localized: "Connectors.json couldn't be read (\(readProblemText)). A copy was kept as \(keptCopyName).",
-                    comment: "Settings › Connectors: the connectors file is unreadable; a copy was kept."
+                    localized: "\(Self.fileName) couldn't be read (\(readProblemText)). A copy was kept as \(keptCopyName).",
+                    comment: "Settings › Connectors: the connectors file is unreadable; a copy was kept. File names in the arguments (Connectors.json, then the copy) are filled in by the app: never translated."
                 )
             } else {
                 let readProblemText = String(describing: readProblem)
                 loadProblem = String(
-                    localized: "Connectors.json couldn't be read (\(readProblemText)), and no copy could be kept: look at it before you choose Start over.",
-                    comment: "Settings › Connectors: the connectors file is unreadable and no copy was kept."
+                    localized: "\(Self.fileName) couldn't be read (\(readProblemText)), and no copy could be kept: look at it before you choose Start over.",
+                    comment: "Settings › Connectors: the connectors file is unreadable and no copy was kept. File names in the arguments (Connectors.json) are filled in by the app: never translated."
                 )
             }
         }
@@ -252,6 +252,9 @@ final class ConnectorStore: ObservableObject {
         return dateFormatter.string(from: Date())
     }
 
+    /// The file's name, as UI text names it (an argument, never translated).
+    nonisolated static let fileName = "Connectors.json"
+
     nonisolated static var defaultFileURL: URL {
         if CompanionManager.isRunningUnitTests {
             return FileManager.default.temporaryDirectory
@@ -259,7 +262,7 @@ final class ConnectorStore: ObservableObject {
         }
         let applicationSupportDirectoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return applicationSupportDirectoryURL.appendingPathComponent("elfhub", isDirectory: true).appendingPathComponent("Connectors.json")
+        return applicationSupportDirectoryURL.appendingPathComponent("elfhub", isDirectory: true).appendingPathComponent(fileName)
     }
 
     func server(withIdentifier serverIdentifier: UUID) -> ConnectorServer? {
@@ -300,8 +303,8 @@ final class ConnectorStore: ObservableObject {
     ) throws -> ConnectorServer {
         guard loadProblem == nil else {
             throw ElfToolFailure(String(
-                localized: "Connectors.json couldn't be read; choose Start over or Read again in Settings first.",
-                comment: "Settings › Connectors add card: the connectors file is unreadable."
+                localized: "\(Self.fileName) couldn't be read; choose Start over or Read again in Settings first.",
+                comment: "Settings › Connectors add card: the connectors file is unreadable. File names in the arguments (Connectors.json) are filled in by the app: never translated."
             ))
         }
         let keptName = try Self.validatedName(name)
@@ -335,8 +338,8 @@ final class ConnectorStore: ObservableObject {
     func addLocal(name: String, draft: ConnectorLocalCommandDraft, listing: ConnectorToolListing) throws -> ConnectorServer {
         guard loadProblem == nil else {
             throw ElfToolFailure(String(
-                localized: "Connectors.json couldn't be read; choose Start over or Read again in Settings first.",
-                comment: "Settings › Connectors add card: the connectors file is unreadable."
+                localized: "\(Self.fileName) couldn't be read; choose Start over or Read again in Settings first.",
+                comment: "Settings › Connectors add card: the connectors file is unreadable. File names in the arguments (Connectors.json) are filled in by the app: never translated."
             ))
         }
         let keptName = try Self.validatedName(name)

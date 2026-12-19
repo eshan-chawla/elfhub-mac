@@ -45,8 +45,8 @@ nonisolated enum ElfHomeError: LocalizedError, Equatable {
             return "\(path) belongs to elfhub, not the Elf."
         case .configurationUnreadable:
             return String(
-                localized: "This Elf's elf.json couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again.",
-                comment: "Error saving an Elf when its elf.json file is broken."
+                localized: "This Elf's \(ElfHome.configurationFileName) couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again.",
+                comment: "Error saving an Elf when its elf.json file is broken. File names in the arguments (elf.json) are filled in by the app: never translated."
             )
         }
     }
@@ -103,6 +103,9 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// Elf's (`mainElfHomeBesideThis`). Called profile.md before 0.0.2.
     var userNotesURL: URL { directory.appendingPathComponent(Self.userNotesFileName) }
     static let userNotesFileName = "user.md"
+    /// The Elf's soul and settings files, as UI text names them (always as arguments, never translated).
+    static let soulFileName = "soul.md"
+    static let configurationFileName = "elf.json"
     static let legacyUserNotesFileName = "profile.md"
     /// The main Elf's home in the same Elfs folder (Elfs/main), whose
     /// user.md every Elf shares.

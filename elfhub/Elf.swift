@@ -177,8 +177,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
 
             var displayName: String {
                 switch self {
-                case .followSoul: return String(localized: "As soul.md says",
-                    comment: "Elf settings: reply length option that follows soul.md.")
+                case .followSoul: return String(localized: "As \(ElfHome.soulFileName) says",
+                    comment: "Elf settings: reply length option that follows soul.md. File names in the arguments (soul.md) are filled in by the app: never translated.")
                 case .short: return String(localized: "Always short", comment: "Elf settings: reply length option for short replies.")
                 case .detailed: return String(localized: "Detailed", comment: "Elf settings: reply length option for detailed replies.")
                 }
