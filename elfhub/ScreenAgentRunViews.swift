@@ -450,7 +450,9 @@ private struct ScreenAgentSubtaskSection: View {
             Text(verbatim: label)
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.textTertiary)
-                .frame(width: 66, alignment: .leading)
+                // At least the column's width, wider for a longer translation rather than cut.
+                .fixedSize()
+                .frame(minWidth: 66, alignment: .leading)
             Text(verbatim: value)
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textSecondary)
