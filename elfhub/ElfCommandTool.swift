@@ -633,11 +633,13 @@ nonisolated enum ElfCommandOutputFile {
 
     /// The whole output as the file keeps it: the line, the folder, how it ended, then each stream.
     static func text(for commandRequest: ElfCommandRequest, runOutcome: ElfCommandRunOutcome) -> String {
+        // Cleaned of token-shaped text like the excerpt: an Elf can read this file whole with read_file.
         func streamSection(title: String, keptBytes: Data, totalByteCount: Int) -> String {
             let cutNote = keptBytes.count < totalByteCount
                 ? " — the first \(keptBytes.count) of \(totalByteCount) bytes are kept"
                 : ""
-            return "--- \(title) (\(totalByteCount) bytes\(cutNote)) ---\n" + String(decoding: keptBytes, as: UTF8.self)
+            let cleanedStreamText = ConnectorStandardErrorCleaner.cleanedText(of: String(decoding: keptBytes, as: UTF8.self), secretValues: [])
+            return "--- \(title) (\(totalByteCount) bytes\(cutNote), token-shaped text hidden) ---\n" + cleanedStreamText
         }
         return [
             "$ " + commandRequest.commandLine,
@@ -670,21 +672,24 @@ enum ElfCommandResultText {
     }
 
     /// What the Elf reads: how it ended, where the whole output is, and an
-    /// excerpt of each stream inside the outside-content fence — standard
-    /// error cleaned of token-shaped text, both with personal numbers hidden.
+    /// excerpt of each stream inside the outside-content fence — both cleaned
+    /// of token-shaped text, with personal numbers hidden.
     static func text(for commandRequest: ElfCommandRequest, runOutcome: ElfCommandRunOutcome, outputFileNote: String) -> String {
         var lines = [
             "it " + endingText(runOutcome.ending, timeLimitSeconds: commandRequest.timeLimitSeconds)
                 + String(format: " after %.1f s. ", runOutcome.durationSeconds) + outputFileNote,
         ]
-        let standardOutputText = String(decoding: runOutcome.standardOutput, as: UTF8.self)
+        // Token-shaped text (keys, ASIA…, user:password@ in addresses) is hidden from both streams.
+        let standardOutputText = ConnectorStandardErrorCleaner.cleanedText(
+            of: String(decoding: runOutcome.standardOutput, as: UTF8.self), secretValues: []
+        )
         if standardOutputText.isEmpty {
             lines.append("it printed nothing to standard output.")
         } else {
             let excerpt = headAndTail(of: standardOutputText, headCharacters: standardOutputHeadCharacters, tailCharacters: standardOutputTailCharacters)
             lines.append(UntrustedContentFence.fenced(
                 KitTool.textHidingPersonalNumbersWhileSwitchedOn(excerpt),
-                describedAs: "what the command printed (standard output\(excerpt.count < standardOutputText.count ? ", its start and end" : ""))"
+                describedAs: "what the command printed (standard output, token-shaped text hidden\(excerpt.count < standardOutputText.count ? ", its start and end" : ""))"
             ))
         }
         let standardErrorText = String(decoding: runOutcome.standardError, as: UTF8.self)

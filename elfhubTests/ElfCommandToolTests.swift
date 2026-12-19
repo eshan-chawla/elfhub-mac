@@ -523,6 +523,27 @@ struct ElfCommandToolTests {
         #expect(throws: Never.self) { try changeLog.undo(entryIdentifier: ordinaryChange.id, force: false) }
     }
 
+    /// Review fix 8: standard output is cleaned of token-shaped text too, in what the Elf reads and in the file.
+    @Test func standardOutputIsCleanedOfTokensLikeStandardError() throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let commandRequest = try fixture.request("echo x")
+        let secretTexts = ["ghp_ABCDEFGHIJKLMNOP1234", "ASIAABCDEFGHIJKLMNOP", "user:hunter2pass@", "sk-live-abcdef123456"]
+        let printedText = "token ghp_ABCDEFGHIJKLMNOP1234\nkey ASIAABCDEFGHIJKLMNOP\nfrom https://user:hunter2pass@example.com/repo\nsk-live-abcdef123456\nall good"
+        let runOutcome = ElfCommandRunOutcome(
+            ending: .exited(code: 0), standardOutput: Data(printedText.utf8), standardOutputByteCount: printedText.utf8.count,
+            standardError: Data(), standardErrorByteCount: 0, durationSeconds: 1
+        )
+        let resultText = ElfCommandResultText.text(for: commandRequest, runOutcome: runOutcome, outputFileNote: "saved.")
+        let fileText = ElfCommandOutputFile.text(for: commandRequest, runOutcome: runOutcome)
+        for secretText in secretTexts {
+            #expect(!resultText.contains(secretText), "\(secretText)")
+            #expect(!fileText.contains(secretText), "\(secretText)")
+        }
+        #expect(resultText.contains("all good"))
+        #expect(fileText.contains("https://[hidden]@example.com/repo"))
+    }
+
     @Test func stopEndsTheWholeProcessGroup() async throws {
         let runner = CommandFixture.makeRunner(parentEnvironment: ["HOME": NSTemporaryDirectory(), "TMPDIR": NSTemporaryDirectory()])
         // By cancelling the turn's task (Stop, Esc).
