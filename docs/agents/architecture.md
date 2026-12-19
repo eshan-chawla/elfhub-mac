@@ -1654,7 +1654,7 @@
   the kind covers the payload, by the kind's matcher — never a prefix or string compare —, and nothing outside was read), ask on the card
   (a foreground turn) or park on the card (a background run); the user's words are not an input, so no sentence skips the card. Always
   allow is offered and applied only while nothing outside was read (a page, file, the screen, a connector result, an attachment, text
-  from a Shortcut or Services, Mac data: `ElfChangeLogEntry.Influence`); a card shown after outside content offers it not and says why
+  from a Shortcut or Services, Mac data, a command's output: `ElfChangeLogEntry.Influence`); a card shown after outside content offers it not and says why
   (`withheldAlwaysAllowNote`), and one that offers it says what it covers beside the button (`alwaysAllowScopeText`). **Foreground**:
   the turn waits on the card (`waitingCards`, a continuation; Stop or Esc drops it as CancellationError); the card shows in the chat
   above the composer (`TextChatViewModel.visibleEffectApprovalCards`: the turn's conversation, or a parked task's origin chat or its
@@ -2221,6 +2221,36 @@
   kind doesn't hide it; ahead of `spokenWordsAnswerNoCard` in `handleFinalTranscript`; a yes without it, or other words while such a
   card waits, show `spokenAnswerHint`: "Say “yes, run”, or answer the card in elfhub: click Allow, or type allow."). Typed card
   answers in the run's chat reach the card, not the run (`takeUsersWordsForTheRunningScreenAgent`). Kit commands are untouched.
+  **Commands (A3)** (`ElfCommandLine.swift`, `ElfCommandTool.swift`, `ElfCommandRunner.swift`): `run_command` (`RunCommandTool`, group
+  `.commands`) is offered only while the Elf's `ElfConfiguration.Capabilities.commandsEnabled` is on (nil = off for every Elf,
+  `ElfImporter.capabilitiesForImportedElf` sets false; the Elf page's "Can run commands" switch, with `ElfAllowedCommandField` to add a
+  pattern) and never to the Morning brief (`ElfMorningBrief.mayOffer`); `CompanionManager.outsideTools` adds it for foreground and
+  background runs alike. `ElfCommandLine.read` splits a line into plain words (letters, digits, `-_./:=,+@%`, single and double quotes)
+  or says why it needs a shell (a pipe, `;`, `&&`, `||`, `&`, `$`, backticks, `>`/`<`, globs, braces, parentheses, `~`, `#`, a
+  backslash, `!`, `^`, a word starting with `=`, `NAME=value` in front, `sudo`/`doas`/`su`); a line with a line break, tab, control
+  character or an open quote is refused. `ElfCommandRequestBuilder` resolves the folder (`ElfCommandFolders.workingFolderPath`: the
+  Elf's `files/` by default, a relative folder inside it, or an absolute one inside it or in a grant with `allowsWriting` through
+  `ElfFolderTools.resolvedURL`; links and `..` followed, must exist), the executable (the user's login shell PATH read once, merged with
+  the standard folders; none in the unit-test host), the time limit (120 s by default, 1–600) and the reasons it always asks:
+  `ElfCommandStaticFlags` (every `KitStaticChecks` finding on the line, `security`/`osascript`/`launchctl`/`shutdown`/`reboot`/`halt`, a
+  first word that runs other commands such as `sh`, `env`, `xargs`, `nice`, `timeout`), `ElfCommandFolders.alwaysAsksReasons` (running
+  in a protected place, or a word or `--opt=value` naming a path — a `/`, `.`/`..` or something there — in a protected place, in
+  elfhub's data or outside the folder) and a program inside the folder or the Elf's files. The card (`RunCommandEffect`, kind
+  `run-command`, `runsCommands`, no spoken verb) shows "Run: …", the program and "with no shell" or "Through zsh, because it has …", the
+  folder, the time limit and "Always asks: …". Always allow offers the exact words, and `CommandPattern` (executable, fixed words,
+  optional `*`; `CommandPatternAllowList` in `.elfhub/always-allow.json`, typed patterns refused unless plain and unflagged) covers a
+  request only when it is plain, reads the same again, and has no shell or always-ask reason — matched on the words, never the text.
+  `RunCommandPerformer` checks again that the switch is on, the folder resolves the same and the first word finds the same program, then
+  `ElfCommandRunner` starts it with `ConnectorChildProcess` (posix_spawn, own process group, input closed, `ConnectorLocalEnvironment`
+  with PATH, HOME, LANG and TMPDIR only; a shell line as `/bin/zsh -f -c`), reads both streams raw (`readRawStreams`, kept to 4 MB / 1
+  MB, counted beyond), and stops the group with SIGTERM then SIGKILL on the turn's cancellation, `stop(runIdentifier:)` (a stopped task:
+  `ElfTaskScheduler.stopEffectBeingCarriedOut` with the card's request id) or the time limit, kills whatever the group left once its
+  leader exits, and the shared registry stops it at quit. The whole output goes through `ElfChangeLog.recordWrite` to `files/command
+  output/<date> <program>.txt` (`ElfCommandOutputFile`); the model reads `ElfCommandResultText`: how it ended, the path, standard output
+  whole up to 8,000 characters (else its first 2,000 and last 6,000) and standard error's last 4,000 after
+  `ConnectorStandardErrorCleaner.cleanedText`, both fenced and with personal numbers hidden. Its result marks the run `.command`
+  (`ElfChangeLogEntry.Influence`), so the next command in that run asks, or parks in the background; a stop reports it may have
+  happened.
   **Protected saves (A2)** (`ProtectedSavePlaces.swift`): `ProtectedSavePlaces.protectedPlace(forPath:)` names a place where a file
   runs or unlocks things later (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.kube`, `.husky`, `Library/Keychains`,
   `Library/LaunchAgents`, `Library/LaunchDaemons`, shell startup files, `.config/fish`, `.tmux.conf`, `.vimrc`,

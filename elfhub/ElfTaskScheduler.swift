@@ -652,6 +652,10 @@ final class ElfTaskScheduler: ObservableObject {
         startTasksThatHaveRoom()
     }
 
+    /// Stops an approved effect that is being carried out for a task the user
+    /// stopped (a command's run, ElfCommandRunner), by its card's request id.
+    var stopEffectBeingCarriedOut: ((UUID) -> Void)?
+
     func cancel(taskIdentifier: UUID) {
         guard var cancelledTask = task(withIdentifier: taskIdentifier), !cancelledTask.status.isFinished else { return }
         if cancelledTask.status == .running, let runningTaskHandle = runningTaskHandles[taskIdentifier] {
@@ -669,6 +673,7 @@ final class ElfTaskScheduler: ObservableObject {
         // called back, so the report says it may have happened (and, once the
         // performer is done, what came of it).
         if let effectBeingCarriedOut = cancelledTask.effectBeingCarriedOut {
+            stopEffectBeingCarriedOut?(effectBeingCarriedOut.requestIdentifier)
             let mayHaveHappenedText = Self.stoppedWhileCarryingOutText(effectBeingCarriedOut.plainWords)
             stoppedText += " " + mayHaveHappenedText
             cancelledTask.failureReason = mayHaveHappenedText

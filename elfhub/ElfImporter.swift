@@ -40,7 +40,7 @@ enum ElfImporter {
     static let maximumDescriptionCharacters = 300
 
     /// What an imported Elf may reach on arrival: nothing beyond its own folder
-    /// (no web, no folders, no Calendar, Reminders, Contacts, Messages or connectors) until the user switches it on.
+    /// (no web, no folders, no Calendar, Reminders, Contacts, Messages, connectors or commands) until the user switches it on.
     static let capabilitiesForImportedElf = ElfConfiguration.Capabilities(
         webEnabled: false,
         allowsWebAndUserFoldersTogether: false,
@@ -48,7 +48,8 @@ enum ElfImporter {
         remindersEnabled: false,
         contactsEnabled: false,
         messagesEnabled: false,
-        connectorsEnabled: false
+        connectorsEnabled: false,
+        commandsEnabled: false
     )
 
     static func preview(packageURL: URL, elfManager: ElfManager, configurations: [ProviderConfiguration]) throws -> ElfImportPreview {

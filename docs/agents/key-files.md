@@ -901,7 +901,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ConnectorLocalCommand.swift`** (~530 lines) — a connector that is a command on this Mac: `ConnectorLocalCommand` (path,
   arguments, PATH, variables, launch fingerprint), `ConnectorRunTimeDownload` (unpinned package runners), `ConnectorScriptInterpreter`, `ConnectorCommandLine` (shell-like splitting without a shell, single-quoted display, finding the
   executable), `ConnectorLocalEnvironment` (the environment built from nothing), the login shell PATH reader, `ConnectorLocalCommandDraft`.
-- **`ConnectorStdioTransport.swift`** (~1130 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail,
+- **`ConnectorStdioTransport.swift`** (~1180 lines) — `ConnectorChildProcess` (posix_spawn in its own process group, pipes, stderr tail, raw streams for the command tool,
   close-input/SIGTERM/SIGKILL), `ConnectorStandardErrorCleaner`, `ConnectorLocalProcessRegistry` (quit, the per-bundle crash
   record with a locked part per running elfhub, the next launch's cleanup), `ConnectorProcessOwner`, `ConnectorLeftoverGroup` (when a
   crashed elfhub's group may be killed), `ConnectorProcessInformation` (a process's start time, a group's members, the boot time), `ConnectorStdioTransport` (newline-delimited JSON-RPC, limits,
@@ -918,6 +918,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ContactsFrameworkDataSource.swift`** (~115 lines) — the real Contacts: access request, lookup by name fetching only the asked-for keys.
 - **`ContactsAndMessagesTools.swift`** (~295 lines) — `ContactsAndMessagesTools` (limits, the tools' offer, `messagesToolNames`) and the
   `look_up_contact` and `find_messages` tools.
+- **`ElfCommandLine.swift`** (~315 lines) — The command tool's reading (A3): `ElfCommandLine.read` (plain words or why it needs a
+  shell), `ElfCommandStaticFlags` (the kits' shell findings, security/osascript/launchctl/shutdown, programs that run other commands),
+  `CommandPattern` (an allowed pattern, matched on words) and `CommandPatternAllowList`.
+- **`ElfCommandRunner.swift`** (~270 lines) — Runs an allowed command line with `ConnectorChildProcess` in a clean environment, reads
+  its streams to a cap, and stops its group on Stop, the time limit, its end and quit (`ElfCommandRunOutcome`).
+- **`ElfCommandTool.swift`** (~570 lines) — `run_command` (`RunCommandTool`), its card kind `RunCommandEffect` (`ElfCommandRequest`),
+  the folder and path checks (`ElfCommandFolders`), `ElfCommandRequestBuilder`, `RunCommandPerformer`, the output file
+  (`ElfCommandOutputFile`) and the fenced excerpt (`ElfCommandResultText`).
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
   words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
   `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
@@ -1013,7 +1021,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2,290 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
+- **`ElfHubViews.swift`** (~2,365 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
   has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
   active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
   (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this

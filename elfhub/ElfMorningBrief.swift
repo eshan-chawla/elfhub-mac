@@ -159,7 +159,7 @@ enum ElfMorningBrief {
             return allowsWeb && webToolNamesKept.contains(toolName)
         case .tasks:
             return toolName == openTasksToolName
-        case .files, .skills, .memory, .userFolders, .screen, .kits, .schedules:
+        case .files, .skills, .memory, .userFolders, .screen, .kits, .schedules, .commands:
             return false
         }
     }

@@ -61,6 +61,8 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
         /// The user's Mac data read through a tool group (Calendar, Reminders,
         /// Contacts, Messages): an invitation's title is someone else's text.
         case macData = "mac-data"
+        /// What a command printed (run_command): a program's output can carry anyone's text.
+        case command
     }
 
     let id: UUID

@@ -69,6 +69,10 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         /// The tools of the connector servers the user added (ConnectorTools). nil: on for
         /// the main Elf only (other Elfs start with it off); an imported Elf arrives with false.
         var connectorsEnabled: Bool?
+        /// The command tool (`run_command`, A3): runs command lines in the Elf's files folder or a folder the user
+        /// granted for changes, each on the approval card unless an allowed pattern covers it. nil: off, for every Elf
+        /// (the main one too) until the user switches it on; an imported Elf arrives with false.
+        var commandsEnabled: Bool?
 
         init(
             webEnabled: Bool? = nil,
@@ -77,7 +81,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             remindersEnabled: Bool? = nil,
             contactsEnabled: Bool? = nil,
             messagesEnabled: Bool? = nil,
-            connectorsEnabled: Bool? = nil
+            connectorsEnabled: Bool? = nil,
+            commandsEnabled: Bool? = nil
         ) {
             self.webEnabled = webEnabled
             self.allowsWebAndUserFoldersTogether = allowsWebAndUserFoldersTogether
@@ -86,6 +91,7 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             self.contactsEnabled = contactsEnabled
             self.messagesEnabled = messagesEnabled
             self.connectorsEnabled = connectorsEnabled
+            self.commandsEnabled = commandsEnabled
         }
 
         init(from decoder: Decoder) throws {
@@ -97,6 +103,7 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             contactsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .contactsEnabled)
             messagesEnabled = try? container.decodeIfPresent(Bool.self, forKey: .messagesEnabled)
             connectorsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .connectorsEnabled)
+            commandsEnabled = try? container.decodeIfPresent(Bool.self, forKey: .commandsEnabled)
         }
 
         var isWebEnabled: Bool {
@@ -121,6 +128,10 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
 
         func isConnectorsEnabled(isMainElf: Bool) -> Bool {
             connectorsEnabled ?? isMainElf
+        }
+
+        var isCommandsEnabled: Bool {
+            commandsEnabled ?? false
         }
     }
 

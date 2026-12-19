@@ -106,6 +106,13 @@ final class CompanionManager: ObservableObject {
     let macDataServices = MacDataServices.makeForThisProcess()
     /// The connector servers the user added (Settings › Tools and capabilities › Connectors). Lazy, so a Refresh can
     /// reach every Elf's Always allow list (a tool that changed loses its Always allow).
+    /// Runs the command tool's lines (A3): a clean environment, the user's login shell PATH read once (never in the
+    /// unit-test host), every process group stopped at quit with the connectors' commands.
+    lazy var elfCommandRunner = ElfCommandRunner(
+        loginShellPathReader: CompanionManager.isRunningUnitTests
+            ? ConnectorFixedLoginShellPathReader(fixedPath: nil) as ConnectorLoginShellPathReading
+            : ConnectorUsersLoginShellPathReader()
+    )
     lazy var connectorServices = ConnectorServices.makeForThisProcess(alwaysAllowStoresProvider: { [weak self] in
         self?.elfManager.elfs.map { ElfEffectAlwaysAllowStore(home: $0.home) } ?? []
     })
@@ -545,7 +552,10 @@ final class CompanionManager: ObservableObject {
         // Connector tools, for every server the user added (each tool checks the Elf's own switch);
         // every call asks on the approval card, and a background run parks on it.
         let connectorTools = ConnectorTools.tools(services: connectorServices, gate: effectApprovalGate, elf: elf)
-        return webAndFolderTools + macDataTools + connectorTools
+        // The command tool, for an Elf whose switch is on (off by default and on import); each run asks on the
+        // approval card unless an allowed pattern covers it, and a background run parks on it after outside content.
+        let commandTools = ElfCommandTools.tools(gate: effectApprovalGate, runner: elfCommandRunner, elf: elf)
+        return webAndFolderTools + macDataTools + connectorTools + commandTools
     }
 
     /// `outsideTools(for:role:)` with the web tools made by `makeWebTools`
@@ -2772,6 +2782,11 @@ final class CompanionManager: ObservableObject {
         effectApprovalGate.register(CalendarChangePerformer(dataSource: macDataServices.calendarDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ReminderChangePerformer(dataSource: macDataServices.remindersDataSource, changeLog: macDataServices.changeLog))
         effectApprovalGate.register(ConnectorToolCallPerformer(services: connectorServices))
+        // A3: a command line, run exactly as its card showed it; a stopped task's command is stopped with it.
+        effectApprovalGate.register(RunCommandPerformer(runner: elfCommandRunner))
+        elfTaskScheduler.stopEffectBeingCarriedOut = { [weak self] requestIdentifier in
+            self?.elfCommandRunner.stop(runIdentifier: requestIdentifier)
+        }
         // A2: a terminal line before Return (pressed by the screen agent's own
         // step), and a save into a place that runs or unlocks things later.
         effectApprovalGate.registerScreenStepKind(TerminalCommandEffect.self)

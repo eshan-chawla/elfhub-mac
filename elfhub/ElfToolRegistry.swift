@@ -36,6 +36,9 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case macData
     /// Tools on the connector servers the user added (ConnectorTools); every call asks on the approval card.
     case connectors
+    /// Running a command line (RunCommandTool), switched on per Elf; each run asks on the approval card unless an
+    /// allowed pattern covers it.
+    case commands
 }
 
 @MainActor

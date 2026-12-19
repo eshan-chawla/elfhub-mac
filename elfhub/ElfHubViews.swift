@@ -1173,7 +1173,7 @@ private struct ElfChangeRow: View {
     @State private var isUndoHovered = false
 
     private var wasSteeredByWhatItRead: Bool {
-        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData])
+        !changeLogEntry.influencedBy.isDisjoint(with: [.file, .web, .connector, .macData, .command])
     }
 
     var body: some View {
@@ -1736,6 +1736,19 @@ private struct ElfBehaviourSection: View {
                 )
             )
             SettingsToggleRow(
+                iconName: "terminal",
+                title: "Can run commands",
+                detail: "Asks before each one unless you allowed those exact words.",
+                info: "Runs in its files folder or a folder you shared for changes, with none of elfhub's keys. Commands you allow (plain words only, like “git status”, or “ls *” for any further words) run without asking, but never after the Elf read something from outside: then it asks again. A line with a pipe, ;, &&, $ or a redirection always asks.",
+                isOn: Binding(
+                    get: { elfEditor.elf.configuration.capabilities.isCommandsEnabled },
+                    set: { isCommandsEnabled in try? elfEditor.updateCapabilities { $0.commandsEnabled = isCommandsEnabled } }
+                )
+            )
+            if elfEditor.elf.configuration.capabilities.isCommandsEnabled {
+                ElfAllowedCommandField(home: elfEditor.home)
+            }
+            SettingsToggleRow(
                 iconName: "books.vertical",
                 title: "Learn skills from our work",
                 detail: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
@@ -1749,6 +1762,64 @@ private struct ElfBehaviourSection: View {
             get: { elfEditor.elf.configuration.behaviour[keyPath: behaviourKeyPath] },
             set: { newValue in try? elfEditor.updateBehaviour { $0[keyPath: behaviourKeyPath] = newValue } }
         )
+    }
+}
+
+// MARK: - Allowed commands
+
+/// Adds one of the Elf's allowed command patterns ("git status", "ls *"),
+/// which then run without asking while nothing from outside was read; the
+/// list, with Stop allowing, is the Elf page's "Always allowed".
+private struct ElfAllowedCommandField: View {
+    let home: ElfHome
+
+    @State private var patternDraft = ""
+    @State private var problemText: String?
+    @State private var addedNote: String?
+
+    private var isDraftEmpty: Bool {
+        patternDraft.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("Allowed command", text: $patternDraft, prompt: DS.fieldPrompt("git status"))
+                    .dsFieldChrome()
+                    .onSubmit { addPattern() }
+                Button("Allow") { addPattern() }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .disabled(isDraftEmpty)
+                    .help("Runs without asking from now on, unless the Elf read something from outside")
+            }
+            if let problemText {
+                Text(problemText)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let addedNote {
+                Text(addedNote)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func addPattern() {
+        guard !isDraftEmpty else { return }
+        do {
+            let addedPattern = try CommandPatternAllowList(home: home).add(patternText: patternDraft)
+            problemText = nil
+            addedNote = "Allowed: \(addedPattern.label)."
+            patternDraft = ""
+        } catch let failure as ElfToolFailure {
+            problemText = "Not added: \(failure.reason)"
+            addedNote = nil
+        } catch {
+            problemText = "Not added: \(error.localizedDescription)"
+            addedNote = nil
+        }
     }
 }
 

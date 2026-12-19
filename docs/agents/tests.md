@@ -965,6 +965,14 @@ One entry per test file, with what it covers.
   refused; hidden characters shown; no Always allow offered and no stored pattern skips the card; a spoken yes must say "run" and
   answers the terminal card behind a newer one, the pill says "Say “yes, run”", a spoken no declines; an unanswered card times out;
   a background task's screen work asks on the card without parking)
+- `ElfCommandToolTests` (A3: plain lines and every shell metacharacter class; patterns matched on words, never text — "git status; rm
+  -rf ~" never matches "git status"; patterns that would allow anything refused; the kits' findings and the always-ask tools never
+  allow-listable; the folder confined against links and `..`, read-only grants refused; paths outside and protected places always ask
+  and park; off by default, off on import, never in the Morning brief; an allowed pattern runs unattended in a clean background run and
+  parks after outside content or its own output; shell lines only after the card's yes; Always allow covers exactly those words; an
+  environment with none of a stand-in parent's variables; the output fenced, kept whole in a file, the excerpt capped and standard error
+  cleaned; Stop, cancellation, the time limit and a finished leader end the whole group; a stopped task's command stopped. Runs only
+  /bin/echo, /bin/sleep, /usr/bin/env, /usr/bin/true and /bin/zsh -f)
 - `ProtectedSavePlacesTests` (A2: which paths are protected and which aren't, the later-added places and a `core.hooksPath` folder; a
   Save dialog judged by path or names; the diff lists every changed line, a credential file's only line numbers and key names and
   its text kept out of the payload and out of Undo's backups (its card says it can't be undone, Undo refuses it, a `.zshrc` save stays

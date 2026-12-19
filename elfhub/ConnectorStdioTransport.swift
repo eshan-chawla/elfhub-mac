@@ -243,6 +243,34 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
         readingThread.start()
     }
 
+    /// Its standard output and standard error as raw bytes (the command tool's run, ElfCommandRunner), each read on a
+    /// thread of its own until it closes; `whenBothClosed` once both have.
+    func readRawStreams(
+        standardOutput: @escaping @Sendable (Data) -> Void,
+        standardError: @escaping @Sendable (Data) -> Void,
+        whenBothClosed: @escaping @Sendable () -> Void
+    ) {
+        let closedStreamCount = ConnectorClosedStreamCounter(streamCount: 2, whenAllClosed: whenBothClosed)
+        for (fileDescriptor, deliver, threadName) in [
+            (outputFileDescriptor, standardOutput, "elfhub.command.stdout"),
+            (errorFileDescriptor, standardError, "elfhub.command.stderr"),
+        ] {
+            let readingThread = Thread {
+                var readBuffer = [UInt8](repeating: 0, count: 65_536)
+                while true {
+                    let readCount = read(fileDescriptor, &readBuffer, readBuffer.count)
+                    if readCount < 0 && errno == EINTR { continue }
+                    guard readCount > 0 else { break }
+                    deliver(Data(readBuffer[0..<readCount]))
+                }
+                close(fileDescriptor)
+                closedStreamCount.streamClosed()
+            }
+            readingThread.name = threadName
+            readingThread.start()
+        }
+    }
+
     /// Everything it writes to standard output until it closes, the limit or the time is reached (the login shell's PATH).
     func readAllOutput(maximumBytes: Int, timeLimitSeconds: Double) async -> String {
         let collectedOutput = ConnectorStandardErrorTail(maximumBytes: maximumBytes)
@@ -352,6 +380,26 @@ nonisolated final class ConnectorChildProcess: @unchecked Sendable {
     }
 }
 
+/// Counts closed streams and calls back once when the last one closes.
+nonisolated final class ConnectorClosedStreamCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remainingStreamCount: Int
+    private let whenAllClosed: @Sendable () -> Void
+
+    init(streamCount: Int, whenAllClosed: @escaping @Sendable () -> Void) {
+        remainingStreamCount = streamCount
+        self.whenAllClosed = whenAllClosed
+    }
+
+    func streamClosed() {
+        lock.lock()
+        remainingStreamCount -= 1
+        let allClosed = remainingStreamCount == 0
+        lock.unlock()
+        if allClosed { whenAllClosed() }
+    }
+}
+
 nonisolated enum ConnectorStdioOutputEvent: Sendable {
     case line(Data)
     case lineTooLong
@@ -416,6 +464,13 @@ nonisolated enum ConnectorStandardErrorCleaner {
     private static let base64RunPattern = try? NSRegularExpression(pattern: #"[A-Za-z0-9+/_-]{24,}={0,2}"#)
 
     static func cleanedExcerpt(of standardErrorTail: String, secretValues: [String]) -> String {
+        ConnectorText.endOnOneLine(
+            cleanedText(of: standardErrorTail, secretValues: secretValues), maximumLength: ConnectorText.maximumShownStandardErrorCharacters
+        )
+    }
+
+    /// The same cleaning, the whole text kept as it is laid out (the command tool's error output, ElfCommandResultText).
+    static func cleanedText(of standardErrorTail: String, secretValues: [String]) -> String {
         var cleanedText = standardErrorTail
         for secretValue in secretValues.filter({ $0.count >= 3 }).sorted(by: { $0.count > $1.count }) {
             cleanedText = cleanedText.replacingOccurrences(of: secretValue, with: hiddenText)
@@ -453,8 +508,7 @@ nonisolated enum ConnectorStandardErrorCleaner {
                 }
             }
         }
-        cleanedText = SensitiveIdentifierDetector.textHidingPersonalNumbers(cleanedText)
-        return ConnectorText.endOnOneLine(cleanedText, maximumLength: ConnectorText.maximumShownStandardErrorCharacters)
+        return SensitiveIdentifierDetector.textHidingPersonalNumbers(cleanedText)
     }
 }
 
