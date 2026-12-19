@@ -122,8 +122,8 @@ final class TextChatViewModel: ObservableObject {
         guard answeredEffectApprovalCards.isFirstAnswer(toCardWithIdentifier: approvalCard.id) else { return }
         effectApprovalAnswerProblem = nil
         companionManager.answerEffectApprovalCard(approvalCard, with: approvalAnswer, source: source) { [weak self] problem in
-            self?.answeredEffectApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problemText: problem)
-            self?.effectApprovalAnswerProblem = problem
+            self?.answeredEffectApprovalCards.answerDidNotReach(cardWithIdentifier: approvalCard.id, problem: problem)
+            self?.effectApprovalAnswerProblem = problem.plainSentence
         }
     }
 

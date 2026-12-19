@@ -3492,11 +3492,11 @@ final class CompanionManager: ObservableObject {
         _ approvalCard: ElfEffectApprovalCard,
         with approvalAnswer: ElfEffectApprovalAnswer,
         source: ElfEffectApprovalAnswerSource,
-        onCouldNotAnswer: @escaping (String) -> Void = { _ in }
+        onCouldNotAnswer: @escaping (ElfEffectApprovalAnswerProblem) -> Void = { _ in }
     ) {
         guard let waitingTaskIdentifier = approvalCard.waitingTaskIdentifier else {
             if !effectApprovalGate.answer(requestIdentifier: approvalCard.id, with: approvalAnswer, source: source) {
-                onCouldNotAnswer(ElfEffectApprovalGate.cardIsGoneText)
+                onCouldNotAnswer(.cardIsGone)
             }
             return
         }
@@ -3509,7 +3509,7 @@ final class CompanionManager: ObservableObject {
                     source: source
                 )
             } catch {
-                onCouldNotAnswer(ElfEffectApprovalAnswerProblemText.plainSentence(for: error))
+                onCouldNotAnswer(ElfEffectApprovalAnswerProblem.problem(for: error))
             }
         }
     }

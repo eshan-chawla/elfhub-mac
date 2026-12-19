@@ -158,29 +158,47 @@ nonisolated struct ElfEffectApprovalAnsweredCards: Equatable, Sendable {
     /// The answer didn't reach its card. Unless that's because the card was answered
     /// already (or its turn is gone), the user may answer it again: a lost answer
     /// mustn't leave a card that ignores every click.
-    mutating func answerDidNotReach(cardWithIdentifier cardIdentifier: UUID, problemText: String) {
-        let cardIsAnsweredOrGone = problemText == ElfEffectApprovalAnswerProblemText.alreadyAnsweredText
-            || problemText == ElfEffectApprovalGate.cardIsGoneText
-        guard !cardIsAnsweredOrGone else { return }
-        answeredCardIdentifiers.remove(cardIdentifier)
+    mutating func answerDidNotReach(cardWithIdentifier cardIdentifier: UUID, problem: ElfEffectApprovalAnswerProblem) {
+        switch problem {
+        case .answeredAlready, .cardIsGone:
+            return
+        case .didNotReach:
+            answeredCardIdentifiers.remove(cardIdentifier)
+        }
     }
 }
 
-/// What a person reads when their answer on a parked task's card didn't reach it.
-nonisolated enum ElfEffectApprovalAnswerProblemText {
-    static let alreadyAnsweredText = String(
-        localized: "That card was answered already, so nothing more was done.",
-        comment: "Approval card: the user's answer came after the card was already answered."
-    )
-    static let didNotReachText = String(
-        localized: "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab.",
-        comment: "Approval card: the user's answer didn't reach the waiting task."
-    )
+/// Why an answer on a card didn't reach it. Decisions go by the case, never by its text,
+/// which is translated.
+nonisolated enum ElfEffectApprovalAnswerProblem: Equatable, Sendable {
+    /// A parked task's card was answered already (or its task is gone).
+    case answeredAlready
+    /// A parked task's answer failed for another reason: it may be given again.
+    case didNotReach
+    /// A foreground card no turn waits on (answered already, or its turn stopped).
+    case cardIsGone
 
-    static func plainSentence(for answerError: Error) -> String {
+    var plainSentence: String {
+        switch self {
+        case .answeredAlready:
+            return String(
+                localized: "That card was answered already, so nothing more was done.",
+                comment: "Approval card: the user's answer came after the card was already answered."
+            )
+        case .didNotReach:
+            return String(
+                localized: "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab.",
+                comment: "Approval card: the user's answer didn't reach the waiting task."
+            )
+        case .cardIsGone:
+            return ElfEffectApprovalGate.cardIsGoneText
+        }
+    }
+
+    static func problem(for answerError: Error) -> ElfEffectApprovalAnswerProblem {
         switch answerError as? ElfTaskError {
-        case .notWaitingOnThatApprovalCard?, .unknownTask?: return alreadyAnsweredText
-        default: return didNotReachText
+        case .notWaitingOnThatApprovalCard?, .unknownTask?: return .answeredAlready
+        default: return .didNotReach
         }
     }
 }

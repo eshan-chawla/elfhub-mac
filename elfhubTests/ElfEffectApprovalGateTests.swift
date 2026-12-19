@@ -827,10 +827,10 @@ struct ElfEffectApprovalGateTests {
         #expect(firstClickCounts)
         #expect(!secondClickCounts)
         #expect(anotherCardCounts)
-        #expect(ElfEffectApprovalAnswerProblemText.plainSentence(for: ElfTaskError.notWaitingOnThatApprovalCard)
+        #expect(ElfEffectApprovalAnswerProblem.problem(for: ElfTaskError.notWaitingOnThatApprovalCard) == .answeredAlready)
+        #expect(ElfEffectApprovalAnswerProblem.answeredAlready.plainSentence
             == "That card was answered already, so nothing more was done.")
-        #expect(ElfEffectApprovalAnswerProblemText.plainSentence(for: URLError(.cancelled))
-            == ElfEffectApprovalAnswerProblemText.didNotReachText)
+        #expect(ElfEffectApprovalAnswerProblem.problem(for: URLError(.cancelled)) == .didNotReach)
     }
 
     /// An answer that failed for any reason but "answered already" can be given again: only a card
@@ -839,19 +839,19 @@ struct ElfEffectApprovalGateTests {
         var answeredCards = ElfEffectApprovalAnsweredCards()
         let retriedCardIdentifier = UUID()
         _ = answeredCards.isFirstAnswer(toCardWithIdentifier: retriedCardIdentifier)
-        answeredCards.answerDidNotReach(cardWithIdentifier: retriedCardIdentifier, problemText: ElfEffectApprovalAnswerProblemText.didNotReachText)
+        answeredCards.answerDidNotReach(cardWithIdentifier: retriedCardIdentifier, problem: .didNotReach)
         let retryCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: retriedCardIdentifier)
         #expect(retryCounts)
 
         let answeredCardIdentifier = UUID()
         _ = answeredCards.isFirstAnswer(toCardWithIdentifier: answeredCardIdentifier)
-        answeredCards.answerDidNotReach(cardWithIdentifier: answeredCardIdentifier, problemText: ElfEffectApprovalAnswerProblemText.alreadyAnsweredText)
+        answeredCards.answerDidNotReach(cardWithIdentifier: answeredCardIdentifier, problem: .answeredAlready)
         let secondClickOnAnsweredCardCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: answeredCardIdentifier)
         #expect(!secondClickOnAnsweredCardCounts)
 
         let goneCardIdentifier = UUID()
         _ = answeredCards.isFirstAnswer(toCardWithIdentifier: goneCardIdentifier)
-        answeredCards.answerDidNotReach(cardWithIdentifier: goneCardIdentifier, problemText: ElfEffectApprovalGate.cardIsGoneText)
+        answeredCards.answerDidNotReach(cardWithIdentifier: goneCardIdentifier, problem: .cardIsGone)
         let clickOnGoneCardCounts = answeredCards.isFirstAnswer(toCardWithIdentifier: goneCardIdentifier)
         #expect(!clickOnGoneCardCounts)
     }
