@@ -175,8 +175,39 @@ nonisolated enum ElfCommandStaticFlags {
     /// allowed pattern starting with one would allow anything.
     static let executablesThatRunOtherCommands: Set<String> = [
         "sh", "bash", "zsh", "ksh", "dash", "fish", "csh", "tcsh", "env", "xargs", "exec", "eval", "nohup", "command", "builtin",
-        "nice", "time", "timeout", "watch", "caffeinate", "sudo", "doas", "su", "script",
+        "nice", "time", "timeout", "watch", "caffeinate", "sudo", "doas", "su", "script", "arch", "taskpolicy", "expect",
     ]
+
+    /// Interpreters and the options that hand them code on the line itself
+    /// (python -c, perl -e…): the code isn't a file anyone can look at.
+    /// Each value: the option letters that take inline code in a single-dash
+    /// cluster (-ne, -Ic), and the long options that do.
+    private static let interpreterInlineCodeOptions: [String: (letters: Set<Character>, longOptions: Set<String>)] = [
+        "python": (["c"], []),
+        "perl": (["e", "E"], []),
+        "ruby": (["e"], []),
+        "node": (["e", "p"], ["--eval", "--print"]),
+        "bun": (["e"], ["--eval", "--print"]),
+        "deno": ([], ["eval"]),
+        "php": (["r"], []),
+        "lua": (["e"], []),
+        "Rscript": (["e"], []),
+        "osascript": (["e"], []),
+    ]
+
+    /// git options that make it run a program, read settings from elsewhere
+    /// or work on another repository (whose settings and hooks run), by
+    /// their exact word or as `--option=value`.
+    private static let gitOptionsThatRunOrRedirect: Set<String> = [
+        "-c", "--config-env", "-C", "--exec-path", "--upload-pack", "--receive-pack", "-u", "--git-dir", "--work-tree",
+        "--exec", "-x", "--extcmd", "--namespace",
+    ]
+
+    /// git subcommands that run commands they're given.
+    private static let gitSubcommandsThatRunCommands: Set<String> = ["filter-branch", "filter-repo"]
+
+    /// find's actions that run a program, delete or write files.
+    private static let findActionsThatRunDeleteOrWrite: Set<String> = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls"]
 
     /// Tools that reach the keychain, other apps, things that start on their
     /// own or the session, by name wherever a command starts.
@@ -210,13 +241,104 @@ nonisolated enum ElfCommandStaticFlags {
             guard let toolNameRange = Range(match.range(at: 1), in: commandLine) else { continue }
             note(reason(forToolNamed: String(commandLine[toolNameRange])))
         }
-        if let executableWord = plainWords?.first {
+        if let plainWords, let executableWord = plainWords.first {
             let executableName = (executableWord as NSString).lastPathComponent
             if executablesThatRunOtherCommands.contains(executableName) {
                 note("runs other commands as it's told (\(executableName))")
             }
+            for wordReason in Self.reasons(forExecutableNamed: executableName, arguments: Array(plainWords.dropFirst())) {
+                note(wordReason)
+            }
         }
         return reasons
+    }
+
+    /// The name an interpreter is known by in `interpreterInlineCodeOptions`
+    /// (python3, python3.12 → python), or nil.
+    static func interpreterFamily(ofExecutableNamed executableName: String) -> String? {
+        if executableName.range(of: #"^python[0-9.]*$"#, options: .regularExpression) != nil { return "python" }
+        if executableName.range(of: #"^(perl|ruby|php|lua)[0-9.]*$"#, options: .regularExpression) != nil {
+            return executableName.prefix(while: { $0.isLetter }).description
+        }
+        return interpreterInlineCodeOptions[executableName] != nil ? executableName : nil
+    }
+
+    /// What a plain line's own words make it always ask for: an option that
+    /// runs a program or code given on the line (find -exec, git -c, python
+    /// -c, awk's system(), sed's e and w), and `open`.
+    static func reasons(forExecutableNamed executableName: String, arguments: [String]) -> [String] {
+        var reasons: [String] = []
+        func note(_ reason: String) {
+            if !reasons.contains(reason) { reasons.append(reason) }
+        }
+        /// An option's own name, without the value after its = ("--upload-pack=x" → "--upload-pack").
+        func optionName(of word: String) -> String {
+            guard word.hasPrefix("-"), let equalsIndex = word.firstIndex(of: "=") else { return word }
+            return String(word[..<equalsIndex])
+        }
+        if executableName == "open" {
+            note("opens apps, files or web addresses (open)")
+        }
+        if executableName == "find" {
+            for argument in arguments where findActionsThatRunDeleteOrWrite.contains(argument) || argument.hasPrefix("-fprint") {
+                note("runs a program, deletes or writes files from find (\(argument))")
+            }
+        }
+        if executableName == "git" {
+            for argument in arguments {
+                let argumentOptionName = optionName(of: argument)
+                if gitOptionsThatRunOrRedirect.contains(argumentOptionName)
+                    // -cname=value and -C<path> run together.
+                    || (argument.hasPrefix("-c") && !argument.hasPrefix("--") && argument.count > 2)
+                    || (argument.hasPrefix("-C") && argument.count > 2) {
+                    note("changes what git runs or where it works (\(argumentOptionName))")
+                }
+                if argument.hasPrefix("!") || argument.contains("=!") || argument.lowercased().contains("alias.") {
+                    note("gives git an alias that runs a command")
+                }
+                if gitSubcommandsThatRunCommands.contains(argument) {
+                    note("runs the commands git is given (\(argument))")
+                }
+            }
+            // git bisect run and git submodule foreach run the command after them.
+            if arguments.contains("bisect") && arguments.contains("run") || arguments.contains("foreach") {
+                note("runs the commands git is given")
+            }
+        }
+        if let interpreterFamily = interpreterFamily(ofExecutableNamed: executableName),
+           let inlineCodeOptions = interpreterInlineCodeOptions[interpreterFamily] {
+            for argument in arguments {
+                let isLongInlineCodeOption = inlineCodeOptions.longOptions.contains(optionName(of: argument))
+                // A single-dash cluster holding one of the letters (-c, -Ic, -ne, -pe).
+                let isClusterWithInlineCodeLetter = argument.hasPrefix("-") && !argument.hasPrefix("--")
+                    && argument.dropFirst().contains(where: { inlineCodeOptions.letters.contains($0) })
+                if isLongInlineCodeOption || isClusterWithInlineCodeLetter {
+                    note("runs code written on the line (\(executableName) \(optionName(of: argument)))")
+                }
+            }
+        }
+        if ["awk", "gawk", "nawk", "mawk"].contains(executableName) {
+            if arguments.contains(where: { $0.contains("system") || $0.contains("|") || $0.contains("getline") }) {
+                note("runs commands from awk (system, | or getline)")
+            }
+        }
+        if ["sed", "gsed"].contains(executableName), arguments.contains(where: sedScriptRunsOrWrites) {
+            note("runs commands or writes files from sed (its e or w command)")
+        }
+        return reasons
+    }
+
+    /// Whether a word, read as a sed script, holds its `e` (run a command),
+    /// `w`/`W` (write a file) or `r`/`R` command, or the s command's e or w
+    /// flag. Read broadly: a file name that only looks like one asks too.
+    static func sedScriptRunsOrWrites(_ word: String) -> Bool {
+        let patterns = [
+            // The s command's flags after its last delimiter: s/a/b/gw file, s/a/b/e.
+            #"s(.).*\1.*\1[0-9gpiImM]*[ewEW]"#,
+            // A command e, w, W, r or R at the script's start, after ; { } or an address (1e, $w, /x/w).
+            #"(^|[;{}]|[0-9$/])\s*[ewWrR](\s|$)"#,
+        ]
+        return patterns.contains { word.range(of: $0, options: .regularExpression) != nil }
     }
 }
 
@@ -245,17 +367,21 @@ nonisolated struct CommandPattern: Codable, Equatable, Hashable, Sendable {
     var label: String {
         let shownPattern = ElfEffectPayloadText.visibleOnOneLine(displayText)
         return allowsMoreArguments
-            ? "Run “\(shownPattern)”: those words, then any plain words"
+            ? "Run “\(shownPattern)”: those words, then any plain words (no options)"
             : "Run “\(shownPattern)”: exactly these words"
     }
 
     /// Whether a plain line's words are this pattern: the same executable
-    /// word and fixed words, then nothing more (or, with `*`, anything more).
+    /// word and fixed words, then nothing more (or, with `*`, more words
+    /// that aren't options: an option is covered only where the pattern
+    /// spells it, so "find *" never covers `find . -exec …` nor "sort *"
+    /// `sort -o ~/.zshrc`).
     func covers(_ words: [String]) -> Bool {
         let leadingWordCount = 1 + fixedArguments.count
         guard words.count >= leadingWordCount else { return false }
         guard words[0] == executable, Array(words[1..<leadingWordCount]) == fixedArguments else { return false }
-        return allowsMoreArguments || words.count == leadingWordCount
+        guard allowsMoreArguments else { return words.count == leadingWordCount }
+        return !words.dropFirst(leadingWordCount).contains { $0.hasPrefix("-") }
     }
 
     /// A pattern as the user types it in Settings: plain words, optionally

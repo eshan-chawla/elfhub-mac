@@ -69,7 +69,9 @@ struct ElfCommandToolTests {
         #expect(!gitStatus.covers(["git status"]))
         let listAnything = try CommandPattern.parse("ls *").get()
         #expect(listAnything.covers(["ls"]))
-        #expect(listAnything.covers(["ls", "-la", "src"]))
+        #expect(listAnything.covers(["ls", "src", "docs"]))
+        #expect(!listAnything.covers(["ls", "-la", "src"]), "an option is covered only where the pattern spells it")
+        #expect(try CommandPattern.parse("ls -la *").get().covers(["ls", "-la", "src"]))
         #expect(!listAnything.covers(["lsof"]))
         #expect(listAnything.displayText == "ls *")
 
@@ -109,6 +111,60 @@ struct ElfCommandToolTests {
         #expect(downloadIntoShell.alwaysAsksReasons.contains("runs code it downloads"))
         let applicationSupport = try fixture.request("cat '/Users/someone/Library/Application Support/elfhub/Elfs/main/elf.json'")
         #expect(applicationSupport.alwaysAsksReasons.contains("reaches into elfhub's own data"))
+    }
+
+    /// Review fix 1: a trailing * covers no option, and options that run code are never allow-listable.
+    @Test func aTrailingStarCoversNoOptionAndOptionsThatRunCodeAlwaysAsk() throws {
+        let fixture = try CommandFixture()
+        defer { fixture.cleanUp() }
+        let coveredLinesByPattern: [(pattern: String, line: String)] = [
+            ("find *", "find . -exec rm -rf '{}' ';'"),
+            ("git *", "git -c core.fsmonitor=evil status"),
+            ("git *", "git -c alias.x='!cmd' x"),
+            ("sort *", "sort -o/Users/me/.zshrc in.txt"),
+        ]
+        for (patternText, line) in coveredLinesByPattern {
+            let pattern = try CommandPattern.parse(patternText).get()
+            let commandRequest = try fixture.request(line)
+            #expect(!RunCommandEffect.pattern(pattern, covers: commandRequest), "\(patternText) must not cover \(line)")
+        }
+        for line in ["find . -exec rm -rf '{}' ';'", "git -c core.fsmonitor=evil status", "git -c alias.x='!cmd' x"] {
+            let commandRequest = try fixture.request(line)
+            #expect(!commandRequest.alwaysAsksReasons.isEmpty, "\(line)")
+            #expect(RunCommandEffect.alwaysAllowOffer(for: commandRequest) == nil, "\(line)")
+        }
+
+        // Each always-ask word, read from the line's words alone.
+        let alwaysAskingLines = [
+            "find . -execdir x ';'", "find . -ok x", "find . -okdir x", "find . -delete", "find . -fprint out.txt", "find . -fprintf out.txt x",
+            "git -cx=y status", "git --config-env=a=b status", "git -C sub status", "git -Csub status", "git --exec-path=x status",
+            "git --upload-pack=x fetch", "git --receive-pack=x push", "git x '!cmd'",
+            "arch -arm64 ls", "taskpolicy -b ls", "open .", "caffeinate ls", "script out.txt", "expect x.exp", "osascript x.scpt",
+            "python3 -c 'print(1)'", "python3.12 -Ic 'print(1)'", "python -c x", "perl -e 1", "perl -ne 1", "perl -E 1", "ruby -e 1",
+            "node -e 1", "node -p 1", "node --eval=1", "node --print 1", "php -r 1", "bash -c x", "sh -c x", "zsh -c x", "fish -c x",
+            "awk 'BEGIN{system(\"x\")}'", "awk '{print|\"sh\"}'", "sed s/a/b/e in.txt", "sed s/a/b/w out.txt in.txt", "sed 1e in.txt",
+            "sed w out.txt",
+        ]
+        for line in alwaysAskingLines {
+            guard case .success(.plainWords(let words)) = ElfCommandLine.read(line) else {
+                Issue.record("“\(line)” should be plain words")
+                continue
+            }
+            #expect(!ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words).isEmpty, "\(line)")
+            let patternText = ElfCommandLine.displayText(ofWords: words)
+            guard case .failure = CommandPattern.parse(patternText) else {
+                Issue.record("“\(patternText)” should be refused as a pattern")
+                continue
+            }
+        }
+        // Their plain neighbours stay allow-listable.
+        for line in ["find . -name x", "git status", "git log", "python3 build.py", "node index.js", "sed s/a/b/g in.txt", "awk '{print}' in.txt", "perl x.pl"] {
+            guard case .success(.plainWords(let words)) = ElfCommandLine.read(line) else {
+                Issue.record("“\(line)” should be plain words")
+                continue
+            }
+            #expect(ElfCommandStaticFlags.reasons(commandLine: line, plainWords: words).isEmpty, "\(line)")
+        }
     }
 
     // MARK: - Folders
