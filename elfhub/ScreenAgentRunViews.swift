@@ -346,6 +346,12 @@ private struct ScreenAgentSubtaskSection: View {
     let showsReplayButton: Bool
     let onReplay: () -> Void
 
+    /// The labels' column: as wide as the widest label, so the values line up
+    /// across rows, between these bounds; a longer translated label wraps.
+    static let labelColumnMinimumWidth: CGFloat = 66
+    static let labelColumnMaximumWidth: CGFloat = 132
+    @State private var labelColumnWidth = ScreenAgentSubtaskSection.labelColumnMinimumWidth
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -443,6 +449,9 @@ private struct ScreenAgentSubtaskSection: View {
                 value: ScreenAgentRunWording.usageText(for: subtask)
             )
         }
+        .onPreferenceChange(ScreenAgentCardLabelWidthKey.self) { widestLabelWidth in
+            labelColumnWidth = min(max(widestLabelWidth.rounded(.up), Self.labelColumnMinimumWidth), Self.labelColumnMaximumWidth)
+        }
     }
 
     private func labeledLine(label: String, value: String) -> some View {
@@ -450,14 +459,32 @@ private struct ScreenAgentSubtaskSection: View {
             Text(verbatim: label)
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.textTertiary)
-                // At least the column's width, wider for a longer translation rather than cut.
-                .fixedSize()
-                .frame(minWidth: 66, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: labelColumnWidth, alignment: .leading)
+                // The label's own one-line width, measured unseen, sets the shared column.
+                .background(alignment: .leading) {
+                    Text(verbatim: label)
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .fixedSize()
+                        .hidden()
+                        .background(GeometryReader { labelGeometry in
+                            Color.clear.preference(key: ScreenAgentCardLabelWidthKey.self, value: labelGeometry.size.width)
+                        })
+                }
             Text(verbatim: value)
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textSecondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The widest label in a sub-task's card section, for its shared label column.
+private struct ScreenAgentCardLabelWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
