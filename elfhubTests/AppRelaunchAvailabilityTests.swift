@@ -93,6 +93,40 @@ struct AppRelaunchAvailabilityTests {
         #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: false) == .waitForQuitThenOpen)
     }
 
+    @MainActor
+    @Test func relaunchSavesTheWalkBeforeSparkleOrTheHelper() {
+        for isUpdateWaitingForQuit in [true, false] {
+            var stepsTaken: [String] = []
+            let didStart = AppRelauncher.relaunchForNewAppLanguage(
+                isUpdateWaitingForQuit: isUpdateWaitingForQuit,
+                steps: AppRelauncher.LanguageRelaunchSteps(
+                    saveWalkBeforeRelaunch: { stepsTaken.append("save walk") },
+                    showSparklesWaitingUpdate: { stepsTaken.append("sparkle") },
+                    relaunchWithHelper: { stepsTaken.append("helper"); return true },
+                    noteRelaunchFailed: { stepsTaken.append("failed") }
+                )
+            )
+            #expect(didStart)
+            #expect(stepsTaken == ["save walk", isUpdateWaitingForQuit ? "sparkle" : "helper"])
+        }
+    }
+
+    @MainActor
+    @Test func aHelperThatCantStartClearsTheWalksReopening() {
+        var stepsTaken: [String] = []
+        let didStart = AppRelauncher.relaunchForNewAppLanguage(
+            isUpdateWaitingForQuit: false,
+            steps: AppRelauncher.LanguageRelaunchSteps(
+                saveWalkBeforeRelaunch: { stepsTaken.append("save walk") },
+                showSparklesWaitingUpdate: { stepsTaken.append("sparkle") },
+                relaunchWithHelper: { stepsTaken.append("helper"); return false },
+                noteRelaunchFailed: { stepsTaken.append("failed") }
+            )
+        )
+        #expect(!didStart)
+        #expect(stepsTaken == ["save walk", "helper", "failed"])
+    }
+
     @Test func aHelperThatCantStartLeavesElfhubOpen() {
         struct HelperCouldNotStart: Error {}
         var timesTerminated = 0

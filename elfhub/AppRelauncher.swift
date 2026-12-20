@@ -147,6 +147,39 @@ enum AppRelauncher {
         isUpdateWaitingForQuit ? .showSparklesWaitingUpdate : .waitForQuitThenOpen
     }
 
+    /// What "Relaunch now" does, as closures so the order is tested.
+    struct LanguageRelaunchSteps {
+        /// What's new's walk, saved first so it opens again after either path.
+        var saveWalkBeforeRelaunch: () -> Void
+        var showSparklesWaitingUpdate: () -> Void
+        /// Starts the helper and quits; false when the helper couldn't start.
+        var relaunchWithHelper: () -> Bool
+        /// The helper couldn't start: the walk mustn't open by itself later.
+        var noteRelaunchFailed: () -> Void
+    }
+
+    /// "Relaunch now" in order: the walk saved, then Sparkle's window for a
+    /// waiting update or the helper. Returns false only when the helper
+    /// couldn't start (elfhub stays open).
+    @MainActor
+    static func relaunchForNewAppLanguage(isUpdateWaitingForQuit: Bool, steps: LanguageRelaunchSteps) -> Bool {
+        steps.saveWalkBeforeRelaunch()
+        switch relaunchMethod(isUpdateWaitingForQuit: isUpdateWaitingForQuit) {
+        case .showSparklesWaitingUpdate:
+            // Sparkle would install the update at the quit anyway; its window
+            // (Install and Relaunch) also opens elfhub again, and no helper
+            // races its installer.
+            steps.showSparklesWaitingUpdate()
+            return true
+        case .waitForQuitThenOpen:
+            guard steps.relaunchWithHelper() else {
+                steps.noteRelaunchFailed()
+                return false
+            }
+            return true
+        }
+    }
+
     /// Why elfhub stayed open: the helper couldn't start.
     static let helperCouldNotStartMessage = String(
         localized: "elfhub couldn't relaunch. Quit and open it again to use the new language.",

@@ -747,4 +747,123 @@ struct WhatsNewPresenterTests {
         #expect(seenStore.lastSeenVersion == "0.2.0")
         #expect(presenter.savedWalk?.startPageIndex == 1)
     }
+
+    // MARK: - Review rulings (WN5)
+
+    @Test func aWalkReopenedByTheUserIsKeptThoughItsReleaseWasSeen() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, progressStore) = makeWalkPresenter(
+            pendingVersions: [],
+            lastSeenVersion: "0.3.0",
+            userDefaultsSuiteName: userDefaultsSuiteName
+        )
+        presenter.reopen(Self.release("0.3.0", pageCount: 4))
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: RecordingActionHost().host)
+        #expect(progressStore.load()?.reason == .reopenedByUser)
+
+        // The next launch: the row is still the way back, though 0.3.0 was seen.
+        let (relaunchedPresenter, _, relaunchedProgressStore) = makeWalkPresenter(
+            pendingVersions: [],
+            lastSeenVersion: "0.3.0",
+            userDefaultsSuiteName: userDefaultsSuiteName
+        )
+        #expect(relaunchedPresenter.savedWalk?.startPageIndex == 1)
+        #expect(relaunchedPresenter.savedWalk?.reason == .reopenedByUser)
+        #expect(relaunchedProgressStore.load() != nil)
+    }
+
+    @Test func aReopenedWalkIsDroppedWhenANewerReleaseWaits() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let catalog = [Self.release("0.3.0", pageCount: 4), Self.release("0.4.0", pageCount: 2)]
+        let (presenter, _, progressStore) = makeWalkPresenter(
+            catalog: catalog,
+            pendingVersions: ["0.4.0"],
+            lastSeenVersion: "0.3.0",
+            savedProgress: WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2, reason: .reopenedByUser),
+            userDefaultsSuiteName: userDefaultsSuiteName
+        )
+        #expect(presenter.savedWalk == nil)
+        #expect(progressStore.load() == nil)
+        #expect(presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+    }
+
+    @Test func aReopenedWalksLanguageRelaunchOpensItAgainOnce() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, _) = makeWalkPresenter(pendingVersions: [], lastSeenVersion: "0.3.0", userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.reopen(Self.release("0.3.0", pageCount: 4))
+        presenter.notePageShown(pageIndex: 1)
+
+        presenter.saveWalkBeforeRelaunch()
+
+        let (relaunchedPresenter, _, _) = makeWalkPresenter(pendingVersions: [], lastSeenVersion: "0.3.0", userDefaultsSuiteName: userDefaultsSuiteName)
+        #expect(relaunchedPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(relaunchedPresenter.presentation?.startPageIndex == 2)
+        #expect(relaunchedPresenter.presentation?.reason == .reopenedByUser)
+        let (thirdLaunchPresenter, _, _) = makeWalkPresenter(pendingVersions: [], lastSeenVersion: "0.3.0", userDefaultsSuiteName: userDefaultsSuiteName)
+        #expect(!thirdLaunchPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(thirdLaunchPresenter.savedWalk?.startPageIndex == 2)
+    }
+
+    @Test func aRelaunchFromTheLastPageFinishesTheWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 3)
+
+        presenter.saveWalkBeforeRelaunch()
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(progressStore.load() == nil)
+        #expect(presenter.savedWalk == nil)
+    }
+
+    @Test func aFailedRelaunchKeepsTheWalkButNotItsReopening() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 1)
+        presenter.saveWalkBeforeRelaunch()
+        #expect(progressStore.load()?.opensAgainAfterRelaunch == true)
+
+        presenter.noteRelaunchFailed()
+
+        #expect(progressStore.load() == WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2))
+        let (nextLaunchPresenter, _, _) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        #expect(!nextLaunchPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(nextLaunchPresenter.savedWalk?.startPageIndex == 2)
+    }
+
+    @Test func aSheetGoingAwayBeforeItAppearedStillPausesTheWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, _) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        // The first sheet: SwiftUI writes nil before its onAppear ran.
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.closeBecauseTheSheetWentAway()
+        #expect(presenter.presentation == nil)
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        #expect(presenter.savedWalk?.startPageIndex == 0)
+
+        // After a sheet was up and fully went away, the next one too.
+        presenter.resumeSavedWalk()
+        presenter.noteSheetAppeared(presentationIdentifier: presenter.presentation!.id)
+        presenter.closeBecauseTheSheetWentAway()
+        presenter.noteSheetDismissed()
+        presenter.resumeSavedWalk()
+        #expect(presenter.presentation != nil)
+        presenter.closeBecauseTheSheetWentAway()
+        #expect(presenter.presentation == nil)
+    }
+
+    @Test func aWalkSavedBeforeItsReasonWasKeptReadsAsAnUpdate() throws {
+        let olderSavedData = Data(#"{"releaseVersions":["0.3.0"],"nextPageIndex":2,"opensAgainAfterRelaunch":false}"#.utf8)
+        let walkProgress = try JSONDecoder().decode(WhatsNewWalkProgress.self, from: olderSavedData)
+        #expect(walkProgress == WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2))
+        #expect(walkProgress.reason == .afterUpdate)
+    }
 }

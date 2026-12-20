@@ -1367,17 +1367,16 @@ final class CompanionManager: ObservableObject {
         guard appRelaunchAvailability.allowsRelaunch, !Self.isRunningUnitTests else { return }
         // From What's new's language page: the walk opens again by itself
         // after the relaunch, on the page after this one.
-        whatsNewPresenter.saveWalkBeforeRelaunch()
-        switch AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: appUpdateController.isUpdateWaitingToInstallOnQuit) {
-        case .showSparklesWaitingUpdate:
-            // Sparkle would install the update at the quit anyway; its window
-            // (Install and Relaunch) also opens elfhub again, and no helper
-            // races its installer.
-            appRelaunchFailureMessage = nil
-            appUpdateController.showUpdateWaitingToInstallOnQuit()
-        case .waitForQuitThenOpen:
-            appRelaunchFailureMessage = AppRelauncher.relaunch() ? nil : AppRelauncher.helperCouldNotStartMessage
-        }
+        let didStartRelaunch = AppRelauncher.relaunchForNewAppLanguage(
+            isUpdateWaitingForQuit: appUpdateController.isUpdateWaitingToInstallOnQuit,
+            steps: AppRelauncher.LanguageRelaunchSteps(
+                saveWalkBeforeRelaunch: { [whatsNewPresenter] in whatsNewPresenter.saveWalkBeforeRelaunch() },
+                showSparklesWaitingUpdate: { [appUpdateController] in appUpdateController.showUpdateWaitingToInstallOnQuit() },
+                relaunchWithHelper: { AppRelauncher.relaunch() },
+                noteRelaunchFailed: { [whatsNewPresenter] in whatsNewPresenter.noteRelaunchFailed() }
+            )
+        )
+        appRelaunchFailureMessage = didStartRelaunch ? nil : AppRelauncher.helperCouldNotStartMessage
     }
 
     /// Settings › General's and the Support sheet's "What's new in …": the
@@ -1416,13 +1415,25 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Leave: onboarding is done again, its resume step as it was, and
-    /// Developer mode's Onboarding page shows.
+    /// Developer mode's Onboarding page shows (the chat, if Developer mode
+    /// went away meanwhile).
     func leaveOnboardingDeveloperPreview() {
         guard OnboardingDeveloperPreview(userDefaults: .standard).leave() else { return }
         isOnboardingDeveloperPreviewRunning = false
         objectWillChange.send()
         updateOverlayMounting()
-        showMainWindow(section: .developer(.onboarding))
+        showMainWindow(section: DeveloperModeAvailability.sectionAfterLeavingOnboardingPreview(
+            isDeveloperModeAvailable: DeveloperModeAvailability.isAvailableInThisApp
+        ))
+    }
+
+    /// At start: an onboarding preview a quit left running is undone, so
+    /// elfhub opens set up. Returns whether there was one.
+    @discardableResult
+    func undoOnboardingDeveloperPreviewLeftRunning(_ onboardingDeveloperPreview: OnboardingDeveloperPreview) -> Bool {
+        guard onboardingDeveloperPreview.leave() else { return false }
+        isOnboardingDeveloperPreviewRunning = false
+        return true
     }
 
     /// "Check now": works out What's new's releases again and runs the real
@@ -2520,8 +2531,8 @@ final class CompanionManager: ObservableObject {
     func start() {
         // Developer mode's onboarding preview left running by a quit: undone,
         // so elfhub doesn't open in setup.
-        if !Self.isRunningUnitTests, OnboardingDeveloperPreview(userDefaults: .standard).leave() {
-            isOnboardingDeveloperPreviewRunning = false
+        if !Self.isRunningUnitTests {
+            undoOnboardingDeveloperPreviewLeftRunning(OnboardingDeveloperPreview(userDefaults: .standard))
         }
         // A downloaded model chosen for either layer loads in the background
         // now, so the first recording or sentence doesn't wait for it.

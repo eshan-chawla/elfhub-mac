@@ -371,6 +371,7 @@ struct MainAppView: View {
             // A replacement presentation is still up; otherwise the sheets
             // waiting for What's new may open now.
             isWhatsNewSheetOnScreen = whatsNewPresenter.presentation != nil
+            whatsNewPresenter.noteSheetDismissed()
         }) { whatsNewPresentation in
             WhatsNewSheet(
                 presentation: whatsNewPresentation,
@@ -502,7 +503,7 @@ struct MainAppView: View {
             if isSetupComplete && mainAppNavigation.isShowingSettings {
                 settingsSidebarContent
                 Spacer(minLength: 12)
-            } else if isSetupComplete && mainAppNavigation.isShowingDeveloper {
+            } else if isSetupComplete && mainAppNavigation.isShowingDeveloper && isDeveloperModeAvailable {
                 developerSidebarContent
                 Spacer(minLength: 12)
             } else {
@@ -518,8 +519,15 @@ struct MainAppView: View {
             SidebarFooterButtons(
                 showsSettingsButton: isSetupComplete,
                 isShowingSettings: mainAppNavigation.isShowingSettings,
-                savedWhatsNewWalk: isSetupComplete && whatsNewPresenter.presentation == nil ? whatsNewPresenter.savedWalk : nil,
-                showsDeveloperButton: isSetupComplete && isDeveloperModeAvailable,
+                savedWhatsNewWalk: SidebarFooterRowVisibility.whatsNewWalkToContinue(
+                    savedWalk: whatsNewPresenter.savedWalk,
+                    isSetupComplete: isSetupComplete,
+                    isWhatsNewSheetOpen: whatsNewPresenter.presentation != nil
+                ),
+                showsDeveloperButton: SidebarFooterRowVisibility.showsDeveloperRow(
+                    isSetupComplete: isSetupComplete,
+                    isDeveloperModeAvailable: isDeveloperModeAvailable
+                ),
                 isShowingDeveloper: mainAppNavigation.isShowingDeveloper,
                 onOpenDeveloper: { mainAppNavigation.open(.developer(.whatsNew)) },
                 onOpenSettings: { mainAppNavigation.open(.settings(.general)) },
@@ -772,7 +780,10 @@ struct MainAppView: View {
     @ViewBuilder
     private var detailPane: some View {
         if isSetupComplete {
-            switch mainAppNavigation.selectedSection {
+            switch DeveloperModeAvailability.sectionShownInDetail(
+                selectedSection: mainAppNavigation.selectedSection,
+                isDeveloperModeAvailable: isDeveloperModeAvailable
+            ) {
             case .tutorial where guidedTutorialController.isActive:
                 GuidedTutorialPane(
                     companionManager: companionManager,
@@ -835,6 +846,25 @@ struct MainAppView: View {
 }
 
 // MARK: - Sidebar Footer
+
+/// When the sidebar footer's rows show, kept pure so they're tested.
+enum SidebarFooterRowVisibility {
+    /// "Continue What's new": a walk left part way, once setup is done and
+    /// while no What's new sheet is open.
+    static func whatsNewWalkToContinue(
+        savedWalk: WhatsNewPresentation?,
+        isSetupComplete: Bool,
+        isWhatsNewSheetOpen: Bool
+    ) -> WhatsNewPresentation? {
+        guard isSetupComplete, !isWhatsNewSheetOpen else { return nil }
+        return savedWalk
+    }
+
+    /// "Developer": once setup is done, while Developer mode is there.
+    static func showsDeveloperRow(isSetupComplete: Bool, isDeveloperModeAvailable: Bool) -> Bool {
+        isSetupComplete && isDeveloperModeAvailable
+    }
+}
 
 /// Support, then Settings at the very bottom of the sidebar. There is no Quit:
 /// closing the window or the Dock menu does that. Settings is left out

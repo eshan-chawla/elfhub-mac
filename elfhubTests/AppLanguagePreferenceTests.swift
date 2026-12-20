@@ -217,4 +217,51 @@ struct AppLanguagePreferenceTests {
         let noLanguages = MacLanguage.locale(systemPreferredLanguages: [], regionCode: nil)
         #expect(noLanguages.language.languageCode?.identifier == "en")
     }
+
+    // MARK: - Speech and voice defaults (review ruling: System keeps the earlier behaviour)
+
+    private static let shippedLocalizationCodes = ["en", "es", "hi"]
+
+    @Test func withSystemChosenAGermanMacKeepsTheEnglishSpeechItHadIn020() {
+        let speechLocale = MacLanguage.speechLocale(
+            appLanguageChoice: .system,
+            availableLocalizationCodes: Self.shippedLocalizationCodes,
+            systemPreferredLanguages: ["de-DE", "en"],
+            regionCode: "DE"
+        )
+        #expect(speechLocale.language.languageCode?.identifier == "en")
+        #expect(speechLocale.region?.identifier == "DE")
+    }
+
+    @Test func withSystemChosenASpanishMacGetsSpanishSpeech() {
+        let speechLocale = MacLanguage.speechLocale(
+            appLanguageChoice: .system,
+            availableLocalizationCodes: Self.shippedLocalizationCodes,
+            systemPreferredLanguages: ["es-ES"],
+            regionCode: "ES"
+        )
+        #expect(speechLocale.language.languageCode?.identifier == "es")
+        #expect(speechLocale.region?.identifier == "ES")
+    }
+
+    @Test func choosingEspanolOnAnEnglishMacLeavesSpeechEnglish() {
+        let speechLocale = MacLanguage.speechLocale(
+            appLanguageChoice: .localization(code: "es"),
+            availableLocalizationCodes: Self.shippedLocalizationCodes,
+            systemPreferredLanguages: ["en-US"],
+            regionCode: "US"
+        )
+        #expect(speechLocale.language.languageCode?.identifier == "en")
+        #expect(speechLocale.region?.identifier == "US")
+    }
+
+    @Test func withSystemChosenAndNoRegionTheRunningLanguageStandsAlone() {
+        let speechLocale = MacLanguage.speechLocale(
+            appLanguageChoice: .system,
+            availableLocalizationCodes: Self.shippedLocalizationCodes,
+            systemPreferredLanguages: ["hi"],
+            regionCode: nil
+        )
+        #expect(speechLocale.identifier == "hi")
+    }
 }

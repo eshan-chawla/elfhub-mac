@@ -46427,6 +46427,23 @@
         }
       }
     },
+    "With the published id at version 0.0.0, this build keeps no records." : {
+      "comment" : "Developer mode › What's new: caption when this build may not save What's new's records; its buttons are off.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con el id publicado y la versión 0.0.0, esta compilación no guarda registros."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "प्रकाशित id और वर्ज़न 0.0.0 वाला यह बिल्ड कोई रिकॉर्ड नहीं रखता।"
+          }
+        }
+      }
+    },
     "Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them." : {
       "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift.",
       "localizations" : {

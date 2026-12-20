@@ -36,6 +36,29 @@ enum DeveloperModeAvailability {
         return bundleIdentifier != AppUpdatePolicy.publishedAppBundleIdentifier || hiddenSwitchIsOn
     }
 
+    /// This app's, now: its bundle id and the hidden switch in its defaults.
+    static var isAvailableInThisApp: Bool {
+        isAvailable(
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            hiddenSwitchIsOn: UserDefaults.standard.bool(forKey: hiddenSwitchDefaultsKey),
+            isRunningUnitTests: CompanionManager.isRunningUnitTests
+        )
+    }
+
+    /// Leave from the onboarding preview: back to Developer mode's Onboarding
+    /// page while Developer mode is there, else the chat.
+    static func sectionAfterLeavingOnboardingPreview(isDeveloperModeAvailable: Bool) -> MainAppSection {
+        isDeveloperModeAvailable ? .developer(.onboarding) : .chat
+    }
+
+    /// What the detail pane shows for the selected section: a Developer page
+    /// only while Developer mode is there (its hidden switch can go off
+    /// while one shows), else the chat.
+    static func sectionShownInDetail(selectedSection: MainAppSection, isDeveloperModeAvailable: Bool) -> MainAppSection {
+        if selectedSection.isDeveloper && !isDeveloperModeAvailable { return .chat }
+        return selectedSection
+    }
+
     /// Whether this build shows Developer mode only after the hidden switch
     /// (the published app's bundle id).
     static func needsHiddenSwitch(bundleIdentifier: String?) -> Bool {

@@ -57,7 +57,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
 - **`MainAppView.swift`** (~1,185 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
-  chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
+  chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings; when the Continue
+  What's new and Developer rows show: `SidebarFooterRowVisibility`), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`. Shows
   `WhatsNewPresenter.presentation` as the `WhatsNewSheet`, and offers a waiting What's new when it appears, when the main window becomes
   key and once setup is complete (`offerPendingWhatsNewAtQuietMoment`, with whether another of its sheets is open); Support's "What's new
@@ -108,8 +109,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   localization this launch runs in; `languageNameAfterRelaunch`) and `AppLanguagePreferenceStore` (the app domain's `AppleLanguages`, the
   key System Settings › Language & Region › Applications writes: `[code]`, System removes it; read from the app's own persistent domain,
   never through to the Mac's global one; a non-list or empty value is System; `systemPreferredLanguages()` reads the global domain's order,
-  else the any-application value, never `Locale.preferredLanguages`) and `MacLanguage` (the Mac's own language with its region, which
-  Apple speech-to-text's fallback, the default system voice and the Mac language named in Settings follow, never elfhub's own language).
+  else the any-application value, never `Locale.preferredLanguages`) and `MacLanguage` (`speechLocale`: with System chosen, the
+  localization elfhub runs in plus the Mac's region, as before the picker; with a language picked, the Mac's own first language with its
+  region; Apple speech-to-text's fallback, the default system voice and the Mac language named in Settings follow it).
 - **`AppLanguageSettingsRow.swift`** (~170 lines) — Settings › General's Language row (first in General), also inline on What's new's
   language page: a menu (System shown as "Same as this Mac (…)", each language in its own name); once the choice differs from this launch,
   "elfhub will use … after it relaunches" with Relaunch now (`AppLanguageRelaunchLine`, rechecked once a second: disabled with the reason
@@ -122,7 +124,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   update opens Sparkle's own window (Install and Relaunch), else starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path
   as arguments, never in the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, once more after 0.5 s if that fails, and
   quits; when the helper can't start elfhub stays open with `helperCouldNotStartMessage`; two copies never run at once).
-- **`WhatsNew.swift`** (~710 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
+- **`WhatsNew.swift`** (~815 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
   `WhatsNewPresentationPolicy` (`releasesToShow`: none before onboarding, else the releases newer than the last seen and not newer than the
@@ -132,8 +134,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it, `WhatsNewPresentation` (one showing: releases newest first, its pages, its reason — after an update, reopened, or a developer
   preview, which `marksSeenWhenClosed` never), `WhatsNewQuietMomentFacts` (setup complete, no tour, reply, push-to-talk, hands-free,
   screen work or other sheet; built from `AppRelaunchAvailability`), `WhatsNewActionHost` (where a page's button leads, as closures) and
-  `WhatsNewWalkProgress` / `WhatsNewProgressStore` (`whatsNewWalkProgress`: a walk left part way — its releases and the page to open at,
-  and whether it opens again by itself after elfhub's own relaunch) and `WhatsNewPresenter` (owned by `CompanionManager.whatsNewPresenter`:
+  `WhatsNewWalkProgress` / `WhatsNewProgressStore` (`whatsNewWalkProgress`: a walk left part way — its releases, the page to open at, how
+  it began (a reopened walk is kept though its release was seen), and whether it opens again by itself after elfhub's own relaunch,
+  cleared when that relaunch failed) and `WhatsNewPresenter` (owned by `CompanionManager.whatsNewPresenter`:
   the releases found unseen at launch, shown once at a quiet moment, less any seen since; a saved walk (`savedWalk`, the sidebar's
   "Continue What's new") replaces them unless a newer release came out; `reopen`, `preview` (from any page) close an open sheet first;
   `close` (Skip, Done, Esc) ends the walk and records its newest version seen unless it was a preview; a page's button (`perform`, routed
@@ -243,8 +246,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
-- **`DeveloperMode.swift`** (~165 lines) — Developer mode's rules: `DeveloperModeAvailability` (dev builds always, the published app
-  only with the hidden switch `developerModeEnabled`, never the unit-test host), `DeveloperPage`, `OnboardingDeveloperPreview` (start at a
+- **`DeveloperMode.swift`** (~190 lines) — Developer mode's rules: `DeveloperModeAvailability` (dev builds always, the published app
+  only with the hidden switch `developerModeEnabled`, never the unit-test host; where the onboarding preview's Leave goes and what the
+  detail pane shows when Developer mode went away: the chat), `DeveloperPage`, `OnboardingDeveloperPreview` (start at a
   step, Leave restores onboarding done and the resume step, also at launch after a quit) and `DeveloperWhatsNewTools` (the versions to
   pretend an update from).
 - **`DeveloperPanelViews.swift`** (~410 lines) — Developer mode's pages (`DeveloperPanelPage`: What's new, Onboarding, Tour, Language,

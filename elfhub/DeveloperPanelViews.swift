@@ -9,6 +9,7 @@
 //  Settings' page and row look. Every button changes only what it names.
 //
 
+import Combine
 import SwiftUI
 
 struct DeveloperPanelPage: View {
@@ -76,10 +77,15 @@ private struct DeveloperWhatsNewContent: View {
 
             SettingsSection(
                 title: String(localized: "What it remembers", comment: "Developer mode › What's new: section title."),
-                caption: String(
-                    localized: "This build shows What's new as version \(currentVersion).",
-                    comment: "Developer mode › What's new: caption; the version What's new works from."
-                )
+                caption: recordsAreWritable
+                    ? String(
+                        localized: "This build shows What's new as version \(currentVersion).",
+                        comment: "Developer mode › What's new: caption; the version What's new works from."
+                    )
+                    : String(
+                        localized: "With the published id at version 0.0.0, this build keeps no records.",
+                        comment: "Developer mode › What's new: caption when this build may not save What's new's records; its buttons are off."
+                    )
             ) {
                 SettingsLabeledRow(
                     title: String(localized: "Last seen", comment: "Developer mode › What's new: row title; the last version recorded as seen."),
@@ -89,7 +95,8 @@ private struct DeveloperWhatsNewContent: View {
                         whatsNewPresenter.markCurrentVersionSeenForDeveloperMode(currentVersion: currentVersion)
                         readRecords()
                     }
-                    .pointerCursor()
+                    .disabled(!recordsAreWritable)
+                    .pointerCursor(isEnabled: recordsAreWritable)
                 }
                 SettingsRowDivider()
                 SettingsLabeledRow(
@@ -121,7 +128,8 @@ private struct DeveloperWhatsNewContent: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .pointerCursor()
+                    .disabled(!recordsAreWritable)
+                    .pointerCursor(isEnabled: recordsAreWritable)
                 }
                 SettingsRowDivider()
                 SettingsLabeledRow(
@@ -146,6 +154,17 @@ private struct DeveloperWhatsNewContent: View {
             }
         }
         .onAppear(perform: readRecords)
+        // The sheet's Skip, Done, Esc or a page's button change the records;
+        // read on the next turn of the run loop, since @Published announces
+        // the change before the records are written.
+        .onReceive(whatsNewPresenter.$presentation.receive(on: RunLoop.main)) { _ in readRecords() }
+    }
+
+    /// A 0.0.0 build with the published id writes no records
+    /// (`WhatsNewRecordKeeping.recordsAreWritable`), so the buttons that set
+    /// them are off.
+    private var recordsAreWritable: Bool {
+        whatsNewPresenter.seenStore.recordsAreWritable
     }
 
     private func releaseRow(_ release: WhatsNewRelease) -> some View {

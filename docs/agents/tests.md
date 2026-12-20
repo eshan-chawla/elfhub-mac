@@ -194,10 +194,13 @@ One entry per test file, with what it covers.
   removes the key, reads only its own domain (not the Mac's global AppleLanguages), a regional code reads as its language, an unknown one
   as System, so is a non-list or empty value; a relaunch is needed only when the choice's language differs from the running one; System
   follows macOS's own matching — "hi-Latn" isn't Hindi, no languages is English; the Mac's languages come from the global domain, then the
-  any-application value; `MacLanguage` gives speech the Mac's language with its region).
+  any-application value; `MacLanguage` gives speech the Mac's language with its region; with
+  System chosen a German Mac keeps English speech with its region, a Spanish Mac gets Spanish, and Español picked on an English Mac
+  leaves speech English).
 - `AppRelaunchAvailabilityTests` (each of the seven running things holds Relaunch now back with its own reason, screen work named first;
   the relaunch command waits for the process, then opens the app, with the id and path as arguments, never in the script, and tries the
-  open once more; a waiting Sparkle update is handed to Sparkle's window instead; a helper that can't start leaves elfhub open; the reasons and the
+  open once more; a waiting Sparkle update is handed to Sparkle's window instead; a helper that can't start leaves elfhub open and the walk no longer reopens by itself; the walk is saved before Sparkle's window or
+  the helper; the reasons and the
   relaunch line stay within 14 words in en, es and hi).
 - `AppVersionTests` (dotted numbers read, anything else none, "0.3" equals "0.3.0", each part compared as a number, 0.0.0 is a
   development build)
@@ -219,7 +222,9 @@ One entry per test file, with what it covers.
   it (nothing when not writable); a page's button pauses at the next page, on the last page it ends; Skip, Done, Esc or the row's Done
   end it, recorded seen; a saved walk is the way back at the next launch, no sheet by itself; one seen since or past a newer release is
   forgotten; a relaunch from the language page opens again at the next page once; previews never write progress; onboarding's end
-  forgets it; the sheet going away pauses it)
+  forgets it; the sheet going away pauses it, even before its onAppear when no other sheet is up; a walk the user reopened is kept
+  though seen, dropped for a newer release, and its relaunch reopens it once; a relaunch from the last page ends the walk; a failed
+  relaunch keeps the walk but not its reopening; a walk saved without its reason reads as an update's)
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test
@@ -1136,7 +1141,9 @@ One entry per test file, with what it covers.
   pages; a preview from any page never changes the seen version or progress; "Pretend I updated from…" sets the seen version back or
   removes it, forgets a walk, writes nothing in a read-only build; the versions offered; Check now runs the real check (busy moments and
   before onboarding hold it) and brings back a saved walk as the row; Mark current as seen; the onboarding preview's start, Leave and
-  Finish; the tour's Reset progress, never while it runs)
+  Finish; Leave opens the Onboarding page only while Developer mode is there, else the chat, and the detail pane falls back likewise;
+  the sidebar footer's Continue What's new and Developer rows (`SidebarFooterRowVisibility`); the manager's start undoing a preview a
+  quit left running; the tour's Reset progress, never while it runs)
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
   pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
   80 characters with their longer text behind `subtitleInfo`)

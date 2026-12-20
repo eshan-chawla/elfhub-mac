@@ -337,6 +337,34 @@ struct WhatsNewWalkProgress: Codable, Equatable {
     /// Saved just before elfhub relaunched itself (a new language): the walk
     /// opens again by itself at the next launch's quiet moment, once.
     var opensAgainAfterRelaunch = false
+    /// How the walk began: one the user reopened (Settings, Support) is kept
+    /// at the next launch even though its release was seen already.
+    var reason: WhatsNewPresentation.Reason = .afterUpdate
+
+    init(
+        releaseVersions: [String],
+        nextPageIndex: Int,
+        opensAgainAfterRelaunch: Bool = false,
+        reason: WhatsNewPresentation.Reason = .afterUpdate
+    ) {
+        self.releaseVersions = releaseVersions
+        self.nextPageIndex = nextPageIndex
+        self.opensAgainAfterRelaunch = opensAgainAfterRelaunch
+        self.reason = reason
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case releaseVersions, nextPageIndex, opensAgainAfterRelaunch, reason
+    }
+
+    /// A walk saved before the reason was kept reads as an update's.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        releaseVersions = try container.decode([String].self, forKey: .releaseVersions)
+        nextPageIndex = try container.decode(Int.self, forKey: .nextPageIndex)
+        opensAgainAfterRelaunch = try container.decodeIfPresent(Bool.self, forKey: .opensAgainAfterRelaunch) ?? false
+        reason = try container.decodeIfPresent(WhatsNewPresentation.Reason.self, forKey: .reason) ?? .afterUpdate
+    }
 }
 
 /// Keeps `WhatsNewWalkProgress` in UserDefaults, beside the seen version
@@ -374,7 +402,7 @@ struct WhatsNewProgressStore {
 /// One showing of the What's new sheet.
 struct WhatsNewPresentation: Identifiable, Equatable {
     /// How the sheet came to open.
-    enum Reason: Equatable {
+    enum Reason: String, Codable, Equatable {
         /// At a quiet moment after an update: the releases the user hasn't seen.
         case afterUpdate
         /// The user opened it again (Settings › General, Support).
@@ -482,9 +510,10 @@ final class WhatsNewPresenter: ObservableObject {
     private(set) var pendingReleases: [WhatsNewRelease]
     let seenStore: WhatsNewSeenStore
     let progressStore: WhatsNewProgressStore
-    /// The presentation the sheet last appeared with. While SwiftUI swaps
-    /// one presentation for another it may report the old sheet gone; that
-    /// must not close the new one.
+    /// The presentation the sheet last appeared with, until that sheet is
+    /// fully dismissed with nothing replacing it. While SwiftUI swaps one
+    /// presentation for another it may report the old sheet gone; that must
+    /// not close the new one.
     private(set) var presentationIdentifierOnScreen: UUID?
     /// The page the open sheet shows, counted from 0.
     private(set) var shownPageIndex = 0
@@ -507,8 +536,9 @@ final class WhatsNewPresenter: ObservableObject {
     }
 
     /// A walk saved at an earlier launch becomes the sidebar's row, unless
-    /// it was seen since, its pages are gone, or a newer release came out
-    /// (whose own sheet then shows as usual).
+    /// it was seen since (a walk the user reopened was seen before it began,
+    /// so that doesn't count for it), its pages are gone, or a newer release
+    /// came out (whose own sheet then shows as usual).
     private func restoreSavedWalk(catalog: [WhatsNewRelease]) {
         guard var walkProgress = progressStore.load() else { return }
         let walkReleases = WhatsNewPresentationPolicy.releases(withVersions: walkProgress.releaseVersions, catalog: catalog)
@@ -518,12 +548,12 @@ final class WhatsNewPresenter: ObservableObject {
         let newestPendingAppVersion = WhatsNewPresentationPolicy.newestVersion(of: pendingReleases).flatMap(AppVersion.init)
         guard let newestWalkAppVersion,
               walkProgress.nextPageIndex >= 0, walkProgress.nextPageIndex < walkPageCount,
-              lastSeenAppVersion.map({ newestWalkAppVersion > $0 }) ?? true,
+              walkProgress.reason == .reopenedByUser || (lastSeenAppVersion.map({ newestWalkAppVersion > $0 }) ?? true),
               newestPendingAppVersion.map({ $0 <= newestWalkAppVersion }) ?? true else {
             progressStore.clear()
             return
         }
-        savedWalk = WhatsNewPresentation(releases: walkReleases, reason: .afterUpdate, startPageIndex: walkProgress.nextPageIndex)
+        savedWalk = WhatsNewPresentation(releases: walkReleases, reason: walkProgress.reason, startPageIndex: walkProgress.nextPageIndex)
         // The walk covers what waits: the row is the way back, not a new sheet.
         pendingReleases = []
         if walkProgress.opensAgainAfterRelaunch {
@@ -609,26 +639,51 @@ final class WhatsNewPresenter: ObservableObject {
         presentationIdentifierOnScreen = presentationIdentifier
     }
 
+    /// The sheet was dismissed (onDismiss). With nothing replacing it, no
+    /// sheet is on screen any more, so the next one's going away counts even
+    /// before its onAppear ran.
+    func noteSheetDismissed() {
+        guard presentation == nil else { return }
+        presentationIdentifierOnScreen = nil
+    }
+
     /// SwiftUI reported the sheet gone (its binding was set to nil) without
     /// Skip, Done or Esc: the walk pauses on its page, but only when the
-    /// sheet that went away is the one open now, never the one replacing it.
+    /// sheet that went away is the one open now — the one that appeared, or,
+    /// when no other sheet is on screen, one whose onAppear hasn't run yet —
+    /// never the one replacing it.
     func closeBecauseTheSheetWentAway() {
-        guard let presentation, presentation.id == presentationIdentifierOnScreen else { return }
+        guard let presentation else { return }
+        guard presentationIdentifierOnScreen == nil || presentation.id == presentationIdentifierOnScreen else { return }
         pauseTheWalk(resumingAtPageIndex: shownPageIndex)
     }
 
     /// "Relaunch now" from the language page: the walk is saved to open
-    /// again by itself after the relaunch, at the page after this one. The
-    /// sheet stays as it is (if the relaunch fails, nothing changed).
+    /// again by itself after the relaunch, at the page after this one; from
+    /// the last page the walk is over, recorded seen. The sheet stays as it
+    /// is until elfhub quits.
     func saveWalkBeforeRelaunch() {
         guard let presentation, presentation.marksSeenWhenClosed else { return }
         let nextPageIndex = shownPageIndex + 1
-        guard nextPageIndex < presentation.shownPages.count else { return }
+        guard nextPageIndex < presentation.shownPages.count else {
+            recordSeenAndForgetTheWalk(newestShownVersion: WhatsNewPresentationPolicy.newestVersion(of: presentation.releases))
+            return
+        }
         progressStore.save(WhatsNewWalkProgress(
             releaseVersions: presentation.releases.map(\.version),
             nextPageIndex: nextPageIndex,
-            opensAgainAfterRelaunch: true
+            opensAgainAfterRelaunch: true,
+            reason: presentation.reason
         ))
+    }
+
+    /// "Relaunch now" didn't relaunch (its helper couldn't start): the saved
+    /// walk stays, to continue from the row, but no longer opens by itself
+    /// at the next launch.
+    func noteRelaunchFailed() {
+        guard var walkProgress = progressStore.load(), walkProgress.opensAgainAfterRelaunch else { return }
+        walkProgress.opensAgainAfterRelaunch = false
+        progressStore.save(walkProgress)
     }
 
     /// Onboarding finished (a new install, or onboarding redone): this
@@ -728,7 +783,8 @@ final class WhatsNewPresenter: ObservableObject {
         presentation = nil
         progressStore.save(WhatsNewWalkProgress(
             releaseVersions: pausedPresentation.releases.map(\.version),
-            nextPageIndex: nextPageIndex
+            nextPageIndex: nextPageIndex,
+            reason: pausedPresentation.reason
         ))
         savedWalk = WhatsNewPresentation(releases: pausedPresentation.releases, reason: pausedPresentation.reason, startPageIndex: nextPageIndex)
     }

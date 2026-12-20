@@ -137,7 +137,9 @@
   walk at the next page (on the last page it ends it); another sheet or the sheet going away pause it on its page. A paused walk
   (`WhatsNewProgressStore`, `whatsNewWalkProgress`) is the sidebar's "Continue What's new · 4 of 9" above Support (context menu "Done
   with What's new" ends it); the after-update sheet doesn't come back by itself while it waits, except once after elfhub's own relaunch
-  from the language page, at the page after it. Settings › General and Support reopen a release from page 1. The test host uses a
+  from the language page, at the page after it (from its last page the walk ends, recorded seen; a relaunch that failed leaves only the
+  row). Settings › General and Support reopen a release from page 1; such a walk, paused, stays the row though its release was seen,
+  until a newer release waits. The test host uses a
   throwaway suite, and a 0.0.0 build with the published bundle id writes no records. What's new never sends anything: Try it only puts
   its (English) example in the composer (a new chat unless words are typed there), unsent; other buttons open a Settings page, an elfhub link or the tour, and setup steps
   (the app language, reloading the browser extension) sit inline on their page. Previews (Developer mode) record neither seen nor progress.
@@ -152,9 +154,11 @@
   published app only after the hidden switch (About elfhub, Option-click the version line, a small confirmation;
   `developerModeEnabled`); never in the unit-test host. Pages: What's new (preview any release from any page — previews record
   nothing; last seen version and walk in progress; "Pretend I updated from…" sets the seen version back or removes it; Mark current as
-  seen; Check now recomputes what waits and runs the real quiet-moment check), Onboarding (the welcome to look at; the real onboarding
+  seen; Check now recomputes what waits and runs the real quiet-moment check; in a build that keeps no records the page says so and
+  those buttons are off; it re-reads the records whenever the sheet opens or closes), Onboarding (the welcome to look at; the real onboarding
   in place from a step, with a "Developer preview · Leave" bar — `OnboardingDeveloperPreview` records the resume step, and Leave, or
-  the next launch after a quit mid-preview, puts onboarding back as done; steps save real settings), Tour (Start, Resume, Reset
+  the next launch after a quit mid-preview, puts onboarding back as done, Leave then showing the Onboarding page, or the chat if
+  Developer mode went away meanwhile; steps save real settings), Tour (Start, Resume, Reset
   progress), Language (chosen and shown language, the localizations, Xcode's pseudo-languages) and About this build (version, build,
   bundle id, Sparkle on or off). It adds no network request and changes only what its buttons name.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
@@ -3693,9 +3697,11 @@
   next launch; "Relaunch now" shows only when the choice differs from the running language, never relaunches by itself, and is disabled,
   with the reason, during screen work, a reply or push-to-talk, hands-free, a Dictate take, a model download, a running background task
   or the tour (`AppRelaunchAvailability`); `AppRelauncher` quits and a helper opens the app once this copy has ended (or, when Sparkle has
-  an update waiting for the quit, Sparkle's own window for it opens: Install and Relaunch). Spoken words and speech-to-text don't follow it: Apple
-  speech-to-text's fallback language, the default system voice and the Mac language Settings names come from the Mac's own languages
-  (`MacLanguage`), never from `Locale.current`, whose language is the one elfhub runs in. Their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
+  an update waiting for the quit, Sparkle's own window for it opens: Install and Relaunch). Spoken words and speech-to-text don't follow a chosen language:
+  Apple speech-to-text's fallback language, the default system voice and the Mac language Settings names come from `MacLanguage` —
+  while the choice is System, the localization elfhub runs in with the Mac's region, exactly as before the picker (a German Mac keeps
+  English speech, as in 0.2.0; a Spanish Mac gets Spanish); after the user picked a language, the Mac's own first language with its
+  region (Español picked on an English Mac leaves speech English), never `Locale.current`. Their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
   <language> <file.json>…` merges a translator's JSON (value, plural forms or a substitution per key) into a catalog, refusing renamed
   keys, a shape that doesn't match the English's variation (a plural for a plain key included) and differing specifiers (in every
   plural variant, which may not leave its count out, and each substitution variant exactly one `%arg`); `--self-test` checks those

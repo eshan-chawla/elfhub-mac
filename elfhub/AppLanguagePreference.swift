@@ -219,12 +219,39 @@ nonisolated struct AppLanguagePreferenceStore {
     }
 }
 
-/// The Mac's own language, for what follows the Mac rather than elfhub's
-/// text: Apple's speech-to-text when no language is chosen, the default
-/// system voice, the Mac's language named in Settings. `Locale.current`
-/// takes its language from the localization elfhub runs in, so after
-/// choosing Español it would make those Spanish too.
+/// The language for what follows the Mac rather than elfhub's text: Apple's
+/// speech-to-text when no language is chosen, the default system voice, the
+/// Mac's language named in Settings. While elfhub's language is System this
+/// is exactly what it was before the picker (`Locale.current`: the
+/// localization elfhub runs in, with the Mac's region — so a German Mac
+/// keeps the English recognizer and voice it had in 0.2.0). Only after the
+/// user picked a language for elfhub does it take the Mac's own first
+/// language instead, so choosing Español on an English Mac doesn't make
+/// speech Spanish.
 nonisolated enum MacLanguage {
+    /// The speech and voice default for an app-language choice. System: the
+    /// localization elfhub runs in with the Mac's region. A chosen language:
+    /// the Mac's own first language (`locale(systemPreferredLanguages:regionCode:)`).
+    static func speechLocale(
+        appLanguageChoice: AppLanguageChoice,
+        availableLocalizationCodes: [String],
+        systemPreferredLanguages: [String],
+        regionCode: String?
+    ) -> Locale {
+        switch appLanguageChoice {
+        case .localization:
+            return locale(systemPreferredLanguages: systemPreferredLanguages, regionCode: regionCode)
+        case .system:
+            let runningLocalizationCode = AppLanguageCatalog.effectiveLocalizationCode(
+                for: .system,
+                availableLocalizationCodes: availableLocalizationCodes,
+                systemPreferredLanguages: systemPreferredLanguages
+            )
+            guard let regionCode, !regionCode.isEmpty else { return Locale(identifier: runningLocalizationCode) }
+            return Locale(identifier: "\(runningLocalizationCode)-\(regionCode)")
+        }
+    }
+
     /// The first of the Mac's languages, with this Mac's region when that
     /// language names none (US English when the Mac lists no language).
     static func locale(systemPreferredLanguages: [String], regionCode: String?) -> Locale {
@@ -237,16 +264,19 @@ nonisolated enum MacLanguage {
         return Locale(identifier: "\(firstLanguageTag)-\(regionCode)")
     }
 
-    /// This Mac's: its language order, and the region from its settings
-    /// (the region doesn't follow elfhub's language).
+    /// This Mac's, for elfhub's saved choice: its language order, and the
+    /// region from its settings (the region doesn't follow elfhub's language).
     static var currentLocale: Locale {
-        locale(
+        let appLanguageStore = AppLanguagePreferenceStore.forThisApp()
+        return speechLocale(
+            appLanguageChoice: appLanguageStore.currentChoice,
+            availableLocalizationCodes: appLanguageStore.availableLocalizationCodes,
             systemPreferredLanguages: AppLanguagePreferenceStore.systemPreferredLanguages(),
             regionCode: Locale.current.region?.identifier
         )
     }
 
-    /// The Mac's language code ("en", "es", "hi").
+    /// The speech and voice language code ("en", "es", "hi").
     static var currentLanguageCode: String {
         currentLocale.language.languageCode?.identifier ?? "en"
     }

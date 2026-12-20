@@ -102,7 +102,13 @@ struct AppLanguageSettingsRow: View {
             }
         }
         .onAppear { readSavedChoice() }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+        // Defaults change often (every setting elfhub saves): a burst of
+        // changes is read once, a moment after the last, and the row's state
+        // changes only when what it shows did.
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+        ) { _ in
             readSavedChoice()
         }
     }

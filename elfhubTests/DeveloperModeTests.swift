@@ -52,6 +52,51 @@ struct DeveloperModeTests {
         #expect(mainAppNavigation.selectedSection == .elf("juniper"))
     }
 
+    // MARK: - Review rulings (WN5): where Leave goes, the detail pane, the sidebar rows
+
+    @Test func leavingTheOnboardingPreviewOpensItsPageOnlyWhileDeveloperModeIsThere() {
+        #expect(DeveloperModeAvailability.sectionAfterLeavingOnboardingPreview(isDeveloperModeAvailable: true) == .developer(.onboarding))
+        #expect(DeveloperModeAvailability.sectionAfterLeavingOnboardingPreview(isDeveloperModeAvailable: false) == .chat)
+    }
+
+    @Test func theDetailPaneFallsBackToTheChatWhenDeveloperModeIsGone() {
+        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .developer(.tour), isDeveloperModeAvailable: true) == .developer(.tour))
+        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .developer(.tour), isDeveloperModeAvailable: false) == .chat)
+        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .settings(.general), isDeveloperModeAvailable: false) == .settings(.general))
+        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .elf("juniper"), isDeveloperModeAvailable: false) == .elf("juniper"))
+    }
+
+    @Test func theSidebarsFooterRowsShowOnlyWhenTheyCanBeUsed() {
+        let savedWalk = WhatsNewPresentation(releases: [Self.release("0.3.0", pageCount: 4)], reason: .afterUpdate, startPageIndex: 2)
+        // Continue What's new: a walk left part way, setup done, no What's new sheet open.
+        #expect(SidebarFooterRowVisibility.whatsNewWalkToContinue(savedWalk: savedWalk, isSetupComplete: true, isWhatsNewSheetOpen: false) == savedWalk)
+        #expect(SidebarFooterRowVisibility.whatsNewWalkToContinue(savedWalk: savedWalk, isSetupComplete: false, isWhatsNewSheetOpen: false) == nil)
+        #expect(SidebarFooterRowVisibility.whatsNewWalkToContinue(savedWalk: savedWalk, isSetupComplete: true, isWhatsNewSheetOpen: true) == nil)
+        #expect(SidebarFooterRowVisibility.whatsNewWalkToContinue(savedWalk: nil, isSetupComplete: true, isWhatsNewSheetOpen: false) == nil)
+        // Developer: setup done and Developer mode there.
+        #expect(SidebarFooterRowVisibility.showsDeveloperRow(isSetupComplete: true, isDeveloperModeAvailable: true))
+        #expect(!SidebarFooterRowVisibility.showsDeveloperRow(isSetupComplete: false, isDeveloperModeAvailable: true))
+        #expect(!SidebarFooterRowVisibility.showsDeveloperRow(isSetupComplete: true, isDeveloperModeAvailable: false))
+    }
+
+    @Test func startingTheManagerUndoesAnOnboardingPreviewLeftByAQuit() {
+        let userDefaultsSuiteName = "elfhub-tests-developer-mode-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let throwawayUserDefaults = UserDefaults(suiteName: userDefaultsSuiteName)!
+        throwawayUserDefaults.set(true, forKey: OnboardingDeveloperPreview.hasCompletedOnboardingDefaultsKey)
+        let onboardingDeveloperPreview = OnboardingDeveloperPreview(userDefaults: throwawayUserDefaults)
+        #expect(onboardingDeveloperPreview.start(atStep: .browser))
+
+        let companionManager = CompanionManager.shared
+        #expect(companionManager.undoOnboardingDeveloperPreviewLeftRunning(onboardingDeveloperPreview))
+
+        #expect(!companionManager.isOnboardingDeveloperPreviewRunning)
+        #expect(!onboardingDeveloperPreview.isRunning)
+        #expect(throwawayUserDefaults.bool(forKey: OnboardingDeveloperPreview.hasCompletedOnboardingDefaultsKey))
+        // Nothing left to undo the next time.
+        #expect(!companionManager.undoOnboardingDeveloperPreviewLeftRunning(onboardingDeveloperPreview))
+    }
+
     // MARK: - What's new
 
     private static func release(_ version: String, pageCount: Int) -> WhatsNewRelease {
