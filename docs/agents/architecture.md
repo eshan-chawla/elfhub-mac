@@ -138,7 +138,15 @@
   (`WhatsNewProgressStore`, `whatsNewWalkProgress`) is the sidebar's "Continue What's new · 4 of 9" above Support (context menu "Done
   with What's new" ends it); the after-update sheet doesn't come back by itself while it waits, except once after elfhub's own relaunch
   from the language page, at the page after it. Settings › General and Support reopen a release from page 1. The test host uses a
-  throwaway suite, and a 0.0.0 build with the published bundle id writes no records.
+  throwaway suite, and a 0.0.0 build with the published bundle id writes no records. What's new never sends anything: Try it only puts
+  its (English) example in the composer (a new chat unless words are typed there), unsent; other buttons open a Settings page, an elfhub link or the tour, and setup steps
+  (the app language, reloading the browser extension) sit inline on their page. Previews (Developer mode) record neither seen nor progress.
+- **Release checklist: What's new**: every release from 0.3.0 (`WhatsNewCatalog.firstVersionWithWhatsNew`) either adds a
+  `WhatsNewRelease` to `WhatsNewCatalog.releases` (newest last; about seven pages drawn from its release notes, at most
+  `WhatsNewPresentationPolicy.maximumPagesShownAtOnce`; titles and bodies translated like every string; a new kind of setup goes in
+  `WhatsNewSetupStep`) or lists its version in `WhatsNewCatalog.releasesWithoutPages` (a patch release with nothing to walk through).
+  `WhatsNewCatalogTests` fails a `release-notes/v<version>.md` from 0.3.0 on with neither, and `scripts/release.sh` stops before building
+  when `WhatsNewCatalog.swift` names the version in neither place. Check the pages with Developer mode › What's new › Preview.
 - **Developer mode** (`DeveloperMode.swift`, `DeveloperPanelViews.swift`): a sidebar mode like Settings (`MainAppSection.developer`,
   a hammer "Developer" row above Support; Back returns to `lastMainSection`), always there in Xcode and contributor builds and in the
   published app only after the hidden switch (About elfhub, Option-click the version line, a small confirmation;
