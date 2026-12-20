@@ -253,6 +253,59 @@ RELEASE_NOTES_SNAPSHOT="$(mktemp -t elfhub-release-notes)"
 trap 'rm -f "${RELEASE_NOTES_SNAPSHOT}"' EXIT
 cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_SNAPSHOT}"
 
+# Every release from 0.3.0 on walks people who update through what changed
+# (What's new), or says it has nothing to walk through (a patch release).
+# WhatsNewCatalogTests checks the same thing against release-notes/; this
+# stops a release whose version the catalog names in neither place.
+WHATS_NEW_CATALOG_FILE="${PROJECT_DIR}/elfhub/WhatsNewCatalog.swift"
+if [ ! -f "${WHATS_NEW_CATALOG_FILE}" ]; then
+    echo "❌ ${WHATS_NEW_CATALOG_FILE} is missing, so the script can't check v${MARKETING_VERSION}'s What's new."
+    exit 1
+fi
+# Read from the catalog itself (WhatsNewCatalog.firstVersionWithWhatsNew).
+FIRST_VERSION_WITH_WHATS_NEW=$(sed -n 's/.*static let firstVersionWithWhatsNew = "\([0-9][0-9.]*\)".*/\1/p' "${WHATS_NEW_CATALOG_FILE}" | head -1)
+if ! [[ "${FIRST_VERSION_WITH_WHATS_NEW}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "❌ Couldn't read WhatsNewCatalog.firstVersionWithWhatsNew from ${WHATS_NEW_CATALOG_FILE}."
+    exit 1
+fi
+is_version_at_least() {
+    local version_to_check="$1" minimum_version="$2"
+    local check_major check_minor check_patch minimum_major minimum_minor minimum_patch
+    IFS=. read -r check_major check_minor check_patch <<< "${version_to_check}"
+    IFS=. read -r minimum_major minimum_minor minimum_patch <<< "${minimum_version}"
+    if [ "$((10#${check_major}))" -ne "$((10#${minimum_major}))" ]; then
+        [ "$((10#${check_major}))" -gt "$((10#${minimum_major}))" ]; return
+    fi
+    if [ "$((10#${check_minor}))" -ne "$((10#${minimum_minor}))" ]; then
+        [ "$((10#${check_minor}))" -gt "$((10#${minimum_minor}))" ]; return
+    fi
+    [ "$((10#${check_patch}))" -ge "$((10#${minimum_patch}))" ]
+}
+if is_version_at_least "${MARKETING_VERSION}" "${FIRST_VERSION_WITH_WHATS_NEW}"; then
+    # A release entry: WhatsNewRelease(version: "<version>", pages: …).
+    HAS_WHATS_NEW_PAGES=false
+    if grep -qF "WhatsNewRelease(version: \"${MARKETING_VERSION}\"" "${WHATS_NEW_CATALOG_FILE}"; then
+        HAS_WHATS_NEW_PAGES=true
+    fi
+    # Or listed in releasesWithoutPages: from its declaration to the first "]".
+    IS_LISTED_WITHOUT_PAGES=false
+    if awk '/static let releasesWithoutPages/ { inside = 1 } inside { print } inside && /\]/ { exit }' "${WHATS_NEW_CATALOG_FILE}" \
+        | grep -qF "\"${MARKETING_VERSION}\""; then
+        IS_LISTED_WITHOUT_PAGES=true
+    fi
+    if [ "${HAS_WHATS_NEW_PAGES}" = false ] && [ "${IS_LISTED_WITHOUT_PAGES}" = false ]; then
+        echo "❌ v${MARKETING_VERSION} has no What's new in elfhub/WhatsNewCatalog.swift."
+        echo "   Add its pages to WhatsNewCatalog.releases (see \"Release checklist: What's new\" in docs/agents/architecture.md),"
+        echo "   or, for a patch release with nothing to walk through, add \"${MARKETING_VERSION}\" to WhatsNewCatalog.releasesWithoutPages."
+        exit 1
+    fi
+    if [ "${HAS_WHATS_NEW_PAGES}" = true ]; then
+        echo "   ✅ What's new has pages for v${MARKETING_VERSION}"
+    else
+        echo "   ✅ v${MARKETING_VERSION} is listed as a release without What's new pages"
+    fi
+fi
+
 # Sparkle's tools come from the Sparkle package, checked out into
 # ${SOURCE_PACKAGES_DIR}; resolving is quick once it's there.
 echo "🔑 Checking the Sparkle signing key..."

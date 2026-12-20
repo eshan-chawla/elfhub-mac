@@ -73,6 +73,13 @@ they become the GitHub Release text and the app's update window. The script stop
 file is missing or empty, for `--local` runs too, since a local build's appcast is what gets published. To use
 notes kept elsewhere, set `ELFHUB_RELEASE_NOTES_FILE=<path to a markdown file>`.
 
+Every release from 0.3.0 on also needs its What's new, the pages people see once after they update: an entry
+in `WhatsNewCatalog.releases` (`elfhub/WhatsNewCatalog.swift`), or, for a patch release with nothing to walk
+through, its version in `WhatsNewCatalog.releasesWithoutPages`. The script stops before building when the
+catalog names the version in neither place (`WhatsNewCatalogTests` checks the same against `release-notes/`).
+"Release checklist: What's new" in `docs/agents/architecture.md` says how to write the pages; preview them in a
+dev build's Developer › What's new.
+
 The signing team comes from `Config/Local.xcconfig` (see `Config/Local.xcconfig.example`).
 The bundle id is always the published `com.elfhub.os` — the script passes it on the
 `xcodebuild` command line, so the id your Xcode builds use (e.g. `com.elfhub.os.dev`
@@ -127,6 +134,7 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
 - **Source checks**: The script refuses to run with uncommitted changes or a commit that isn't on GitHub, and tags the exact commit it built (`--local` prints the `git tag` and `gh release create … --verify-tag` commands, with the full commit hash).
 - **Build numbers only go up**: An explicit build number at or below the latest release's is refused.
 - **Release notes required**: No `release-notes/v<version>.md` (or `ELFHUB_RELEASE_NOTES_FILE`), or an empty one, stops the script before building.
+- **What's new required**: A version from 0.3.0 on that `elfhub/WhatsNewCatalog.swift` neither has pages for (`WhatsNewRelease(version: "<version>", …)`) nor lists in `releasesWithoutPages` stops the script before building.
 - **Confirmation prompt**: Shows the version, build, and previous release before proceeding. Press `y` to continue.
 
 ### What it does
