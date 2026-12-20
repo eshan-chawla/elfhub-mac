@@ -53,8 +53,23 @@ struct WhatsNewSheet: View {
         .frame(minHeight: 460)
         .background(DS.Colors.background)
         .tint(DS.Colors.controlTint)
-        // Esc closes it on every page, the last one (which has no Skip) too.
+        // Esc closes it on every page, the last one (which has no Skip) too:
+        // a hidden Cancel button, and the exit command for when a control
+        // inside the page has the keyboard.
+        .background {
+            Button("", action: onClose)
+                .keyboardShortcut(.cancelAction)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        }
         .onExitCommand(perform: onClose)
+        // VoiceOver hears the new page's title: the page swaps in place, so
+        // nothing else would tell it the page changed.
+        .onChange(of: shownPageIndex) { _, newShownPageIndex in
+            guard shownPages.indices.contains(newShownPageIndex) else { return }
+            AccessibilityNotification.Announcement(shownPages[newShownPageIndex].page.title).post()
+        }
     }
 
     private func header(for shownPage: WhatsNewPresentation.ShownPage) -> some View {
@@ -74,7 +89,6 @@ struct WhatsNewSheet: View {
             if !isOnLastPage {
                 Button(String(localized: "Skip", comment: "What's new sheet: closes it before the last page.")) { onClose() }
                     .dsGhostButtonStyle(size: .small)
-                    .keyboardShortcut(.cancelAction)
                     .pointerCursor()
             }
         }
@@ -136,13 +150,14 @@ private struct WhatsNewPageView: View {
                     .font(DS.Typography.headingMedium)
                     .foregroundColor(DS.Colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Text(shownPage.page.body)
                     .font(DS.Typography.body)
                     .foregroundColor(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let setupStep {
-                WhatsNewSetupStepView(setupStep: setupStep, companionManager: companionManager)
+                WhatsNewSetupStepView(setupStep: setupStep, companionManager: companionManager, onAction: onAction)
             }
             if !buttonActions.isEmpty {
                 HStack(spacing: DS.Spacing.sm) {
@@ -189,16 +204,17 @@ private struct WhatsNewPageDots: View {
 private struct WhatsNewSetupStepView: View {
     let setupStep: WhatsNewSetupStep
     let companionManager: CompanionManager
+    /// For a step's link to where the rest of its setup is.
+    let onAction: (WhatsNewAction) -> Void
 
     var body: some View {
         switch setupStep {
         case .appLanguage:
             WhatsNewAppLanguageStepView(companionManager: companionManager)
         case .reloadBrowserExtension:
-            // The same row as Settings › Tools and capabilities: whether the
-            // extension is connected, and Reload when the connected one is
-            // older than the version elfhub ships.
-            BrowserExtensionSettingsRow()
+            // Whether the extension is connected, and Reload for each browser
+            // it's connected from; never set up yet, a link to Settings.
+            BrowserExtensionReloadRow(onOpenSettings: { onAction(.openSettings(.tools)) })
         }
     }
 }

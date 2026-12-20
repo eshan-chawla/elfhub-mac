@@ -123,6 +123,9 @@ struct MainAppView: View {
     /// The Support sheet's "What's new in …" was pressed: What's new opens
     /// once Support has closed (one sheet at a time).
     @State private var opensWhatsNewAfterSupportCloses = false
+    /// What's new's sheet is up, or still going away. A window shows one
+    /// sheet at a time, so the other sheets wait for it (`waitsForWhatsNew`).
+    @State private var isWhatsNewSheetOnScreen = false
     /// The sidebar lists only Recents (the newest few chats) until "All
     /// chats" or "Search chats" opens the full list. Not remembered: every
     /// launch starts with the calm, short sidebar.
@@ -212,6 +215,22 @@ struct MainAppView: View {
             || companionManager.pendingKitImport != nil
     }
 
+    /// Another sheet asked to open while What's new is up or still going
+    /// away: it waits until What's new's sheet has gone (What's new steps
+    /// aside for it, `setAsideForAnotherSheet`).
+    private var waitsForWhatsNew: Bool {
+        whatsNewPresenter.presentation != nil || isWhatsNewSheetOnScreen
+    }
+
+    /// A sheet's binding that reads as closed while What's new is up, so
+    /// it opens once What's new's sheet has gone.
+    private func bindingWaitingForWhatsNew<Item>(_ binding: Binding<Item?>) -> Binding<Item?> {
+        Binding(
+            get: { waitsForWhatsNew ? nil : binding.wrappedValue },
+            set: { newValue in binding.wrappedValue = newValue }
+        )
+    }
+
     private func offerPendingWhatsNew() {
         companionManager.offerPendingWhatsNewAtQuietMoment(
             isSetupComplete: isSetupComplete && !showsPagesBeforeSetupForSnapshots,
@@ -260,7 +279,7 @@ struct MainAppView: View {
             chatViewModel.elfThreadToShowForTypedMessage = nil
         }
         // One Elf's settings, from its page's gear or the sidebar.
-        .sheet(item: $elfSettingsRequest) { elfSettingsRequest in
+        .sheet(item: bindingWaitingForWhatsNew($elfSettingsRequest)) { elfSettingsRequest in
             ElfSettingsSheet(
                 companionManager: companionManager,
                 elfIdentifier: elfSettingsRequest.elfIdentifier,
@@ -268,7 +287,10 @@ struct MainAppView: View {
                 onElfDeleted: { mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier)) }
             )
         }
-        .sheet(isPresented: $isShowingSupport, onDismiss: {
+        .sheet(isPresented: Binding(
+            get: { isShowingSupport && !waitsForWhatsNew },
+            set: { isPresented in isShowingSupport = isPresented }
+        ), onDismiss: {
             guard opensWhatsNewAfterSupportCloses else { return }
             opensWhatsNewAfterSupportCloses = false
             companionManager.reopenWhatsNew()
@@ -284,19 +306,35 @@ struct MainAppView: View {
         // What's new: after an update at a quiet moment, again from
         // Settings › General or Support, or a developer's preview. Skip,
         // Done, Esc and a page's buttons all close it through the presenter,
-        // which records what was seen.
+        // which records what was seen. SwiftUI setting the binding to nil
+        // closes it only when the sheet that went away is the open one (not
+        // while one presentation replaces another).
         .sheet(item: Binding(
             get: { whatsNewPresenter.presentation },
             set: { newPresentation in
-                if newPresentation == nil { whatsNewPresenter.close() }
+                if newPresentation == nil { whatsNewPresenter.closeBecauseTheSheetWentAway() }
             }
-        )) { whatsNewPresentation in
+        ), onDismiss: {
+            // A replacement presentation is still up; otherwise the sheets
+            // waiting for What's new may open now.
+            isWhatsNewSheetOnScreen = whatsNewPresenter.presentation != nil
+        }) { whatsNewPresentation in
             WhatsNewSheet(
                 presentation: whatsNewPresentation,
                 companionManager: companionManager,
                 onAction: { whatsNewAction in companionManager.performWhatsNewAction(whatsNewAction) },
                 onClose: { whatsNewPresenter.close() }
             )
+            .onAppear {
+                isWhatsNewSheetOnScreen = true
+                whatsNewPresenter.noteSheetAppeared(presentationIdentifier: whatsNewPresentation.id)
+            }
+        }
+        // Support, an Elf's settings or an import asked to open over What's
+        // new: What's new steps aside (not recorded as seen) and that sheet
+        // opens once it has gone.
+        .onChange(of: isAnotherSheetOpen) { _, isAnotherSheetNowOpen in
+            if isAnotherSheetNowOpen { whatsNewPresenter.setAsideForAnotherSheet() }
         }
         // A What's new waiting since launch opens the first quiet time the
         // main window shows: now, when it comes forward again, or once
@@ -310,7 +348,7 @@ struct MainAppView: View {
             if isNowSetupComplete { offerPendingWhatsNew() }
         }
         // A .elf being imported (from Finder, the hub or onboarding).
-        .sheet(item: $companionManager.pendingElfImport) { pendingElfImport in
+        .sheet(item: bindingWaitingForWhatsNew($companionManager.pendingElfImport)) { pendingElfImport in
             ElfImportPreviewSheet(
                 importPreview: pendingElfImport.preview,
                 onImport: { companionManager.installPendingElfImport() },
@@ -329,7 +367,7 @@ struct MainAppView: View {
             Text(companionManager.elfImportErrorMessage ?? "")
         }
         // A .kit being added (from Finder or Settings › Kits).
-        .sheet(item: $companionManager.pendingKitImport) { pendingKitImport in
+        .sheet(item: bindingWaitingForWhatsNew($companionManager.pendingKitImport)) { pendingKitImport in
             KitImportPreviewSheet(
                 importPreview: pendingKitImport.preview,
                 onImport: { companionManager.installPendingKitImport() },

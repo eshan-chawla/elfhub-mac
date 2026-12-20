@@ -30,6 +30,7 @@ struct WhatsNewPresenterTests {
         isTourActive: false,
         isReplyRunning: false,
         isScreenWorkRunning: false,
+        isHandsFreeOn: false,
         isAnotherSheetOpen: false
     )
 
@@ -231,5 +232,297 @@ struct WhatsNewPresenterTests {
         textChatViewModel.placeExampleInComposer(exampleWords: "  \n ")
 
         #expect(textChatViewModel.draft == "half a thought")
+    }
+
+    // MARK: - Onboarding again, and a sheet over a sheet
+
+    @Test func aReleaseSeenSinceLaunchIsDroppedBeforeItShows() {
+        // Redo onboarding while 0.3.0 waits: Finish records it seen.
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.4.0"), Self.release("0.3.0")])
+        defer { cleanUp() }
+        seenStore.markSeen(version: "0.3.0")
+
+        #expect(presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(presenter.presentation?.releases.map(\.version) == ["0.4.0"])
+
+        let (presenterSeenAll, seenStoreSeenAll, cleanUpSeenAll) = makePresenter(pendingReleases: [Self.release("0.3.0")])
+        defer { cleanUpSeenAll() }
+        seenStoreSeenAll.markSeen(version: "0.3.0")
+        #expect(!presenterSeenAll.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(presenterSeenAll.presentation == nil)
+        #expect(presenterSeenAll.pendingReleases.isEmpty)
+    }
+
+    @Test func finishingOnboardingRecordsTheVersionSeenAndClearsWhatWaits() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+
+        presenter.noteOnboardingCompleted(currentVersion: "0.3.0")
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(presenter.pendingReleases.isEmpty)
+        #expect(!presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+    }
+
+    @Test func reopeningOverTheUpdateSheetRecordsTheUpdateSeenFirst() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.4.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+
+        presenter.reopen(Self.release("0.3.0"))
+
+        #expect(seenStore.lastSeenVersion == "0.4.0")
+        #expect(presenter.presentation?.reason == .reopenedByUser)
+        #expect(presenter.presentation?.releases.map(\.version) == ["0.3.0"])
+    }
+
+    @Test func aPreviewOverTheUpdateSheetRecordsTheUpdateSeenFirst() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+
+        presenter.preview(Self.release("0.3.0"))
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(presenter.presentation?.reason == .developerPreview)
+        // Closing the preview changes nothing more.
+        presenter.close()
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+    }
+
+    @Test func aSheetGoingAwayDuringASwapDoesntCloseTheNewOne() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        let updatePresentationIdentifier = presenter.presentation!.id
+        presenter.noteSheetAppeared(presentationIdentifier: updatePresentationIdentifier)
+
+        presenter.preview(Self.release("0.3.0"))
+        let previewPresentationIdentifier = presenter.presentation!.id
+        // SwiftUI may write nil while it takes the old sheet down.
+        presenter.closeBecauseTheSheetWentAway()
+
+        #expect(presenter.presentation?.id == previewPresentationIdentifier)
+
+        // Once the new sheet is up, its own going away closes it.
+        presenter.noteSheetAppeared(presentationIdentifier: previewPresentationIdentifier)
+        presenter.closeBecauseTheSheetWentAway()
+        #expect(presenter.presentation == nil)
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+    }
+
+    @Test func anotherSheetSetsWhatsNewAsideWithoutRecordingIt() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+
+        presenter.setAsideForAnotherSheet()
+
+        #expect(presenter.presentation == nil)
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        // It isn't lost: the next quiet moment brings it back.
+        #expect(presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(presenter.presentation?.releases.map(\.version) == ["0.3.0"])
+    }
+
+    @Test func settingAsideAPreviewOrNothingChangesNothing() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        presenter.setAsideForAnotherSheet()
+        presenter.preview(Self.release("0.3.0"))
+
+        presenter.setAsideForAnotherSheet()
+
+        #expect(presenter.presentation == nil)
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        #expect(presenter.pendingReleases.isEmpty)
+    }
+
+    // MARK: - The quiet moment's facts
+
+    @Test func handsFreeOnIsNotAQuietMoment() {
+        var withHandsFreeOn = Self.quietMoment
+        withHandsFreeOn.isHandsFreeOn = true
+        #expect(!withHandsFreeOn.allowsShowingWhatsNew)
+    }
+
+    @Test func theQuietMomentReadsTheSameFactsAsRelaunch() {
+        let idle = AppRelaunchAvailability(
+            isReplyRunning: false, isScreenWorkRunning: false, isHandsFreeOn: false, isBackgroundTaskRunning: false, isTourActive: false
+        )
+        #expect(WhatsNewQuietMomentFacts(isSetupComplete: true, isAnotherSheetOpen: false, appActivity: idle) == Self.quietMoment)
+
+        var busyActivities: [AppRelaunchAvailability] = []
+        for keyPath in [\AppRelaunchAvailability.isReplyRunning, \.isScreenWorkRunning, \.isHandsFreeOn, \.isTourActive] {
+            var busy = idle
+            busy[keyPath: keyPath] = true
+            busyActivities.append(busy)
+        }
+        for busyActivity in busyActivities {
+            let facts = WhatsNewQuietMomentFacts(isSetupComplete: true, isAnotherSheetOpen: false, appActivity: busyActivity)
+            #expect(!facts.allowsShowingWhatsNew, "\(busyActivity)")
+        }
+        // A background task runs on its own: What's new doesn't wait for it.
+        var withABackgroundTask = idle
+        withABackgroundTask.isBackgroundTaskRunning = true
+        #expect(WhatsNewQuietMomentFacts(isSetupComplete: true, isAnotherSheetOpen: false, appActivity: withABackgroundTask).allowsShowingWhatsNew)
+        #expect(!WhatsNewQuietMomentFacts(isSetupComplete: false, isAnotherSheetOpen: false, appActivity: idle).allowsShowingWhatsNew)
+        #expect(!WhatsNewQuietMomentFacts(isSetupComplete: true, isAnotherSheetOpen: true, appActivity: idle).allowsShowingWhatsNew)
+    }
+
+    @Test func theManagerReadsItsOwnStateIntoTheFacts() {
+        let companionManager = CompanionManager.shared
+        let facts = companionManager.whatsNewQuietMomentFacts(isSetupComplete: true, isAnotherSheetOpen: false)
+        let appActivity = companionManager.appRelaunchAvailability
+        #expect(facts.isReplyRunning == appActivity.isReplyRunning)
+        #expect(facts.isScreenWorkRunning == appActivity.isScreenWorkRunning)
+        #expect(facts.isHandsFreeOn == appActivity.isHandsFreeOn)
+        #expect(facts.isTourActive == appActivity.isTourActive)
+        #expect(facts.isSetupComplete)
+        #expect(!facts.isAnotherSheetOpen)
+    }
+
+    // MARK: - Where What's new keeps its records
+
+    @Test func theTestHostNeverKeepsWhatsNewInTheAppsOwnDefaults() {
+        let seenStore = CompanionManager.shared.whatsNewPresenter.seenStore
+        #expect(seenStore.userDefaults !== UserDefaults.standard)
+        #expect(CompanionManager.shared.whatsNewPresenter.pendingReleases.isEmpty)
+    }
+
+    @Test func aDevelopmentBuildWithThePublishedIdNeverWritesTheRecords() {
+        #expect(!WhatsNewRecordKeeping.recordsAreWritable(bundleShortVersion: "0.0.0", bundleIdentifier: "com.elfhub.os"))
+        // The maintainer's and the tests' builds have their own ids and defaults.
+        #expect(WhatsNewRecordKeeping.recordsAreWritable(bundleShortVersion: "0.0.0", bundleIdentifier: "com.elfhub.os.dev"))
+        #expect(WhatsNewRecordKeeping.recordsAreWritable(bundleShortVersion: "0.0.0", bundleIdentifier: "com.elfhub.os.tests"))
+        // A released build always does.
+        #expect(WhatsNewRecordKeeping.recordsAreWritable(bundleShortVersion: "0.3.0", bundleIdentifier: "com.elfhub.os"))
+        #expect(WhatsNewRecordKeeping.recordsAreWritable(bundleShortVersion: "0.3.0", bundleIdentifier: nil))
+    }
+
+    @Test func aStoreThatMayNotWriteRecordsNothing() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-readonly-\(UUID().uuidString)"
+        let throwawayUserDefaults = UserDefaults(suiteName: userDefaultsSuiteName)!
+        defer { UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName) }
+        let seenStore = WhatsNewSeenStore(userDefaults: throwawayUserDefaults, recordsAreWritable: false)
+        let presenter = WhatsNewPresenter(pendingReleases: [Self.release("0.3.0")], seenStore: seenStore)
+
+        seenStore.markSeen(version: "0.3.0")
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.close()
+        presenter.noteOnboardingCompleted(currentVersion: "0.3.0")
+
+        #expect(seenStore.lastSeenVersion == nil)
+        #expect(throwawayUserDefaults.dictionaryRepresentation()[WhatsNewSeenStore.lastSeenVersionDefaultsKey] == nil)
+    }
+
+    // MARK: - A page's button
+
+    /// Records which of the host's doors an action went through.
+    private final class RecordingActionHost {
+        var placedExamples: [String] = []
+        var shownSettingsPages: [SettingsCategory] = []
+        var openedLinks: [URL] = []
+        var toursStarted = 0
+        var timesMainWindowBroughtForward = 0
+
+        var host: WhatsNewActionHost {
+            WhatsNewActionHost(
+                placeExampleInComposer: { [unowned self] exampleWords in placedExamples.append(exampleWords) },
+                showSettingsPage: { [unowned self] settingsCategory in shownSettingsPages.append(settingsCategory) },
+                openElfhubLink: { [unowned self] linkURL in openedLinks.append(linkURL) },
+                startTour: { [unowned self] in toursStarted += 1 },
+                bringMainWindowForward: { [unowned self] in timesMainWindowBroughtForward += 1 }
+            )
+        }
+
+        var everythingDone: Int {
+            placedExamples.count + shownSettingsPages.count + openedLinks.count + toursStarted + timesMainWindowBroughtForward
+        }
+    }
+
+    @Test func eachButtonClosesTheSheetAndGoesWhereItSays() throws {
+        let (presenter, _, cleanUp) = makePresenter(pendingReleases: [])
+        defer { cleanUp() }
+        let recordingActionHost = RecordingActionHost()
+
+        presenter.reopen(Self.release("0.3.0"))
+        presenter.perform(.tryInChat(exampleWords: "Make me a list."), hasCompletedOnboarding: true, host: recordingActionHost.host)
+        #expect(presenter.presentation == nil)
+        #expect(recordingActionHost.placedExamples == ["Make me a list."])
+
+        presenter.reopen(Self.release("0.3.0"))
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: recordingActionHost.host)
+        #expect(presenter.presentation == nil)
+        #expect(recordingActionHost.shownSettingsPages == [.tools])
+
+        presenter.reopen(Self.release("0.3.0"))
+        presenter.perform(.openLink(.settings(.kits)), hasCompletedOnboarding: true, host: recordingActionHost.host)
+        #expect(presenter.presentation == nil)
+        let openedLink = try #require(recordingActionHost.openedLinks.first)
+        #expect(ElfhubLinkRouter.destination(for: openedLink) == .settings(.kits))
+
+        presenter.reopen(Self.release("0.3.0"))
+        presenter.perform(.startTour, hasCompletedOnboarding: true, host: recordingActionHost.host)
+        #expect(presenter.presentation == nil)
+        #expect(recordingActionHost.toursStarted == 1)
+        #expect(recordingActionHost.everythingDone == 4)
+    }
+
+    @Test func aSetupStepIsInlineAndNeverClosesTheSheet() {
+        let (presenter, _, cleanUp) = makePresenter(pendingReleases: [])
+        defer { cleanUp() }
+        let recordingActionHost = RecordingActionHost()
+        presenter.reopen(Self.release("0.3.0"))
+
+        presenter.perform(.setup(.appLanguage), hasCompletedOnboarding: true, host: recordingActionHost.host)
+
+        #expect(presenter.presentation != nil)
+        #expect(recordingActionHost.everythingDone == 0)
+    }
+
+    @Test func beforeSetupIsDoneAButtonOnlyBringsTheWindowForward() {
+        let (presenter, _, cleanUp) = makePresenter(pendingReleases: [])
+        defer { cleanUp() }
+        let recordingActionHost = RecordingActionHost()
+
+        for whatsNewAction in [WhatsNewAction.tryInChat(exampleWords: "Hi."), .openSettings(.tools), .startTour] {
+            presenter.preview(Self.release("0.3.0"))
+            presenter.perform(whatsNewAction, hasCompletedOnboarding: false, host: recordingActionHost.host)
+            #expect(presenter.presentation == nil)
+        }
+
+        #expect(recordingActionHost.timesMainWindowBroughtForward == 3)
+        #expect(recordingActionHost.everythingDone == 3)
+    }
+
+    @Test func aPreviewsTryItRecordsNothing() {
+        let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
+        defer { cleanUp() }
+        let recordingActionHost = RecordingActionHost()
+        presenter.preview(Self.release("0.3.0"))
+
+        presenter.perform(.tryInChat(exampleWords: "Make me a list."), hasCompletedOnboarding: true, host: recordingActionHost.host)
+
+        #expect(recordingActionHost.placedExamples == ["Make me a list."])
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        #expect(presenter.pendingReleases.map(\.version) == ["0.3.0"])
+    }
+
+    @Test func tryItThroughTheRealComposerSendsNothing() {
+        let (presenter, _, cleanUp) = makePresenter(pendingReleases: [])
+        defer { cleanUp() }
+        let (textChatViewModel, chatConversationStore, cleanUpChat) = makeIsolatedTextChatViewModel()
+        defer { cleanUpChat() }
+        var actionHost = RecordingActionHost().host
+        actionHost.placeExampleInComposer = { exampleWords in textChatViewModel.placeExampleInComposer(exampleWords: exampleWords) }
+        presenter.reopen(Self.release("0.3.0"))
+
+        presenter.perform(.tryInChat(exampleWords: "Make me a packing checklist."), hasCompletedOnboarding: true, host: actionHost)
+
+        #expect(textChatViewModel.draft == "Make me a packing checklist.")
+        #expect(textChatViewModel.messages.isEmpty)
+        #expect(!textChatViewModel.isResponding)
+        #expect(chatConversationStore.conversations.isEmpty)
     }
 }

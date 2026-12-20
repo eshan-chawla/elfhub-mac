@@ -34,6 +34,10 @@ struct BrowserExtensionBrowserList: View {
 
     @Binding var rowState: BrowserExtensionSettingsRowState
     let browserExtensionSetup: BrowserExtensionSetup
+    /// What's new's narrow list (BrowserExtensionReloadRow): only browsers
+    /// the extension is connected from, each with Reload; no Install, Set up
+    /// for me or Manage, and no notes about setting it up.
+    var showsOnlyConnectedBrowsersWithReload = false
 
     @State private var installedBrowsers: [ChromiumBrowserList.KnownBrowser] = []
     @State private var applicationURLsByBundleIdentifier: [String: URL] = [:]
@@ -102,14 +106,21 @@ struct BrowserExtensionBrowserList: View {
             if let couldNotOpenPageText {
                 noticeText(couldNotOpenPageText)
             }
-            if !hasAccessibilityPermission && installedBrowsers.contains(where: \.supportsAutomaticSetup) {
+            if !showsOnlyConnectedBrowsersWithReload && !hasAccessibilityPermission
+                && installedBrowsers.contains(where: \.supportsAutomaticSetup) {
                 detailText(String(
                     localized: "Set up for me needs Accessibility (Settings › Privacy and permissions); Install works without it.",
                     comment: "Browser extension list: note when Accessibility is off."
                 ))
             }
 
-            if hasLookedForBrowsers && installedBrowsers.isEmpty {
+            if showsOnlyConnectedBrowsersWithReload {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(browserStatuses.filter(\.isConnected)) { browserStatus in
+                        browserRow(browserStatus)
+                    }
+                }
+            } else if hasLookedForBrowsers && installedBrowsers.isEmpty {
                 detailText(String(
                     localized: "We didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.",
                     comment: "Browser extension list: empty state when no supported browser is installed."
@@ -126,6 +137,8 @@ struct BrowserExtensionBrowserList: View {
             // help, so the list says why instead of the steps.
             if let bridgeProblemText {
                 noticeText(bridgeProblemText)
+            } else if showsOnlyConnectedBrowsersWithReload {
+                EmptyView()
             } else if let automaticSetupBrowser, let automaticSetupProgressText {
                 automaticSetupProgress(browser: automaticSetupBrowser, progressText: automaticSetupProgressText)
             } else if let browserStillLoading {
@@ -166,9 +179,12 @@ struct BrowserExtensionBrowserList: View {
                 // Green only for "connected": color is kept for meaning.
                 DSStatusBadge(text: "Connected", tone: .success)
                 reloadExtensionButton
-                Button("Manage") { openExtensionsPage(in: browserStatus.knownBrowser) }
-                    .dsGhostButtonStyle(size: .small)
-                    .help("Open \(browserStatus.knownBrowser.extensionsPageAddress) to reload or remove the extension")
+                if !showsOnlyConnectedBrowsersWithReload {
+                    Button("Manage") { openExtensionsPage(in: browserStatus.knownBrowser) }
+                        .dsGhostButtonStyle(size: .small)
+                        .help("Open \(browserStatus.knownBrowser.extensionsPageAddress) to reload or remove the extension")
+                        .pointerCursor()
+                }
             } else if browserStatus.knownBrowser.supportsAutomaticSetup {
                 Button("Install by hand") { install(in: browserStatus.knownBrowser) }
                     .dsGhostButtonStyle(size: .small)

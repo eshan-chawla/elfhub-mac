@@ -1287,7 +1287,10 @@ final class CompanionManager: ObservableObject {
     /// time the main window asks) and the What's new sheet that's open.
     /// Never any in the unit-test host, whose defaults aren't a user's.
     lazy var whatsNewPresenter: WhatsNewPresenter = {
-        let seenStore = WhatsNewSeenStore(userDefaults: .standard)
+        let seenStore = WhatsNewSeenStore(
+            userDefaults: WhatsNewRecordKeeping.userDefaultsForThisApp(isRunningUnitTests: Self.isRunningUnitTests),
+            recordsAreWritable: WhatsNewRecordKeeping.thisAppsRecordsAreWritable
+        )
         let pendingReleases = Self.isRunningUnitTests ? [] : WhatsNewPresentationPolicy.releasesToShow(
             currentVersion: Self.whatsNewCurrentVersion,
             lastSeenVersion: seenStore.lastSeenVersion,
@@ -1304,17 +1307,22 @@ final class CompanionManager: ObservableObject {
 
     /// The main window showed or came forward: opens What's new for an
     /// update if it's waiting and nothing would be interrupted — not during
-    /// setup, the tour, a reply, push-to-talk or screen work, nor over
-    /// another sheet (`isAnotherSheetOpen`, which only MainAppView knows).
+    /// setup, the tour, a reply, push-to-talk, hands-free or screen work, nor
+    /// over another sheet (`isAnotherSheetOpen`, which only MainAppView knows).
     func offerPendingWhatsNewAtQuietMoment(isSetupComplete: Bool, isAnotherSheetOpen: Bool) {
-        let quietMomentFacts = WhatsNewQuietMomentFacts(
-            isSetupComplete: isSetupComplete,
-            isTourActive: guidedTutorialController.isActive,
-            isReplyRunning: isReplyOrPushToTalkRunning,
-            isScreenWorkRunning: isScreenWorkRunning,
-            isAnotherSheetOpen: isAnotherSheetOpen
+        whatsNewPresenter.showPendingReleasesIfQuiet(
+            whatsNewQuietMomentFacts(isSetupComplete: isSetupComplete, isAnotherSheetOpen: isAnotherSheetOpen)
         )
-        whatsNewPresenter.showPendingReleasesIfQuiet(quietMomentFacts)
+    }
+
+    /// What's going on now, as What's new's quiet moment reads it: the same
+    /// facts as "Relaunch now" (`appRelaunchAvailability`).
+    func whatsNewQuietMomentFacts(isSetupComplete: Bool, isAnotherSheetOpen: Bool) -> WhatsNewQuietMomentFacts {
+        WhatsNewQuietMomentFacts(
+            isSetupComplete: isSetupComplete,
+            isAnotherSheetOpen: isAnotherSheetOpen,
+            appActivity: appRelaunchAvailability
+        )
     }
 
     /// A typed or spoken reply is on its way, or push-to-talk is listening
@@ -1373,28 +1381,31 @@ final class CompanionManager: ObservableObject {
     /// is; none of them sends anything. A setup step is inline on its page
     /// and never comes here.
     func performWhatsNewAction(_ whatsNewAction: WhatsNewAction) {
-        if case .setup = whatsNewAction { return }
-        whatsNewPresenter.close()
-        switch whatsNewAction {
-        case .tryInChat(let exampleWords):
-            let sectionShowingTheComposer = textChatViewModel.placeExampleInComposer(exampleWords: exampleWords)
-            if case .elf(let elfIdentifier) = sectionShowingTheComposer {
-                // As for a Services quote: the example stayed in the side
-                // Elf's chat that's open, which lives on its page.
-                textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
-                showMainWindow()
-            } else {
-                showMainWindow(section: sectionShowingTheComposer)
-            }
-        case .openSettings(let settingsCategory):
-            showMainWindow(section: .settings(settingsCategory))
-        case .openLink(let elfhubLinkDestination):
-            open(elfhubLinkDestination: elfhubLinkDestination)
-        case .startTour:
-            startGuidedTutorial()
-        case .setup:
-            break
-        }
+        whatsNewPresenter.perform(whatsNewAction, hasCompletedOnboarding: hasCompletedOnboarding, host: whatsNewActionHost)
+    }
+
+    /// Where What's new's buttons lead in the app.
+    private var whatsNewActionHost: WhatsNewActionHost {
+        WhatsNewActionHost(
+            placeExampleInComposer: { [weak self] exampleWords in
+                guard let self else { return }
+                let sectionShowingTheComposer = textChatViewModel.placeExampleInComposer(exampleWords: exampleWords)
+                if case .elf(let elfIdentifier) = sectionShowingTheComposer {
+                    // As for a Services quote: the example stayed in the side
+                    // Elf's chat that's open, which lives on its page.
+                    textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
+                    showMainWindow()
+                } else {
+                    showMainWindow(section: sectionShowingTheComposer)
+                }
+            },
+            showSettingsPage: { [weak self] settingsCategory in
+                self?.showMainWindow(section: .settings(settingsCategory))
+            },
+            openElfhubLink: { [weak self] linkURL in self?.openElfhubLink(linkURL) },
+            startTour: { [weak self] in self?.startGuidedTutorial() },
+            bringMainWindowForward: { [weak self] in self?.showMainWindow() }
+        )
     }
 
     // MARK: - Shortcuts
@@ -2634,10 +2645,9 @@ final class CompanionManager: ObservableObject {
         hasCompletedOnboarding = true
         ElfNamingPrompt.markOffered()
         // Onboarding showed this release as it is, so its What's new would
-        // only repeat it: a new install never sees it (WhatsNew.swift).
-        WhatsNewSeenStore(userDefaults: .standard).markCurrentVersionSeenAtTheEndOfOnboarding(
-            currentVersion: Self.whatsNewCurrentVersion
-        )
+        // only repeat it: a new install never sees it, and one waiting since
+        // launch (onboarding redone) doesn't show either (WhatsNew.swift).
+        whatsNewPresenter.noteOnboardingCompleted(currentVersion: Self.whatsNewCurrentVersion)
         objectWillChange.send()
 
         updateOverlayMounting()

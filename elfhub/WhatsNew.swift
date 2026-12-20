@@ -220,6 +220,38 @@ enum WhatsNewPresentationPolicy {
 
 // MARK: - The version last seen
 
+/// Where What's new keeps its records, and whether this build may write
+/// them at all.
+enum WhatsNewRecordKeeping {
+    /// The unit-test host's own suite, emptied each time it's made: the test
+    /// host never reads or writes the app's defaults.
+    static let unitTestHostSuiteName = "elfhub-unit-test-host-whats-new"
+
+    /// The app's own defaults, or in the unit-test host a throwaway suite.
+    static func userDefaultsForThisApp(isRunningUnitTests: Bool) -> UserDefaults {
+        guard isRunningUnitTests, let unitTestHostUserDefaults = UserDefaults(suiteName: unitTestHostSuiteName) else {
+            return .standard
+        }
+        unitTestHostUserDefaults.removePersistentDomain(forName: unitTestHostSuiteName)
+        return unitTestHostUserDefaults
+    }
+
+    /// A contributor's build without Config/Local.xcconfig carries the
+    /// published app's bundle id, and so its defaults, at version 0.0.0 (which
+    /// counts as the newest catalog release). Recording that build's What's
+    /// new as seen would hide a release the published app hasn't shown yet,
+    /// so such a build never writes What's new's records.
+    static func recordsAreWritable(bundleShortVersion: String, bundleIdentifier: String?) -> Bool {
+        let isDevelopmentBuild = AppVersion(bundleShortVersion)?.isDevelopmentBuild ?? false
+        return !(isDevelopmentBuild && bundleIdentifier == AppUpdatePolicy.publishedAppBundleIdentifier)
+    }
+
+    /// Whether this running app may write What's new's records.
+    static var thisAppsRecordsAreWritable: Bool {
+        recordsAreWritable(bundleShortVersion: AppVersion.currentBundleVersionText, bundleIdentifier: Bundle.main.bundleIdentifier)
+    }
+}
+
 /// The newest version whose What's new was shown (or skipped), kept in
 /// UserDefaults. It only moves forward. The unit tests give it a throwaway
 /// defaults suite.
@@ -227,6 +259,14 @@ struct WhatsNewSeenStore {
     static let lastSeenVersionDefaultsKey = "whatsNewLastSeenVersion"
 
     let userDefaults: UserDefaults
+    /// False for a build that must not write What's new's records
+    /// (`WhatsNewRecordKeeping.recordsAreWritable`): every write is skipped.
+    let recordsAreWritable: Bool
+
+    init(userDefaults: UserDefaults, recordsAreWritable: Bool = true) {
+        self.userDefaults = userDefaults
+        self.recordsAreWritable = recordsAreWritable
+    }
 
     var lastSeenVersion: String? {
         userDefaults.string(forKey: Self.lastSeenVersionDefaultsKey)
@@ -235,7 +275,7 @@ struct WhatsNewSeenStore {
     /// Records a version as seen, unless it reads as no version or an
     /// equal or newer one is already recorded.
     func markSeen(version: String) {
-        guard let newAppVersion = AppVersion(version) else { return }
+        guard recordsAreWritable, let newAppVersion = AppVersion(version) else { return }
         if let recordedAppVersion = lastSeenVersion.flatMap(AppVersion.init), recordedAppVersion >= newAppVersion {
             return
         }
@@ -301,13 +341,44 @@ struct WhatsNewQuietMomentFacts: Equatable {
     var isReplyRunning: Bool
     /// The screen agent or an approved screen step is working.
     var isScreenWorkRunning: Bool
+    /// Hands-free is listening for the user, who isn't looking at the window.
+    var isHandsFreeOn: Bool
     /// Another sheet (Support, an Elf's settings, an import) is open.
     var isAnotherSheetOpen: Bool
 
     /// The sheet would interrupt none of these.
     var allowsShowingWhatsNew: Bool {
-        isSetupComplete && !isTourActive && !isReplyRunning && !isScreenWorkRunning && !isAnotherSheetOpen
+        isSetupComplete && !isTourActive && !isReplyRunning && !isScreenWorkRunning && !isHandsFreeOn && !isAnotherSheetOpen
     }
+}
+
+extension WhatsNewQuietMomentFacts {
+    /// From the facts "Relaunch now" reads (CompanionManager's
+    /// `appRelaunchAvailability`), so the two never disagree about what's
+    /// running. A background task runs on its own and doesn't hold What's
+    /// new back.
+    init(isSetupComplete: Bool, isAnotherSheetOpen: Bool, appActivity: AppRelaunchAvailability) {
+        self.init(
+            isSetupComplete: isSetupComplete,
+            isTourActive: appActivity.isTourActive,
+            isReplyRunning: appActivity.isReplyRunning,
+            isScreenWorkRunning: appActivity.isScreenWorkRunning,
+            isHandsFreeOn: appActivity.isHandsFreeOn,
+            isAnotherSheetOpen: isAnotherSheetOpen
+        )
+    }
+}
+
+/// What a page's button reaches in the app, as closures so the tests can
+/// stand in for it. None of them sends anything.
+struct WhatsNewActionHost {
+    /// Puts the words into a new chat's composer, unsent, and shows it.
+    var placeExampleInComposer: (_ exampleWords: String) -> Void
+    var showSettingsPage: (SettingsCategory) -> Void
+    /// The normal `elfhub://` path, which waits until elfhub has started.
+    var openElfhubLink: (URL) -> Void
+    var startTour: () -> Void
+    var bringMainWindowForward: () -> Void
 }
 
 /// Holds the releases waiting to be shown and the sheet that's open, and
@@ -320,6 +391,10 @@ final class WhatsNewPresenter: ObservableObject {
     /// The releases this launch found unseen, until they are shown.
     private(set) var pendingReleases: [WhatsNewRelease]
     let seenStore: WhatsNewSeenStore
+    /// The presentation the sheet last appeared with. While SwiftUI swaps
+    /// one presentation for another it may report the old sheet gone; that
+    /// must not close the new one.
+    private(set) var presentationIdentifierOnScreen: UUID?
 
     init(pendingReleases: [WhatsNewRelease], seenStore: WhatsNewSeenStore) {
         self.pendingReleases = pendingReleases
@@ -327,9 +402,11 @@ final class WhatsNewPresenter: ObservableObject {
     }
 
     /// At a quiet moment, shows the releases waiting since launch, once.
-    /// Returns whether the sheet opened.
+    /// Releases recorded as seen since launch (onboarding redone and
+    /// finished) are dropped first. Returns whether the sheet opened.
     @discardableResult
     func showPendingReleasesIfQuiet(_ quietMomentFacts: WhatsNewQuietMomentFacts) -> Bool {
+        dropPendingReleasesNoNewerThan(seenStore.lastSeenVersion)
         guard !pendingReleases.isEmpty, presentation == nil, quietMomentFacts.allowsShowingWhatsNew else { return false }
         presentation = WhatsNewPresentation(releases: pendingReleases, reason: .afterUpdate)
         pendingReleases = []
@@ -337,13 +414,16 @@ final class WhatsNewPresenter: ObservableObject {
     }
 
     /// Opens one release again, from page 1 (Settings › General, Support).
+    /// A sheet already open is closed first, as Skip would.
     func reopen(_ release: WhatsNewRelease) {
+        close()
         presentation = WhatsNewPresentation(releases: [release], reason: .reopenedByUser)
     }
 
     /// Opens one release from page 1 without recording anything as seen
-    /// (Developer mode).
+    /// (Developer mode). A sheet already open is closed first, as Skip would.
     func preview(_ release: WhatsNewRelease) {
+        close()
         presentation = WhatsNewPresentation(releases: [release], reason: .developerPreview)
     }
 
@@ -356,10 +436,82 @@ final class WhatsNewPresenter: ObservableObject {
         guard closedPresentation.marksSeenWhenClosed,
               let newestShownVersion = WhatsNewPresentationPolicy.newestVersion(of: closedPresentation.releases) else { return }
         seenStore.markSeen(version: newestShownVersion)
-        if let newestShownAppVersion = AppVersion(newestShownVersion) {
-            pendingReleases.removeAll { pendingRelease in
-                AppVersion(pendingRelease.version).map { $0 <= newestShownAppVersion } ?? true
+        dropPendingReleasesNoNewerThan(newestShownVersion)
+    }
+
+    /// Another sheet (Support, an Elf's settings, an import) is about to
+    /// open, and a window shows one sheet at a time: What's new steps aside
+    /// without being recorded as seen. An update's releases wait for the
+    /// next quiet moment again; a reopened sheet or a preview just closes.
+    func setAsideForAnotherSheet() {
+        guard let setAsidePresentation = presentation else { return }
+        presentation = nil
+        if setAsidePresentation.reason == .afterUpdate {
+            pendingReleases = setAsidePresentation.releases + pendingReleases
+        }
+    }
+
+    /// The sheet appeared showing this presentation.
+    func noteSheetAppeared(presentationIdentifier: UUID) {
+        presentationIdentifierOnScreen = presentationIdentifier
+    }
+
+    /// SwiftUI reported the sheet gone (its binding was set to nil): closes
+    /// it as Skip would, but only when the sheet that went away is the one
+    /// open now, never the one replacing it.
+    func closeBecauseTheSheetWentAway() {
+        guard let presentation, presentation.id == presentationIdentifierOnScreen else { return }
+        close()
+    }
+
+    /// Onboarding finished (a new install, or onboarding redone): this
+    /// version counts as seen and nothing waits any more.
+    func noteOnboardingCompleted(currentVersion: String) {
+        seenStore.markCurrentVersionSeenAtTheEndOfOnboarding(currentVersion: currentVersion)
+        pendingReleases = []
+    }
+
+    /// A page's button: closes the sheet (recording it seen unless it's a
+    /// preview), then goes where the button says. Before setup is done there
+    /// is no chat, Settings or tour to go to, so the window only comes
+    /// forward. A setup step is inline on its page and changes nothing here.
+    func perform(_ whatsNewAction: WhatsNewAction, hasCompletedOnboarding: Bool, host: WhatsNewActionHost) {
+        if whatsNewAction.isSetupStep { return }
+        close()
+        switch whatsNewAction {
+        case .openLink(let elfhubLinkDestination):
+            // The link path checks onboarding and waits for elfhub to start.
+            if let linkURL = ElfhubLinkRouter.linkURL(for: elfhubLinkDestination) {
+                host.openElfhubLink(linkURL)
+            } else {
+                host.bringMainWindowForward()
             }
+            return
+        case .tryInChat, .openSettings, .startTour, .setup:
+            break
+        }
+        guard hasCompletedOnboarding else {
+            host.bringMainWindowForward()
+            return
+        }
+        switch whatsNewAction {
+        case .tryInChat(let exampleWords):
+            host.placeExampleInComposer(exampleWords)
+        case .openSettings(let settingsCategory):
+            host.showSettingsPage(settingsCategory)
+        case .startTour:
+            host.startTour()
+        case .openLink, .setup:
+            break
+        }
+    }
+
+    /// Forgets waiting releases at or below a version (one that can't be
+    /// read is forgotten too); nothing when no version is given.
+    private func dropPendingReleasesNoNewerThan(_ versionText: String?) {
+        guard let versionText, let appVersion = AppVersion(versionText) else { return }
+        pendingReleases.removeAll { pendingRelease in
+            AppVersion(pendingRelease.version).map { $0 <= appVersion } ?? true
         }
     }
 }

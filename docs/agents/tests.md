@@ -208,7 +208,11 @@ One entry per test file, with what it covers.
 - `WhatsNewPresenterTests` (only a quiet moment shows it — not during setup, the tour, a reply, screen work or over another sheet; what
   waits shows once; closing marks the newest shown version seen and drops what waited; a developer preview never changes the seen
   version; reopening marks it seen; an open sheet isn't replaced; Try it's example lands in the composer unsent, under typed words, and
-  blank words change nothing)
+  blank words change nothing; a release seen since launch is dropped; onboarding's end records it and clears what waits; reopen or
+  preview over the update sheet records it first; a sheet going away mid-swap doesn't close the new one; another sheet sets it aside
+  unrecorded; hands-free isn't quiet; the facts come from `AppRelaunchAvailability`; the test host's records are a throwaway suite; a
+  0.0.0 build with the published id writes nothing; each button closes and goes where it says, setup steps never close, before onboarding
+  only the window comes forward, a preview's Try it records nothing and nothing is sent)
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test
@@ -820,7 +824,8 @@ One entry per test file, with what it covers.
   "Checked … no change" lines and the notify choice keeping the watch)
 - `ElfhubLinkRouterTests` (every valid `elfhub://` form and every Settings slug maps to its page; case and one trailing slash
   ignored; a query or fragment, extra or empty path parts, malformed links, other schemes, unknown pages and very long links are no
-  destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward)
+  destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward; every destination
+  writes a link that reads back as itself, an identifier no link could carry writes none)
 - `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
   blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
   selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its

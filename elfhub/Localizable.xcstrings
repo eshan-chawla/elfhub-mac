@@ -9934,19 +9934,19 @@
         }
       }
     },
-    "Attach files to a message. With your say-so, Elfs read your calendar, reminders, contacts and messages. It's all off until you switch it on in Settings › Tools and capabilities." : {
+    "Attach files to a message. With your say-so, Elfs read your calendar, reminders, contacts and messages. Your Mac's data is off until you switch it on in Settings › Tools and capabilities." : {
       "comment" : "What's new 0.3.0: page text about files and the Mac's data.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adjunta archivos a un mensaje. Con tu permiso, los Elfs leen tu calendario, recordatorios, contactos y mensajes. Todo está desactivado hasta que lo actives en Ajustes › Herramientas y capacidades."
+            "value" : "Adjunta archivos a un mensaje. Con tu permiso, los Elfs leen tu calendario, recordatorios, contactos y mensajes. Los datos de tu Mac están desactivados hasta que los actives en Ajustes › Herramientas y capacidades."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "मैसेज के साथ फ़ाइलें जोड़ें। आपकी मंज़ूरी से Elfs आपका कैलेंडर, रिमाइंडर, संपर्क और मैसेज पढ़ते हैं। जब तक आप इसे सेटिंग्स › टूल और क्षमताएँ में चालू नहीं करते, सब बंद रहता है।"
+            "value" : "मैसेज के साथ फ़ाइलें जोड़ें। आपकी मंज़ूरी से Elfs आपका कैलेंडर, रिमाइंडर, संपर्क और मैसेज पढ़ते हैं। जब तक आप सेटिंग्स › टूल और क्षमताएँ में इसे चालू नहीं करते, आपके Mac का डेटा बंद रहता है।"
           }
         }
       }
@@ -31703,19 +31703,19 @@
         }
       }
     },
-    "Replies show plans, checklists, tables and charts as cards. Marks an Elf draws on your screen now stay until the page changes or you press Esc, and follow scrolling." : {
+    "Replies show plans, checklists, tables and charts as cards. Marks an Elf draws on your screen now stay until the page changes or you press Esc, and follow scrolling when elfhub has Accessibility." : {
       "comment" : "What's new 0.3.0: page text about cards in replies and marks on screen.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las respuestas muestran planes, listas, tablas y gráficos como tarjetas. Las marcas que un Elf dibuja en tu pantalla ahora se quedan hasta que la página cambia o pulsas Esc, y siguen el desplazamiento."
+            "value" : "Las respuestas muestran planes, listas, tablas y gráficos como tarjetas. Las marcas que un Elf dibuja en tu pantalla ahora se quedan hasta que la página cambia o pulsas Esc, y siguen el desplazamiento cuando elfhub tiene Accesibilidad."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "जवाबों में योजनाएँ, चेकलिस्ट, टेबल और चार्ट कार्ड के रूप में दिखते हैं। Elf आपकी स्क्रीन पर जो निशान बनाता है, वे अब तब तक रहते हैं जब तक पेज न बदले या आप Esc न दबाएँ, और स्क्रॉल के साथ चलते हैं।"
+            "value" : "जवाबों में योजनाएँ, चेकलिस्ट, टेबल और चार्ट कार्ड के रूप में दिखते हैं। Elf आपकी स्क्रीन पर जो निशान बनाता है, वे अब तब तक रहते हैं जब तक पेज न बदले या आप Esc न दबाएँ, और elfhub के पास ऐक्सेसिबिलिटी होने पर स्क्रॉल के साथ चलते हैं।"
           }
         }
       }
@@ -33926,6 +33926,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "किसी ऐप का लेवल सेट करें…"
+          }
+        }
+      }
+    },
+    "Set it up in Settings › Tools and capabilities" : {
+      "comment" : "What's new, browser page: link to the Settings page where the extension is installed.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configúrala en Ajustes › Herramientas y capacidades"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसे सेटिंग्स › टूल और क्षमताएँ में सेट अप करें"
           }
         }
       }

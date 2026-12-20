@@ -114,6 +114,27 @@ enum ElfhubLinkRouter {
         }
     }
 
+    /// The link that names a page, so elfhub's own buttons (What's new's)
+    /// open it through the same path as any link. Nil for an Elf identifier
+    /// no link could carry.
+    static func linkURL(for destination: ElfhubLinkDestination) -> URL? {
+        let linkText: String
+        switch destination {
+        case .currentChat:
+            linkText = "\(urlScheme)://\(chatPageName)"
+        case .newChat:
+            linkText = "\(urlScheme)://\(chatPageName)/\(newChatPathPart)"
+        case .chat(let conversationIdentifier):
+            linkText = "\(urlScheme)://\(chatPageName)/\(conversationIdentifier.uuidString)"
+        case .elf(let elfIdentifier):
+            guard isAcceptableElfIdentifier(elfIdentifier) else { return nil }
+            linkText = "\(urlScheme)://\(elfPageName)/\(elfIdentifier)"
+        case .settings(let settingsCategory):
+            linkText = "\(urlScheme)://\(settingsPageName)/\(settingsPageSlug(for: settingsCategory))"
+        }
+        return URL(string: linkText)
+    }
+
     /// "" or "/" → no parts; "/new" or "/new/" → ["new"]; an empty part
     /// ("//", "/new//") or a second part → nil.
     private static func pathParts(ofPath path: String) -> [String]? {

@@ -148,4 +148,31 @@ struct ElfhubLinkRouterTests {
         #expect(opening(.settings(.kits), hasCompletedOnboarding: false) == .bringMainWindowForward)
         #expect(opening(.newChat, hasCompletedOnboarding: false) == .bringMainWindowForward)
     }
+
+    // MARK: - Writing a link
+
+    /// What's new opens its pages through the normal link path, so every
+    /// destination must write a link that reads back as itself.
+    @Test func everyDestinationWritesALinkThatReadsBackAsItself() throws {
+        let conversationIdentifier = UUID()
+        var destinations: [ElfhubLinkDestination] = [
+            .currentChat,
+            .newChat,
+            .chat(conversationIdentifier: conversationIdentifier),
+            .elf(elfIdentifier: "main"),
+            .elf(elfIdentifier: "the-writer_2"),
+        ]
+        destinations += SettingsCategory.allCases.map { ElfhubLinkDestination.settings($0) }
+
+        for linkDestination in destinations {
+            let linkURL = try #require(ElfhubLinkRouter.linkURL(for: linkDestination), "\(linkDestination)")
+            #expect(linkURL.scheme == ElfhubLinkRouter.urlScheme)
+            #expect(ElfhubLinkRouter.destination(for: linkURL) == linkDestination, "\(linkURL)")
+        }
+    }
+
+    @Test func anElfIdentifierNoLinkCouldCarryWritesNoLink() {
+        #expect(ElfhubLinkRouter.linkURL(for: .elf(elfIdentifier: "../secrets")) == nil)
+        #expect(ElfhubLinkRouter.linkURL(for: .elf(elfIdentifier: "")) == nil)
+    }
 }

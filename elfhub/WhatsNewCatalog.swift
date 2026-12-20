@@ -51,7 +51,7 @@ enum WhatsNewCatalog {
             symbolName: "calendar",
             title: String(localized: "Your files, calendar and messages", comment: "What's new 0.3.0: page title."),
             body: String(
-                localized: "Attach files to a message. With your say-so, Elfs read your calendar, reminders, contacts and messages. It's all off until you switch it on in Settings › Tools and capabilities.",
+                localized: "Attach files to a message. With your say-so, Elfs read your calendar, reminders, contacts and messages. Your Mac's data is off until you switch it on in Settings › Tools and capabilities.",
                 comment: "What's new 0.3.0: page text about files and the Mac's data."
             ),
             actions: [.openSettings(.tools)]
@@ -91,7 +91,7 @@ enum WhatsNewCatalog {
             symbolName: "checklist",
             title: String(localized: "Cards and drawn explanations", comment: "What's new 0.3.0: page title."),
             body: String(
-                localized: "Replies show plans, checklists, tables and charts as cards. Marks an Elf draws on your screen now stay until the page changes or you press Esc, and follow scrolling.",
+                localized: "Replies show plans, checklists, tables and charts as cards. Marks an Elf draws on your screen now stay until the page changes or you press Esc, and follow scrolling when elfhub has Accessibility.",
                 comment: "What's new 0.3.0: page text about cards in replies and marks on screen."
             ),
             actions: [

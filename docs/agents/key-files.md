@@ -17,7 +17,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
 - **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat, new chat, a chat, an Elf, a
   Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
-  percent escape, one path part, ≤ 512 characters), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
+  percent escape, one path part, ≤ 512 characters), `linkURL(for:)` (writes a destination's link), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
   window forward, show a section, start a new chat, open a chat). It never sends, runs or changes anything.
 - **`AskElfhubService.swift`** (~150 lines) — Services › Ask elfhub: `ServicesQuote` (the composer text a selection becomes, `> ` lines
   cut at 8,000 quoted characters per composer with a quoted note, a huge selection cut before it's read; `messageCarriesServicesQuote`,
@@ -113,23 +113,26 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   task, the tour; each with its shown reason), `AppRelaunchAvailability` (pure; the first reason, or none) and `AppRelauncher` (only on
   the user's press: starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path as arguments, never in
   the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, and quits; two copies never run at once).
-- **`WhatsNew.swift`** (~365 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
+- **`WhatsNew.swift`** (~520 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
   `WhatsNewPresentationPolicy` (`releasesToShow`: none before onboarding, else the releases newer than the last seen and not newer than the
   app, an upgrader without a record coming from 0.2.0, newest first, ≤ 10 pages; `effectiveCurrentVersion`: an Xcode build counts as the
-  newest catalog release; `releaseToReopen`) and `WhatsNewSeenStore` (`whatsNewLastSeenVersion`, only moves forward; onboarding's end marks
-  the current version seen in `CompanionManager.completeOnboarding`); for showing it, `WhatsNewPresentation` (one showing: releases newest
-  first, its pages, its reason — after an update, reopened, or a developer preview, which `marksSeenWhenClosed` never),
-  `WhatsNewQuietMomentFacts` (setup complete, no tour, reply, push-to-talk, screen work or other sheet) and `WhatsNewPresenter` (owned by
-  `CompanionManager.whatsNewPresenter`: the releases found unseen at launch, shown once at a quiet moment; `reopen`, `preview`; `close`
-  records the newest shown version seen unless it was a preview).
-- **`WhatsNewSheet.swift`** (~250 lines) — The What's new sheet: a page at a time (symbol, title, words, its setup inline, its buttons,
-  secondary), page dots, Skip, Back, and Next or Done (the one primary); pages swap in place. `WhatsNewSetupStepView` (the app language:
-  `WhatsNewAppLanguageStepView`, the Language row itself, `AppLanguageSettingsRow`, inline; the extension:
-  `BrowserExtensionSettingsRow`, with its Reload) and each action's button words. `CompanionManager.performWhatsNewAction` closes the sheet
-  and does the action (Try it fills the composer, unsent; a Settings page; an `elfhub://` destination via `open(elfhubLinkDestination:)`;
-  the tour); `reopenWhatsNew` (Settings › General › Updates, Support) and `previewWhatsNew(release:)` (Developer mode) open it.
+  newest catalog release; `releaseToReopen`), `WhatsNewRecordKeeping` (the unit-test host's throwaway suite; `recordsAreWritable`: never
+  for a 0.0.0 build with the published bundle id) and `WhatsNewSeenStore` (`whatsNewLastSeenVersion`, only moves forward); for showing
+  it, `WhatsNewPresentation` (one showing: releases newest first, its pages, its reason — after an update, reopened, or a developer
+  preview, which `marksSeenWhenClosed` never), `WhatsNewQuietMomentFacts` (setup complete, no tour, reply, push-to-talk, hands-free,
+  screen work or other sheet; built from `AppRelaunchAvailability`), `WhatsNewActionHost` (where a page's button leads, as closures) and
+  `WhatsNewPresenter` (owned by `CompanionManager.whatsNewPresenter`: the releases found unseen at launch, shown once at a quiet moment,
+  less any seen since; `reopen` and `preview` close an open sheet first; `close` records the newest shown version seen unless it was a
+  preview; `closeBecauseTheSheetWentAway` only for the sheet on screen; `setAsideForAnotherSheet`; `noteOnboardingCompleted`;
+  `perform` — a page's button, routed through the host, only the window forward before onboarding is done, links by `linkURL(for:)`).
+- **`WhatsNewSheet.swift`** (~270 lines) — The What's new sheet: a page at a time (symbol, title, words, its setup inline, its buttons,
+  secondary), page dots, Skip, Back, and Next or Done (the one primary); pages swap in place, the title is a header and VoiceOver hears it on
+  each page; Esc (a hidden Cancel) closes on every page. `WhatsNewSetupStepView` (the app language: `WhatsNewAppLanguageStepView`, the
+  Language row itself, `AppLanguageSettingsRow`, inline; the extension: `BrowserExtensionReloadRow`) and each action's button words.
+  `CompanionManager.performWhatsNewAction` hands the button to `WhatsNewPresenter.perform` (Try it fills the composer, unsent; a Settings
+  page; an `elfhub://` destination through `openElfhubLink`; the tour); MainAppView's other sheets wait until it has gone; `reopenWhatsNew` (Settings › General › Updates, Support) and `previewWhatsNew(release:)` (Developer mode) open it.
 - **`WhatsNewCatalog.swift`** (~135 lines) — The pages of every release (`releases`, one entry each, newest last) and
   `releasesWithoutPages` (patch releases); `firstVersionWithWhatsNew` (0.3.0). 0.3.0's nine pages, drawn from release-notes/v0.3.0.md.
 - **`ElfPagesViews.swift`** (~840 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
@@ -1368,7 +1371,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (runs the built-in `chrome/load-extension` kit command through `KitCommandRunner`) with its progress line, Stop and fallback reason, that
   browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
-  in onboarding's Browser step and the Settings row.
+  in onboarding's Browser step and the Settings row; `showsOnlyConnectedBrowsersWithReload` for What's new's narrow row.
 - **`Kit.swift`** (~435 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
@@ -1522,8 +1525,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   split, lowercased, separators made spaces, accents off), so elfhub classifies a field again from its name and type (and A6 can
   from Accessibility) before typing; `BrowserLanePaymentFrames`: the payment processors' frame hosts (the same list as page_map.js)
   and `isPaymentProcessorOrigin`.
-- **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools and capabilities › Acting on your screen › "Browser
-  extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
+- **`BrowserExtensionSettingsRow.swift`** (~185 lines) — Settings › Tools and capabilities › Acting on your screen › "Browser
+  extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove. `BrowserExtensionReloadRow`:
+  What's new's narrow row — status, Reload per connected browser, a link to Settings when never set up.
 - **`BrowserExtensionBridge.swift`** (~885 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
   4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
   Chromium browsers in one place: `knownBrowsers` bundle id + app name + Application Support profile folder for Setup, Edge's
