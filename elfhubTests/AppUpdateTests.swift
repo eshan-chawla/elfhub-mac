@@ -40,6 +40,13 @@ struct AppUpdateTests {
         }
     }
 
+    /// An update that waits for the quit stays Sparkle's: answering NO lets
+    /// it remind the user later and present a critical update right away.
+    /// (Sparkle's install-now block works only after YES, so it isn't kept.)
+    @Test func sparkleStaysInChargeOfAnUpdateWaitingForTheQuit() {
+        #expect(!AppUpdatePolicy.delegateTakesOverInstallingAnUpdateWaitingForTheQuit)
+    }
+
     /// The tests run inside the app, so its Info.plist is the one that ships.
     @Test func theAppShipsWithDailyChecksOnAndInstallingOff() throws {
         let infoDictionary = try #require(Bundle.main.infoDictionary)

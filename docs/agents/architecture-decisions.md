@@ -52,7 +52,11 @@ stapled DMG with `sign_update` (private key in the maintainer's login Keychain; 
 DMG window (app, arrow, Applications) is built with dmgbuild (`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`),
 which writes Finder's window settings itself; create-dmg relied on Finder through AppleScript, and Finder on macOS 26+ silently dropped the
 background. `scripts/dmg/check-dmg-layout.py` stops a release whose DMG wouldn't open to that window. The app is Apple-silicon only, so
-each appcast item carries `sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open
+each appcast item carries `sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. An update Sparkle downloaded by
+itself and will install at the quit stays Sparkle's: `willInstallUpdateOnQuit` answers NO (YES would stall later checks until relaunch,
+and Sparkle's install-now block works only after YES), so Sparkle keeps checking, can remind the user and presents a critical update at
+once; "Relaunch now" (a new app language) then opens Sparkle's own window for that update (a user check resumes the waiting install, no
+request) instead of its helper, which would race the installer. "Get a key" / "Get Ollama" links open
 in the user's browser; the app never fetches them.
 
 **Menu Bar Panel Pattern**: The companion panel uses `NSStatusItem` for the menu bar icon (the igloo glyph, `MenuBarIcon` in the asset

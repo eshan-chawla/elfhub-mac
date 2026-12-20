@@ -3683,7 +3683,7 @@
   next launch; "Relaunch now" shows only when the choice differs from the running language, never relaunches by itself, and is disabled,
   with the reason, during screen work, a reply or push-to-talk, hands-free, a Dictate take, a model download, a running background task
   or the tour (`AppRelaunchAvailability`); `AppRelauncher` quits and a helper opens the app once this copy has ended (or, when Sparkle has
-  an update waiting for the quit, Sparkle installs it and relaunches). Spoken words and speech-to-text don't follow it: Apple
+  an update waiting for the quit, Sparkle's own window for it opens: Install and Relaunch). Spoken words and speech-to-text don't follow it: Apple
   speech-to-text's fallback language, the default system voice and the Mac language Settings names come from the Mac's own languages
   (`MacLanguage`), never from `Locale.current`, whose language is the one elfhub runs in. Their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
   <language> <file.json>…` merges a translator's JSON (value, plural forms or a substitution per key) into a catalog, refusing renamed

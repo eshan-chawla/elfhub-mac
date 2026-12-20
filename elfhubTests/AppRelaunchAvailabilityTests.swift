@@ -88,8 +88,8 @@ struct AppRelaunchAvailabilityTests {
 
     // MARK: - Review fixes
 
-    @Test func aWaitingUpdateIsInstalledBySparkleInsteadOfTheHelper() {
-        #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: true) == .installWaitingUpdateAndRelaunch)
+    @Test func aWaitingUpdateIsHandedToSparklesInstallWindowInsteadOfTheHelper() {
+        #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: true) == .showSparklesWaitingUpdate)
         #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: false) == .waitForQuitThenOpen)
     }
 

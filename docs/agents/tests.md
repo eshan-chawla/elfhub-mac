@@ -133,7 +133,7 @@ One entry per test file, with what it covers.
   Scribe's commit at every pause) take a usage tally for `SpeechToTextUsageCountingTests`
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
-- `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
+- `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings, Sparkle keeps an update waiting for the quit)
 - `AppBrandingTests` (igloo menu bar template icon, the About window's version line with and without a build number or a version)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
 - `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
@@ -197,7 +197,7 @@ One entry per test file, with what it covers.
   any-application value; `MacLanguage` gives speech the Mac's language with its region).
 - `AppRelaunchAvailabilityTests` (each of the seven running things holds Relaunch now back with its own reason, screen work named first;
   the relaunch command waits for the process, then opens the app, with the id and path as arguments, never in the script, and tries the
-  open once more; a waiting Sparkle update relaunches instead; a helper that can't start leaves elfhub open; the reasons and the
+  open once more; a waiting Sparkle update is handed to Sparkle's window instead; a helper that can't start leaves elfhub open; the reasons and the
   relaunch line stay within 14 words in en, es and hi).
 - `AppVersionTests` (dotted numbers read, anything else none, "0.3" equals "0.3.0", each part compared as a number, 0.0.0 is a
   development build)

@@ -135,15 +135,16 @@ enum AppRelauncher {
 
     /// How "Relaunch now" reopens elfhub.
     nonisolated enum RelaunchMethod: Equatable, Sendable {
-        /// Sparkle has an update waiting for the quit: it installs it and
-        /// opens elfhub again itself.
-        case installWaitingUpdateAndRelaunch
+        /// Sparkle has an update waiting for the quit: its own window for it
+        /// opens (Install and Relaunch), and Sparkle installs it and opens
+        /// elfhub again itself.
+        case showSparklesWaitingUpdate
         /// The helper waits for this copy to quit, then opens it.
         case waitForQuitThenOpen
     }
 
     nonisolated static func relaunchMethod(isUpdateWaitingForQuit: Bool) -> RelaunchMethod {
-        isUpdateWaitingForQuit ? .installWaitingUpdateAndRelaunch : .waitForQuitThenOpen
+        isUpdateWaitingForQuit ? .showSparklesWaitingUpdate : .waitForQuitThenOpen
     }
 
     /// Why elfhub stayed open: the helper couldn't start.

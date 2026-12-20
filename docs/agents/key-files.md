@@ -119,7 +119,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`AppRelauncher.swift`** (~185 lines) — `AppRelaunchBlockingReason` (screen work, a reply or push-to-talk, hands-free, a Dictate take,
   a model download, a background task, the tour; each with its shown reason), `AppRelaunchAvailability` (pure; the first reason, or none;
   What's new's quiet moment reads the same facts) and `AppRelauncher` (only on the user's press: `relaunchMethod` — Sparkle's waiting
-  update installs and relaunches itself, else starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path
+  update opens Sparkle's own window (Install and Relaunch), else starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path
   as arguments, never in the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, once more after 0.5 s if that fails, and
   quits; when the helper can't start elfhub stays open with `helperCouldNotStartMessage`; two copies never run at once).
 - **`WhatsNew.swift`** (~710 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
@@ -1873,8 +1873,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   numbers, prices and plain dates left alone); the image label tells the model black boxes hide them. The controls list beside a run's
   screenshots hides the same numbers (`[hidden]`), judged with the field's name.
 - **`AppUpdateController.swift`** (~140 lines) — Sparkle updates: `AppUpdatePolicy` (only `com.elfhub.os` updates itself; local test-feed
-  override) and `AppUpdateController` (`SPUStandardUpdaterController`, Check for updates…, automatic check / install settings, last check
-  date; `installUpdateWaitingForQuitAndRelaunch`, kept from `willInstallUpdateOnQuit`, which Relaunch now calls instead of its helper).
+  override; answers NO to `willInstallUpdateOnQuit`, so Sparkle stays in charge) and `AppUpdateController` (`SPUStandardUpdaterController`,
+  Check for updates…, automatic check / install settings, last check date; `isUpdateWaitingToInstallOnQuit`, after which Relaunch now opens
+  Sparkle's window for that update instead of its helper).
 - **`WindowPositionManager.swift`** (~180 lines) — Window placement logic, Screen Recording permission flow, and accessibility permission
   helpers.
 

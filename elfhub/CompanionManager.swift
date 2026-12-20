@@ -1368,12 +1368,13 @@ final class CompanionManager: ObservableObject {
         // From What's new's language page: the walk opens again by itself
         // after the relaunch, on the page after this one.
         whatsNewPresenter.saveWalkBeforeRelaunch()
-        let installUpdateWaitingForQuitAndRelaunch = appUpdateController.installUpdateWaitingForQuitAndRelaunch
-        switch AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: installUpdateWaitingForQuitAndRelaunch != nil) {
-        case .installWaitingUpdateAndRelaunch:
-            // Sparkle would install the update at the quit anyway; this way it
-            // also opens elfhub again, and no helper races its installer.
-            installUpdateWaitingForQuitAndRelaunch?()
+        switch AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: appUpdateController.isUpdateWaitingToInstallOnQuit) {
+        case .showSparklesWaitingUpdate:
+            // Sparkle would install the update at the quit anyway; its window
+            // (Install and Relaunch) also opens elfhub again, and no helper
+            // races its installer.
+            appRelaunchFailureMessage = nil
+            appUpdateController.showUpdateWaitingToInstallOnQuit()
         case .waitForQuitThenOpen:
             appRelaunchFailureMessage = AppRelauncher.relaunch() ? nil : AppRelauncher.helperCouldNotStartMessage
         }
