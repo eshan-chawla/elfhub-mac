@@ -15800,7 +15800,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "नया क्या है पूरा हुआ"
+            "value" : "नया क्या है पूरा करें"
           }
         }
       }
@@ -16933,7 +16933,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "elfhub ya está en español e hindi, además de en inglés. Elige el idioma solo para elfhub. Las palabras que escucha siguen siendo en inglés."
+            "value" : "elfhub ya está en español e hindi, además de en inglés. Elige el idioma solo para elfhub. Las palabras que escucha siguen en inglés."
           }
         },
         "hi" : {
@@ -23147,7 +23147,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Última vista"
+            "value" : "Última versión vista"
           }
         },
         "hi" : {
@@ -28120,7 +28120,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activado, revisa cada día."
+            "value" : "Activado, comprueba cada día."
           }
         },
         "hi" : {
@@ -28137,7 +28137,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activado, con la revisión diaria desactivada."
+            "value" : "Activado, con la comprobación diaria desactivada."
           }
         },
         "hi" : {
@@ -28908,7 +28908,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "किसी चरण पर ऑनबोर्डिंग खोलें"
+            "value" : "किसी स्टेप पर ऑनबोर्डिंग खोलें"
           }
         }
       }
@@ -30569,7 +30569,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "इस पेज से प्रीव्यू…"
+            "value" : "किसी पेज से प्रीव्यू…"
           }
         }
       }
@@ -35379,7 +35379,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "स्वागत या सेटअप का कोई भी चरण फिर से दिखाएँ।"
+            "value" : "स्वागत या सेटअप का कोई भी स्टेप फिर से दिखाएँ।"
           }
         }
       }
@@ -36694,7 +36694,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "चरण"
+            "value" : "स्टेप"
           }
         }
       }
@@ -36814,7 +36814,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "चरण असली सेटिंग्स सहेजते हैं, जैसे ऑनबोर्डिंग फिर से करें करता है।"
+            "value" : "स्टेप असली सेटिंग्स सहेजते हैं, जैसे “ऑनबोर्डिंग फिर से करें” सहेजता है।"
           }
         }
       }
@@ -39554,7 +39554,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "स्क्रीन एजेंट अब elfhub के एक्सटेंशन के साथ Chrome और दूसरे Chromium ब्राउज़र में वेब पेजों पर स्टेप दर स्टेप काम करता है। पासवर्ड, कोड और कार्ड नंबर आप ही डालते हैं। एक्सटेंशन रीलोड करें, ताकि उसका नया वर्ज़न लागू हो।"
+            "value" : "स्क्रीन एजेंट अब elfhub के एक्सटेंशन के साथ Chrome और दूसरे Chromium ब्राउज़र में वेब पेजों पर स्टेप दर स्टेप काम करता है। पासवर्ड, कोड और कार्ड नंबर आप ही डालते हैं। एक्सटेंशन रीलोड करें, ताकि उसका नया वर्शन लागू हो।"
           }
         }
       }
@@ -40108,7 +40108,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Luego pulsa Comprobar ahora, o vuelve a abrirlo."
+            "value" : "Luego pulsa Comprobar ahora, o vuelve a abrir elfhub."
           }
         },
         "hi" : {
@@ -46439,7 +46439,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "प्रकाशित id और वर्ज़न 0.0.0 वाला यह बिल्ड कोई रिकॉर्ड नहीं रखता।"
+            "value" : "प्रकाशित id और वर्शन 0.0.0 वाला यह बिल्ड कोई रिकॉर्ड नहीं रखता।"
           }
         }
       }
