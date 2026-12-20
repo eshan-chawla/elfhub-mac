@@ -55,13 +55,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~1,015 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~1,080 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`. Shows
   `WhatsNewPresenter.presentation` as the `WhatsNewSheet`, and offers a waiting What's new when it appears, when the main window becomes
   key and once setup is complete (`offerPendingWhatsNewAtQuietMoment`, with whether another of its sheets is open); Support's "What's new
-  in …" opens it after Support closes.
+  in …" opens it after Support closes; its other sheets wait until What's new has gone (`bindingWaitingForWhatsNew`). The footer's
+  "Continue What's new · n of m" (above Support, while `savedWalk` is set; context menu "Done with What's new").
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
   Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
   list) → your data with the "Take the tour" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
@@ -120,7 +121,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   update installs and relaunches itself, else starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path
   as arguments, never in the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, once more after 0.5 s if that fails, and
   quits; when the helper can't start elfhub stays open with `helperCouldNotStartMessage`; two copies never run at once).
-- **`WhatsNew.swift`** (~520 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
+- **`WhatsNew.swift`** (~710 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
   `WhatsNewPresentationPolicy` (`releasesToShow`: none before onboarding, else the releases newer than the last seen and not newer than the
@@ -130,10 +131,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it, `WhatsNewPresentation` (one showing: releases newest first, its pages, its reason — after an update, reopened, or a developer
   preview, which `marksSeenWhenClosed` never), `WhatsNewQuietMomentFacts` (setup complete, no tour, reply, push-to-talk, hands-free,
   screen work or other sheet; built from `AppRelaunchAvailability`), `WhatsNewActionHost` (where a page's button leads, as closures) and
-  `WhatsNewPresenter` (owned by `CompanionManager.whatsNewPresenter`: the releases found unseen at launch, shown once at a quiet moment,
-  less any seen since; `reopen` and `preview` close an open sheet first; `close` records the newest shown version seen unless it was a
-  preview; `closeBecauseTheSheetWentAway` only for the sheet on screen; `setAsideForAnotherSheet`; `noteOnboardingCompleted`;
-  `perform` — a page's button, routed through the host, only the window forward before onboarding is done, links by `linkURL(for:)`).
+  `WhatsNewWalkProgress` / `WhatsNewProgressStore` (`whatsNewWalkProgress`: a walk left part way — its releases and the page to open at,
+  and whether it opens again by itself after elfhub's own relaunch) and `WhatsNewPresenter` (owned by `CompanionManager.whatsNewPresenter`:
+  the releases found unseen at launch, shown once at a quiet moment, less any seen since; a saved walk (`savedWalk`, the sidebar's
+  "Continue What's new") replaces them unless a newer release came out; `reopen`, `preview` (from any page) close an open sheet first;
+  `close` (Skip, Done, Esc) ends the walk and records its newest version seen unless it was a preview; a page's button (`perform`, routed
+  through the host, only the window forward before onboarding is done, links by `linkURL(for:)`) pauses it at the next page — on the
+  last page it ends it; `setAsideForAnotherSheet` and `closeBecauseTheSheetWentAway` (only for the sheet on screen) pause it on its page;
+  `resumeSavedWalk`, `finishSavedWalk`, `saveWalkBeforeRelaunch`; `noteOnboardingCompleted` forgets it all; previews write nothing).
 - **`WhatsNewSheet.swift`** (~270 lines) — The What's new sheet: a page at a time (symbol, title, words, its setup inline, its buttons,
   secondary), page dots, Skip, Back, and Next or Done (the one primary); pages swap in place, the title is a header and VoiceOver hears it on
   each page; Esc (a hidden Cancel) closes on every page. `WhatsNewSetupStepView` (the app language: `WhatsNewAppLanguageStepView`, the

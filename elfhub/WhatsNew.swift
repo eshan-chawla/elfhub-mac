@@ -182,6 +182,27 @@ enum WhatsNewPresentationPolicy {
         return releasesWithinThePageLimit
     }
 
+    /// A saved walk's releases again, from their versions: newest first,
+    /// within the same page limit as when they were first shown.
+    static func releases(withVersions releaseVersions: [String], catalog: [WhatsNewRelease]) -> [WhatsNewRelease] {
+        let releasesWithThoseVersions = catalog
+            .compactMap { release -> (appVersion: AppVersion, release: WhatsNewRelease)? in
+                guard releaseVersions.contains(release.version), !release.pages.isEmpty,
+                      let releaseAppVersion = AppVersion(release.version) else { return nil }
+                return (releaseAppVersion, release)
+            }
+            .sorted { $0.appVersion > $1.appVersion }
+            .map(\.release)
+        var releasesWithinThePageLimit: [WhatsNewRelease] = []
+        var pagesLeft = maximumPagesShownAtOnce
+        for release in releasesWithThoseVersions where pagesLeft > 0 {
+            let pagesKept = Array(release.pages.prefix(pagesLeft))
+            releasesWithinThePageLimit.append(WhatsNewRelease(version: release.version, pages: pagesKept))
+            pagesLeft -= pagesKept.count
+        }
+        return releasesWithinThePageLimit
+    }
+
     /// The version to record as seen once these releases were shown.
     static func newestVersion(of releases: [WhatsNewRelease]) -> String? {
         releases
@@ -289,6 +310,51 @@ struct WhatsNewSeenStore {
     }
 }
 
+// MARK: - A walk left part way
+
+/// Where a What's new walk was left when a page's button took the user to
+/// the feature (or another sheet, or a relaunch, interrupted it): the
+/// sidebar's "Continue What's new" opens it there again.
+struct WhatsNewWalkProgress: Codable, Equatable {
+    /// The walk's releases, newest first.
+    var releaseVersions: [String]
+    /// The page to open at, counted from 0.
+    var nextPageIndex: Int
+    /// Saved just before elfhub relaunched itself (a new language): the walk
+    /// opens again by itself at the next launch's quiet moment, once.
+    var opensAgainAfterRelaunch = false
+}
+
+/// Keeps `WhatsNewWalkProgress` in UserDefaults, beside the seen version
+/// (the same throwaway suite in the unit-test host; nothing written by a
+/// build that may not write What's new's records).
+struct WhatsNewProgressStore {
+    static let walkProgressDefaultsKey = "whatsNewWalkProgress"
+
+    let userDefaults: UserDefaults
+    let recordsAreWritable: Bool
+
+    init(userDefaults: UserDefaults, recordsAreWritable: Bool = true) {
+        self.userDefaults = userDefaults
+        self.recordsAreWritable = recordsAreWritable
+    }
+
+    func load() -> WhatsNewWalkProgress? {
+        guard let storedData = userDefaults.data(forKey: Self.walkProgressDefaultsKey) else { return nil }
+        return try? JSONDecoder().decode(WhatsNewWalkProgress.self, from: storedData)
+    }
+
+    func save(_ walkProgress: WhatsNewWalkProgress) {
+        guard recordsAreWritable, let encodedData = try? JSONEncoder().encode(walkProgress) else { return }
+        userDefaults.set(encodedData, forKey: Self.walkProgressDefaultsKey)
+    }
+
+    func clear() {
+        guard recordsAreWritable else { return }
+        userDefaults.removeObject(forKey: Self.walkProgressDefaultsKey)
+    }
+}
+
 // MARK: - Showing it
 
 /// One showing of the What's new sheet.
@@ -315,6 +381,8 @@ struct WhatsNewPresentation: Identifiable, Equatable {
     /// Newest first.
     let releases: [WhatsNewRelease]
     let reason: Reason
+    /// The page it opens on (a walk continued from the sidebar).
+    var startPageIndex = 0
 
     /// Closing an update's or a reopened sheet records its newest release
     /// as seen; a preview changes nothing.
@@ -381,34 +449,92 @@ struct WhatsNewActionHost {
     var bringMainWindowForward: () -> Void
 }
 
-/// Holds the releases waiting to be shown and the sheet that's open, and
-/// records what was seen. CompanionManager owns one; MainAppView shows its
-/// `presentation` as a sheet.
+/// Holds the releases waiting to be shown, the sheet that's open and a walk
+/// left part way, and records what was seen. CompanionManager owns one;
+/// MainAppView shows its `presentation` as a sheet and, while `savedWalk`
+/// is set, the sidebar's "Continue What's new".
+///
+/// A walk ends — its newest release recorded seen — only on the sheet's
+/// own Skip, Done or Esc, a page's button on the last page, or the row's
+/// "Done with What's new". A page's button elsewhere, another sheet or the
+/// sheet going away only pause it. A developer preview records nothing.
 @MainActor
 final class WhatsNewPresenter: ObservableObject {
     /// The sheet to show; nil when none is open.
     @Published private(set) var presentation: WhatsNewPresentation?
+    /// A walk left part way, ready to open again on its page.
+    @Published private(set) var savedWalk: WhatsNewPresentation?
     /// The releases this launch found unseen, until they are shown.
     private(set) var pendingReleases: [WhatsNewRelease]
     let seenStore: WhatsNewSeenStore
+    let progressStore: WhatsNewProgressStore
     /// The presentation the sheet last appeared with. While SwiftUI swaps
     /// one presentation for another it may report the old sheet gone; that
     /// must not close the new one.
     private(set) var presentationIdentifierOnScreen: UUID?
+    /// The page the open sheet shows, counted from 0.
+    private(set) var shownPageIndex = 0
+    /// The saved walk was left for a relaunch elfhub did itself, so it
+    /// opens again at this launch's first quiet moment.
+    private var opensSavedWalkAtTheNextQuietMoment = false
 
-    init(pendingReleases: [WhatsNewRelease], seenStore: WhatsNewSeenStore) {
+    /// `progressStore` defaults to one on the seen store's defaults.
+    init(
+        pendingReleases: [WhatsNewRelease],
+        seenStore: WhatsNewSeenStore,
+        progressStore: WhatsNewProgressStore? = nil,
+        catalog: [WhatsNewRelease] = WhatsNewCatalog.releases
+    ) {
         self.pendingReleases = pendingReleases
         self.seenStore = seenStore
+        self.progressStore = progressStore
+            ?? WhatsNewProgressStore(userDefaults: seenStore.userDefaults, recordsAreWritable: seenStore.recordsAreWritable)
+        restoreSavedWalk(catalog: catalog)
     }
 
-    /// At a quiet moment, shows the releases waiting since launch, once.
-    /// Releases recorded as seen since launch (onboarding redone and
-    /// finished) are dropped first. Returns whether the sheet opened.
+    /// A walk saved at an earlier launch becomes the sidebar's row, unless
+    /// it was seen since, its pages are gone, or a newer release came out
+    /// (whose own sheet then shows as usual).
+    private func restoreSavedWalk(catalog: [WhatsNewRelease]) {
+        guard var walkProgress = progressStore.load() else { return }
+        let walkReleases = WhatsNewPresentationPolicy.releases(withVersions: walkProgress.releaseVersions, catalog: catalog)
+        let walkPageCount = walkReleases.reduce(0) { pageCount, release in pageCount + release.pages.count }
+        let lastSeenAppVersion = seenStore.lastSeenVersion.flatMap(AppVersion.init)
+        let newestWalkAppVersion = WhatsNewPresentationPolicy.newestVersion(of: walkReleases).flatMap(AppVersion.init)
+        let newestPendingAppVersion = WhatsNewPresentationPolicy.newestVersion(of: pendingReleases).flatMap(AppVersion.init)
+        guard let newestWalkAppVersion,
+              walkProgress.nextPageIndex >= 0, walkProgress.nextPageIndex < walkPageCount,
+              lastSeenAppVersion.map({ newestWalkAppVersion > $0 }) ?? true,
+              newestPendingAppVersion.map({ $0 <= newestWalkAppVersion }) ?? true else {
+            progressStore.clear()
+            return
+        }
+        savedWalk = WhatsNewPresentation(releases: walkReleases, reason: .afterUpdate, startPageIndex: walkProgress.nextPageIndex)
+        // The walk covers what waits: the row is the way back, not a new sheet.
+        pendingReleases = []
+        if walkProgress.opensAgainAfterRelaunch {
+            opensSavedWalkAtTheNextQuietMoment = true
+            // Once: a launch that doesn't get to show it leaves the row.
+            walkProgress.opensAgainAfterRelaunch = false
+            progressStore.save(walkProgress)
+        }
+    }
+
+    /// At a quiet moment, shows the releases waiting since launch, once
+    /// (or a walk left for a relaunch, on its page). Releases recorded as
+    /// seen since launch (onboarding redone and finished) are dropped
+    /// first. Returns whether the sheet opened.
     @discardableResult
     func showPendingReleasesIfQuiet(_ quietMomentFacts: WhatsNewQuietMomentFacts) -> Bool {
         dropPendingReleasesNoNewerThan(seenStore.lastSeenVersion)
-        guard !pendingReleases.isEmpty, presentation == nil, quietMomentFacts.allowsShowingWhatsNew else { return false }
-        presentation = WhatsNewPresentation(releases: pendingReleases, reason: .afterUpdate)
+        guard presentation == nil, quietMomentFacts.allowsShowingWhatsNew else { return false }
+        if opensSavedWalkAtTheNextQuietMoment, savedWalk != nil {
+            opensSavedWalkAtTheNextQuietMoment = false
+            resumeSavedWalk()
+            return true
+        }
+        guard !pendingReleases.isEmpty else { return false }
+        open(WhatsNewPresentation(releases: pendingReleases, reason: .afterUpdate))
         pendingReleases = []
         return true
     }
@@ -417,38 +543,51 @@ final class WhatsNewPresenter: ObservableObject {
     /// A sheet already open is closed first, as Skip would.
     func reopen(_ release: WhatsNewRelease) {
         close()
-        presentation = WhatsNewPresentation(releases: [release], reason: .reopenedByUser)
+        open(WhatsNewPresentation(releases: [release], reason: .reopenedByUser))
     }
 
-    /// Opens one release from page 1 without recording anything as seen
-    /// (Developer mode). A sheet already open is closed first, as Skip would.
-    func preview(_ release: WhatsNewRelease) {
+    /// Opens one release from a page (the first by default) without
+    /// recording anything as seen (Developer mode). A sheet already open is
+    /// closed first, as Skip would.
+    func preview(_ release: WhatsNewRelease, startPageIndex: Int = 0) {
         close()
-        presentation = WhatsNewPresentation(releases: [release], reason: .developerPreview)
+        let clampedStartPageIndex = min(max(startPageIndex, 0), max(release.pages.count - 1, 0))
+        open(WhatsNewPresentation(releases: [release], reason: .developerPreview, startPageIndex: clampedStartPageIndex))
     }
 
-    /// Skip, Done, Esc or a page's button: closes the sheet and, unless it
-    /// was a preview, records its newest release as seen (and forgets
-    /// releases still waiting that are no newer).
+    /// The sidebar's "Continue What's new": the walk again, on its page.
+    func resumeSavedWalk() {
+        guard presentation == nil, let savedWalk else { return }
+        open(WhatsNewPresentation(releases: savedWalk.releases, reason: savedWalk.reason, startPageIndex: savedWalk.startPageIndex))
+    }
+
+    /// The row's "Done with What's new": the walk ends, recorded as seen.
+    func finishSavedWalk() {
+        guard let finishedWalk = savedWalk else { return }
+        recordSeenAndForgetTheWalk(newestShownVersion: WhatsNewPresentationPolicy.newestVersion(of: finishedWalk.releases))
+    }
+
+    /// The sheet shows this page now.
+    func notePageShown(pageIndex: Int) {
+        shownPageIndex = pageIndex
+    }
+
+    /// Skip, Done or Esc: closes the sheet and, unless it was a preview,
+    /// ends the walk — its newest release recorded as seen, releases still
+    /// waiting that are no newer forgotten, and no row to continue it.
     func close() {
         guard let closedPresentation = presentation else { return }
         presentation = nil
-        guard closedPresentation.marksSeenWhenClosed,
-              let newestShownVersion = WhatsNewPresentationPolicy.newestVersion(of: closedPresentation.releases) else { return }
-        seenStore.markSeen(version: newestShownVersion)
-        dropPendingReleasesNoNewerThan(newestShownVersion)
+        guard closedPresentation.marksSeenWhenClosed else { return }
+        recordSeenAndForgetTheWalk(newestShownVersion: WhatsNewPresentationPolicy.newestVersion(of: closedPresentation.releases))
     }
 
     /// Another sheet (Support, an Elf's settings, an import) is about to
     /// open, and a window shows one sheet at a time: What's new steps aside
-    /// without being recorded as seen. An update's releases wait for the
-    /// next quiet moment again; a reopened sheet or a preview just closes.
+    /// without being recorded as seen, and the row continues it on the
+    /// same page. A preview just closes.
     func setAsideForAnotherSheet() {
-        guard let setAsidePresentation = presentation else { return }
-        presentation = nil
-        if setAsidePresentation.reason == .afterUpdate {
-            pendingReleases = setAsidePresentation.releases + pendingReleases
-        }
+        pauseTheWalk(resumingAtPageIndex: shownPageIndex)
     }
 
     /// The sheet appeared showing this presentation.
@@ -456,12 +595,26 @@ final class WhatsNewPresenter: ObservableObject {
         presentationIdentifierOnScreen = presentationIdentifier
     }
 
-    /// SwiftUI reported the sheet gone (its binding was set to nil): closes
-    /// it as Skip would, but only when the sheet that went away is the one
-    /// open now, never the one replacing it.
+    /// SwiftUI reported the sheet gone (its binding was set to nil) without
+    /// Skip, Done or Esc: the walk pauses on its page, but only when the
+    /// sheet that went away is the one open now, never the one replacing it.
     func closeBecauseTheSheetWentAway() {
         guard let presentation, presentation.id == presentationIdentifierOnScreen else { return }
-        close()
+        pauseTheWalk(resumingAtPageIndex: shownPageIndex)
+    }
+
+    /// "Relaunch now" from the language page: the walk is saved to open
+    /// again by itself after the relaunch, at the page after this one. The
+    /// sheet stays as it is (if the relaunch fails, nothing changed).
+    func saveWalkBeforeRelaunch() {
+        guard let presentation, presentation.marksSeenWhenClosed else { return }
+        let nextPageIndex = shownPageIndex + 1
+        guard nextPageIndex < presentation.shownPages.count else { return }
+        progressStore.save(WhatsNewWalkProgress(
+            releaseVersions: presentation.releases.map(\.version),
+            nextPageIndex: nextPageIndex,
+            opensAgainAfterRelaunch: true
+        ))
     }
 
     /// Onboarding finished (a new install, or onboarding redone): this
@@ -469,15 +622,17 @@ final class WhatsNewPresenter: ObservableObject {
     func noteOnboardingCompleted(currentVersion: String) {
         seenStore.markCurrentVersionSeenAtTheEndOfOnboarding(currentVersion: currentVersion)
         pendingReleases = []
+        forgetTheWalk()
     }
 
-    /// A page's button: closes the sheet (recording it seen unless it's a
-    /// preview), then goes where the button says. Before setup is done there
+    /// A page's button: closes the sheet — pausing the walk at the next page
+    /// (the row continues it), or ending it on the last page; a preview just
+    /// closes — then goes where the button says. Before setup is done there
     /// is no chat, Settings or tour to go to, so the window only comes
     /// forward. A setup step is inline on its page and changes nothing here.
     func perform(_ whatsNewAction: WhatsNewAction, hasCompletedOnboarding: Bool, host: WhatsNewActionHost) {
         if whatsNewAction.isSetupStep { return }
-        close()
+        pauseTheWalk(resumingAtPageIndex: shownPageIndex + 1)
         switch whatsNewAction {
         case .openLink(let elfhubLinkDestination):
             // The link path checks onboarding and waits for elfhub to start.
@@ -504,6 +659,46 @@ final class WhatsNewPresenter: ObservableObject {
         case .openLink, .setup:
             break
         }
+    }
+
+    // MARK: Private
+
+    private func open(_ newPresentation: WhatsNewPresentation) {
+        shownPageIndex = newPresentation.startPageIndex
+        presentation = newPresentation
+    }
+
+    /// Closes the sheet without ending the walk: saved to continue at this
+    /// page (past the last page, the walk is over). A preview just closes.
+    private func pauseTheWalk(resumingAtPageIndex nextPageIndex: Int) {
+        guard let pausedPresentation = presentation else { return }
+        guard pausedPresentation.marksSeenWhenClosed else {
+            presentation = nil
+            return
+        }
+        guard nextPageIndex < pausedPresentation.shownPages.count else {
+            close()
+            return
+        }
+        presentation = nil
+        progressStore.save(WhatsNewWalkProgress(
+            releaseVersions: pausedPresentation.releases.map(\.version),
+            nextPageIndex: nextPageIndex
+        ))
+        savedWalk = WhatsNewPresentation(releases: pausedPresentation.releases, reason: pausedPresentation.reason, startPageIndex: nextPageIndex)
+    }
+
+    private func recordSeenAndForgetTheWalk(newestShownVersion: String?) {
+        forgetTheWalk()
+        guard let newestShownVersion else { return }
+        seenStore.markSeen(version: newestShownVersion)
+        dropPendingReleasesNoNewerThan(newestShownVersion)
+    }
+
+    private func forgetTheWalk() {
+        progressStore.clear()
+        savedWalk = nil
+        opensSavedWalkAtTheNextQuietMoment = false
     }
 
     /// Forgets waiting releases at or below a version (one that can't be

@@ -215,7 +215,11 @@ One entry per test file, with what it covers.
   preview over the update sheet records it first; a sheet going away mid-swap doesn't close the new one; another sheet sets it aside
   unrecorded; hands-free isn't quiet; the facts come from `AppRelaunchAvailability`; the test host's records are a throwaway suite; a
   0.0.0 build with the published id writes nothing; each button closes and goes where it says, setup steps never close, before onboarding
-  only the window comes forward, a preview's Try it records nothing and nothing is sent)
+  only the window comes forward, a preview's Try it records nothing and nothing is sent; the walk: the progress store keeps and forgets
+  it (nothing when not writable); a page's button pauses at the next page, on the last page it ends; Skip, Done, Esc or the row's Done
+  end it, recorded seen; a saved walk is the way back at the next launch, no sheet by itself; one seen since or past a newer release is
+  forgotten; a relaunch from the language page opens again at the next page once; previews never write progress; onboarding's end
+  forgets it; the sheet going away pauses it)
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test

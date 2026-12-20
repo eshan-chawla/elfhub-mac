@@ -323,7 +323,8 @@ struct MainAppView: View {
                 presentation: whatsNewPresentation,
                 companionManager: companionManager,
                 onAction: { whatsNewAction in companionManager.performWhatsNewAction(whatsNewAction) },
-                onClose: { whatsNewPresenter.close() }
+                onClose: { whatsNewPresenter.close() },
+                onPageShown: { shownPageIndex in whatsNewPresenter.notePageShown(pageIndex: shownPageIndex) }
             )
             .onAppear {
                 isWhatsNewSheetOnScreen = true
@@ -461,8 +462,11 @@ struct MainAppView: View {
             SidebarFooterButtons(
                 showsSettingsButton: isSetupComplete,
                 isShowingSettings: mainAppNavigation.isShowingSettings,
+                savedWhatsNewWalk: isSetupComplete && whatsNewPresenter.presentation == nil ? whatsNewPresenter.savedWalk : nil,
                 onOpenSettings: { mainAppNavigation.open(.settings(.general)) },
-                onOpenSupport: { isShowingSupport = true }
+                onOpenSupport: { isShowingSupport = true },
+                onContinueWhatsNew: { whatsNewPresenter.resumeSavedWalk() },
+                onFinishWhatsNew: { whatsNewPresenter.finishSavedWalk() }
             )
         }
     }
@@ -742,15 +746,41 @@ struct MainAppView: View {
 
 /// Support, then Settings at the very bottom of the sidebar. There is no Quit:
 /// closing the window or the Dock menu does that. Settings is left out
-/// during onboarding, which is the setup itself.
+/// during onboarding, which is the setup itself. Above Support, while a
+/// What's new walk was left part way, "Continue What's new · 4 of 9".
 private struct SidebarFooterButtons: View {
     let showsSettingsButton: Bool
     let isShowingSettings: Bool
+    /// A What's new walk left part way, to continue on its page.
+    let savedWhatsNewWalk: WhatsNewPresentation?
     let onOpenSettings: () -> Void
     let onOpenSupport: () -> Void
+    let onContinueWhatsNew: () -> Void
+    let onFinishWhatsNew: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if let savedWhatsNewWalk {
+                SidebarMenuRow(
+                    iconName: "sparkles",
+                    title: String(
+                        localized: "Continue What's new · \(savedWhatsNewWalk.startPageIndex + 1) of \(savedWhatsNewWalk.shownPages.count)",
+                        comment: "Sidebar row: opens What's new again on the page it was left; the page and how many there are."
+                    ),
+                    isCurrent: false,
+                    action: onContinueWhatsNew
+                )
+                .help(String(
+                    localized: "Pick up What's new where you left it. Right-click to finish it.",
+                    comment: "Sidebar: tooltip of Continue What's new."
+                ))
+                .contextMenu {
+                    Button(String(
+                        localized: "Done with What's new",
+                        comment: "Sidebar: context menu of Continue What's new; ends the walk and hides the row."
+                    ), action: onFinishWhatsNew)
+                }
+            }
             SidebarMenuRow(
                 iconName: "questionmark.circle",
                 title: String(localized: "Support", comment: "Sidebar row: the Support page."),

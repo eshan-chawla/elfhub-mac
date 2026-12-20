@@ -5,11 +5,12 @@
 //  The What's new sheet (WhatsNew.swift has the model and the rules): one
 //  page at a time — a symbol, a title, a few sentences, the page's setup
 //  step shown inline, and its buttons — with page dots, Back, and Next or
-//  Done. Skip, Done and closing (Esc) all close it; whether that records the
+//  Done. Skip, Done and closing (Esc) end the walk; whether that records the
 //  release as seen is `WhatsNewPresentation.marksSeenWhenClosed` (a
-//  developer preview never does). Pages swap in place: the page index is
-//  plain state, never changed inside an animation, so nothing slides or
-//  fades. Next or Done is the sheet's one primary button; a page's own
+//  developer preview never does). A page's own button only pauses it: the
+//  sidebar's "Continue What's new" opens it again on the next page. Pages
+//  swap in place: the page index is plain state, never changed inside an
+//  animation, so nothing slides or fades. Next or Done is the sheet's one primary button; a page's own
 //  buttons are secondary. None of them sends anything (MainAppView passes
 //  them to `CompanionManager.performWhatsNewAction`).
 //
@@ -24,8 +25,26 @@ struct WhatsNewSheet: View {
     let onAction: (WhatsNewAction) -> Void
     /// Skip, Done or Esc.
     let onClose: () -> Void
+    /// The page shown now, so a walk left part way continues there.
+    let onPageShown: (Int) -> Void
 
-    @State private var shownPageIndex = 0
+    @State private var shownPageIndex: Int
+
+    init(
+        presentation: WhatsNewPresentation,
+        companionManager: CompanionManager,
+        onAction: @escaping (WhatsNewAction) -> Void,
+        onClose: @escaping () -> Void,
+        onPageShown: @escaping (Int) -> Void
+    ) {
+        self.presentation = presentation
+        self.companionManager = companionManager
+        self.onAction = onAction
+        self.onClose = onClose
+        self.onPageShown = onPageShown
+        // A walk continued from the sidebar opens on its page.
+        _shownPageIndex = State(initialValue: min(max(presentation.startPageIndex, 0), max(presentation.shownPages.count - 1, 0)))
+    }
 
     private var shownPages: [WhatsNewPresentation.ShownPage] {
         presentation.shownPages
@@ -67,9 +86,11 @@ struct WhatsNewSheet: View {
         // VoiceOver hears the new page's title: the page swaps in place, so
         // nothing else would tell it the page changed.
         .onChange(of: shownPageIndex) { _, newShownPageIndex in
+            onPageShown(newShownPageIndex)
             guard shownPages.indices.contains(newShownPageIndex) else { return }
             AccessibilityNotification.Announcement(shownPages[newShownPageIndex].page.title).post()
         }
+        .onAppear { onPageShown(shownPageIndex) }
     }
 
     private func header(for shownPage: WhatsNewPresentation.ShownPage) -> some View {

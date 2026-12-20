@@ -1365,6 +1365,9 @@ final class CompanionManager: ObservableObject {
     /// a second old). Never called by itself.
     func relaunchForNewAppLanguage() {
         guard appRelaunchAvailability.allowsRelaunch, !Self.isRunningUnitTests else { return }
+        // From What's new's language page: the walk opens again by itself
+        // after the relaunch, on the page after this one.
+        whatsNewPresenter.saveWalkBeforeRelaunch()
         let installUpdateWaitingForQuitAndRelaunch = appUpdateController.installUpdateWaitingForQuitAndRelaunch
         switch AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: installUpdateWaitingForQuitAndRelaunch != nil) {
         case .installWaitingUpdateAndRelaunch:

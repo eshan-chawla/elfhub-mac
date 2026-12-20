@@ -13126,6 +13126,29 @@
         }
       }
     },
+    "Continue What's new · %lld of %lld" : {
+      "comment" : "Sidebar row: opens What's new again on the page it was left; the page and how many there are.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Continue What's new · %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar Novedades · %1$lld de %2$lld"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नया क्या है जारी रखें · %2$lld में से %1$lld"
+          }
+        }
+      }
+    },
     "Continue with ChatGPT" : {
       "comment" : "Shown by ContinueWithChatGPTButton in ChatGPTPlanViews.swift.",
       "localizations" : {
@@ -15568,6 +15591,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पूरा तब होगा जब"
+          }
+        }
+      }
+    },
+    "Done with What's new" : {
+      "comment" : "Sidebar: context menu of Continue What's new; ends the walk and hides the row.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminar Novedades"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नया क्या है पूरा हुआ"
           }
         }
       }
@@ -29793,6 +29833,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कोई खास फ़ोल्डर चुनें — पूरी डिस्क, होम फ़ोल्डर या Library नहीं।"
+          }
+        }
+      }
+    },
+    "Pick up What's new where you left it. Right-click to finish it." : {
+      "comment" : "Sidebar: tooltip of Continue What's new.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue con Novedades donde lo dejaste. Haz clic derecho para terminarlo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नया क्या है वहीं से जारी रखें जहाँ आपने छोड़ा था। पूरा करने के लिए राइट-क्लिक करें।"
           }
         }
       }

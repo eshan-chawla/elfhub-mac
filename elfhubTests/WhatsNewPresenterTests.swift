@@ -315,14 +315,17 @@ struct WhatsNewPresenterTests {
         let (presenter, seenStore, cleanUp) = makePresenter(pendingReleases: [Self.release("0.3.0")], lastSeenVersion: "0.2.0")
         defer { cleanUp() }
         presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 1)
 
         presenter.setAsideForAnotherSheet()
 
         #expect(presenter.presentation == nil)
         #expect(seenStore.lastSeenVersion == "0.2.0")
-        // It isn't lost: the next quiet moment brings it back.
-        #expect(presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        // It isn't lost: the sidebar's row continues it on the same page.
+        #expect(presenter.savedWalk?.startPageIndex == 1)
+        presenter.resumeSavedWalk()
         #expect(presenter.presentation?.releases.map(\.version) == ["0.3.0"])
+        #expect(presenter.presentation?.startPageIndex == 1)
     }
 
     @Test func settingAsideAPreviewOrNothingChangesNothing() {
@@ -428,11 +431,11 @@ struct WhatsNewPresenterTests {
 
         var host: WhatsNewActionHost {
             WhatsNewActionHost(
-                placeExampleInComposer: { [unowned self] exampleWords in placedExamples.append(exampleWords) },
-                showSettingsPage: { [unowned self] settingsCategory in shownSettingsPages.append(settingsCategory) },
-                openElfhubLink: { [unowned self] linkURL in openedLinks.append(linkURL) },
-                startTour: { [unowned self] in toursStarted += 1 },
-                bringMainWindowForward: { [unowned self] in timesMainWindowBroughtForward += 1 }
+                placeExampleInComposer: { exampleWords in self.placedExamples.append(exampleWords) },
+                showSettingsPage: { settingsCategory in self.shownSettingsPages.append(settingsCategory) },
+                openElfhubLink: { linkURL in self.openedLinks.append(linkURL) },
+                startTour: { self.toursStarted += 1 },
+                bringMainWindowForward: { self.timesMainWindowBroughtForward += 1 }
             )
         }
 
@@ -524,5 +527,224 @@ struct WhatsNewPresenterTests {
         #expect(textChatViewModel.messages.isEmpty)
         #expect(!textChatViewModel.isResponding)
         #expect(chatConversationStore.conversations.isEmpty)
+    }
+
+    // MARK: - A walk that can be continued
+
+    /// A presenter whose catalog is made up, with a progress store on the
+    /// same throwaway suite as its seen store.
+    private func makeWalkPresenter(
+        catalog madeUpCatalog: [WhatsNewRelease]? = nil,
+        pendingVersions: [String] = ["0.3.0"],
+        lastSeenVersion: String? = "0.2.0",
+        savedProgress: WhatsNewWalkProgress? = nil,
+        userDefaultsSuiteName: String
+    ) -> (presenter: WhatsNewPresenter, seenStore: WhatsNewSeenStore, progressStore: WhatsNewProgressStore) {
+        let catalog = madeUpCatalog ?? [Self.release("0.3.0", pageCount: 4)]
+        let throwawayUserDefaults = UserDefaults(suiteName: userDefaultsSuiteName)!
+        let seenStore = WhatsNewSeenStore(userDefaults: throwawayUserDefaults)
+        let progressStore = WhatsNewProgressStore(userDefaults: throwawayUserDefaults)
+        if let lastSeenVersion { seenStore.markSeen(version: lastSeenVersion) }
+        if let savedProgress { progressStore.save(savedProgress) }
+        let pendingReleases = catalog.filter { pendingVersions.contains($0.version) }
+        let presenter = WhatsNewPresenter(
+            pendingReleases: pendingReleases,
+            seenStore: seenStore,
+            progressStore: progressStore,
+            catalog: catalog
+        )
+        return (presenter, seenStore, progressStore)
+    }
+
+    private static func removeSuite(_ userDefaultsSuiteName: String) {
+        UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName)
+    }
+
+    @Test func theProgressStoreKeepsTheWalkAndForgetsIt() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-progress-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let progressStore = WhatsNewProgressStore(userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!)
+        #expect(progressStore.load() == nil)
+
+        let walkProgress = WhatsNewWalkProgress(releaseVersions: ["0.4.0", "0.3.0"], nextPageIndex: 3)
+        progressStore.save(walkProgress)
+        #expect(progressStore.load() == walkProgress)
+        progressStore.clear()
+        #expect(progressStore.load() == nil)
+
+        let readOnlyProgressStore = WhatsNewProgressStore(userDefaults: UserDefaults(suiteName: userDefaultsSuiteName)!, recordsAreWritable: false)
+        readOnlyProgressStore.save(walkProgress)
+        #expect(readOnlyProgressStore.load() == nil)
+    }
+
+    @Test func aPageButtonPausesTheWalkAtTheNextPage() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 1)
+
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: RecordingActionHost().host)
+
+        #expect(presenter.presentation == nil)
+        // Not finished: nothing recorded seen, and the row continues on page 3 of 4.
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        #expect(progressStore.load() == WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2))
+        #expect(presenter.savedWalk?.startPageIndex == 2)
+        #expect(presenter.savedWalk?.shownPages.count == 4)
+        // The update sheet doesn't come back by itself.
+        #expect(!presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+
+        presenter.resumeSavedWalk()
+        #expect(presenter.presentation?.startPageIndex == 2)
+        #expect(presenter.presentation?.marksSeenWhenClosed == true)
+    }
+
+    @Test func aButtonOnTheLastPageFinishesTheWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 3)
+
+        presenter.perform(.startTour, hasCompletedOnboarding: true, host: RecordingActionHost().host)
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(progressStore.load() == nil)
+        #expect(presenter.savedWalk == nil)
+    }
+
+    @Test func skipDoneOrEscFinishesAContinuedWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: RecordingActionHost().host)
+        presenter.resumeSavedWalk()
+
+        presenter.close()
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(progressStore.load() == nil)
+        #expect(presenter.savedWalk == nil)
+    }
+
+    @Test func doneWithWhatsNewFromTheRowRecordsItSeen() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, progressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: RecordingActionHost().host)
+
+        presenter.finishSavedWalk()
+
+        #expect(seenStore.lastSeenVersion == "0.3.0")
+        #expect(progressStore.load() == nil)
+        #expect(presenter.savedWalk == nil)
+    }
+
+    @Test func aSavedWalkIsTheWayBackAtTheNextLaunch() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, _) = makeWalkPresenter(
+            savedProgress: WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2),
+            userDefaultsSuiteName: userDefaultsSuiteName
+        )
+
+        #expect(presenter.savedWalk?.startPageIndex == 2)
+        // The row is the way back: no sheet by itself.
+        #expect(!presenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(presenter.presentation == nil)
+    }
+
+    @Test func aWalkAlreadySeenOrPastANewerReleaseIsForgotten() {
+        let seenSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(seenSuiteName) }
+        let (seenPresenter, _, seenProgressStore) = makeWalkPresenter(
+            pendingVersions: [],
+            lastSeenVersion: "0.3.0",
+            savedProgress: WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2),
+            userDefaultsSuiteName: seenSuiteName
+        )
+        #expect(seenPresenter.savedWalk == nil)
+        #expect(seenProgressStore.load() == nil)
+
+        // An update came out since the walk was left: the new sheet shows as usual.
+        let newerSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(newerSuiteName) }
+        let (newerPresenter, _, newerProgressStore) = makeWalkPresenter(
+            catalog: [Self.release("0.3.0", pageCount: 4), Self.release("0.4.0", pageCount: 2)],
+            pendingVersions: ["0.4.0", "0.3.0"],
+            savedProgress: WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2),
+            userDefaultsSuiteName: newerSuiteName
+        )
+        #expect(newerPresenter.savedWalk == nil)
+        #expect(newerProgressStore.load() == nil)
+        #expect(newerPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+    }
+
+    @Test func aRelaunchFromTheLanguagePageOpensAgainAtTheNextPageOnce() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, _) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.notePageShown(pageIndex: 2)
+
+        presenter.saveWalkBeforeRelaunch()
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+
+        // The next launch: it opens by itself at the next page, once.
+        let (relaunchedPresenter, _, relaunchedProgressStore) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        #expect(relaunchedPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(relaunchedPresenter.presentation?.startPageIndex == 3)
+        #expect(relaunchedProgressStore.load()?.opensAgainAfterRelaunch == false)
+        let (thirdLaunchPresenter, _, _) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        #expect(!thirdLaunchPresenter.showPendingReleasesIfQuiet(Self.quietMoment))
+        #expect(thirdLaunchPresenter.savedWalk?.startPageIndex == 3)
+    }
+
+    @Test func aPreviewNeverWritesProgress() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, progressStore) = makeWalkPresenter(pendingVersions: [], userDefaultsSuiteName: userDefaultsSuiteName)
+
+        presenter.preview(Self.release("0.3.0", pageCount: 4))
+        presenter.notePageShown(pageIndex: 1)
+        presenter.saveWalkBeforeRelaunch()
+        presenter.perform(.openSettings(.tools), hasCompletedOnboarding: true, host: RecordingActionHost().host)
+        presenter.preview(Self.release("0.3.0", pageCount: 4))
+        presenter.setAsideForAnotherSheet()
+
+        #expect(progressStore.load() == nil)
+        #expect(presenter.savedWalk == nil)
+    }
+
+    @Test func finishingOnboardingForgetsASavedWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, _, progressStore) = makeWalkPresenter(
+            savedProgress: WhatsNewWalkProgress(releaseVersions: ["0.3.0"], nextPageIndex: 2),
+            userDefaultsSuiteName: userDefaultsSuiteName
+        )
+
+        presenter.noteOnboardingCompleted(currentVersion: "0.3.0")
+
+        #expect(presenter.savedWalk == nil)
+        #expect(progressStore.load() == nil)
+    }
+
+    @Test func theSheetGoingAwayByItselfPausesTheWalk() {
+        let userDefaultsSuiteName = "elfhub-tests-whats-new-walk-\(UUID().uuidString)"
+        defer { Self.removeSuite(userDefaultsSuiteName) }
+        let (presenter, seenStore, _) = makeWalkPresenter(userDefaultsSuiteName: userDefaultsSuiteName)
+        presenter.showPendingReleasesIfQuiet(Self.quietMoment)
+        presenter.noteSheetAppeared(presentationIdentifier: presenter.presentation!.id)
+        presenter.notePageShown(pageIndex: 1)
+
+        presenter.closeBecauseTheSheetWentAway()
+
+        #expect(presenter.presentation == nil)
+        #expect(seenStore.lastSeenVersion == "0.2.0")
+        #expect(presenter.savedWalk?.startPageIndex == 1)
     }
 }
