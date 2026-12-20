@@ -1132,6 +1132,11 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked; the kinds read kept the same way, an unknown kind as a file)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
+- `DeveloperModeTests` (availability: dev builds, the published app only with the hidden switch, never the test host; Back from its
+  pages; a preview from any page never changes the seen version or progress; "Pretend I updated from…" sets the seen version back or
+  removes it, forgets a walk, writes nothing in a read-only build; the versions offered; Check now runs the real check (busy moments and
+  before onboarding hold it) and brings back a saved walk as the row; Mark current as seen; the onboarding preview's start, Leave and
+  Finish; the tour's Reset progress, never while it runs)
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
   pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
   80 characters with their longer text behind `subtitleInfo`)

@@ -38,35 +38,55 @@ enum MainAppSection: Hashable {
     /// One elf's page in the Elfs hub, by elf identifier.
     case elf(String)
     case settings(SettingsCategory)
+    /// One of Developer mode's pages (DeveloperPanelViews.swift).
+    case developer(DeveloperPage)
 
     var isSettings: Bool {
         if case .settings = self { return true }
         return false
     }
+
+    var isDeveloper: Bool {
+        if case .developer = self { return true }
+        return false
+    }
+
+    /// Settings and Developer mode swap the sidebar for their own pages and
+    /// are left with Back, so they're never where Back returns to.
+    var isSidebarDetour: Bool {
+        isSettings || isDeveloper
+    }
 }
 
-/// Which page is showing, and where "Back" from Settings returns to.
+/// Which page is showing, and where "Back" from Settings or Developer mode
+/// returns to.
 struct MainAppNavigation: Equatable {
     private(set) var selectedSection: MainAppSection
-    /// The last chat, tutorial or elf page, so leaving Settings goes back to it.
+    /// The last chat, tutorial or elf page, so leaving Settings or Developer
+    /// mode goes back to it.
     private(set) var lastMainSection: MainAppSection
 
     init(selectedSection: MainAppSection = .chat) {
         self.selectedSection = selectedSection
-        self.lastMainSection = selectedSection.isSettings ? .chat : selectedSection
+        self.lastMainSection = selectedSection.isSidebarDetour ? .chat : selectedSection
     }
 
     var isShowingSettings: Bool {
         selectedSection.isSettings
     }
 
+    var isShowingDeveloper: Bool {
+        selectedSection.isDeveloper
+    }
+
     mutating func open(_ section: MainAppSection) {
-        if !section.isSettings {
+        if !section.isSidebarDetour {
             lastMainSection = section
         }
         selectedSection = section
     }
 
+    /// Back from Settings or Developer mode.
     mutating func leaveSettings() {
         selectedSection = lastMainSection
     }
@@ -85,7 +105,7 @@ struct MainAppNavigation: Equatable {
                 return String(localized: "Back", comment: "Settings: the Back row at the top.")
             }
             return String(localized: "Back to \(elfName)", comment: "Settings: the Back row at the top, returning to an Elf's page.")
-        case .settings:
+        case .settings, .developer:
             return String(localized: "Back", comment: "Settings: the Back row at the top.")
         }
     }
@@ -141,6 +161,8 @@ struct MainAppView: View {
     /// the welcome — until "Set up your Elf"; "Back" from the first step and
     /// "Redo onboarding" put it back to 0.
     @AppStorage(OnboardingPane.resumeStepDefaultsKey) private var onboardingStepToResume = 0
+    /// Developer mode's hidden switch (About elfhub, Option-click the version).
+    @AppStorage(DeveloperModeAvailability.hiddenSwitchDefaultsKey) private var isDeveloperModeHiddenSwitchOn = false
 
     /// Wide enough for chat titles in the sidebar list.
     private static let sidebarWidth: CGFloat = 240
@@ -199,6 +221,16 @@ struct MainAppView: View {
         return stepToResume == .welcome
     }
 
+    /// Developer mode's sidebar row shows (dev builds, or the published app
+    /// with its hidden switch on; never in the unit-test host).
+    private var isDeveloperModeAvailable: Bool {
+        DeveloperModeAvailability.isAvailable(
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            hiddenSwitchIsOn: isDeveloperModeHiddenSwitchOn,
+            isRunningUnitTests: CompanionManager.isRunningUnitTests
+        )
+    }
+
     private var isShowingWelcomeScreen: Bool {
         if showsPagesBeforeSetupForSnapshots { return false }
         return Self.showsWelcomeScreen(
@@ -240,7 +272,10 @@ struct MainAppView: View {
 
     var body: some View {
         Group {
-            if isShowingWelcomeScreen {
+            if companionManager.isShowingWelcomeDeveloperPreview {
+                // Developer mode's "Show welcome screen": to look at only.
+                WelcomeScreenView(onContinue: { companionManager.isShowingWelcomeDeveloperPreview = false })
+            } else if isShowingWelcomeScreen {
                 WelcomeScreenView(onContinue: {
                     onboardingStepToResume = OnboardingPane.OnboardingStep.yourElf.rawValue
                 })
@@ -249,6 +284,24 @@ struct MainAppView: View {
             }
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        // Developer mode's previews of the welcome and onboarding: a bar to
+        // leave them, over whatever they show.
+        .overlay(alignment: .top) {
+            if companionManager.isShowingWelcomeDeveloperPreview || companionManager.isOnboardingDeveloperPreviewRunning {
+                DeveloperPreviewBar(onLeave: {
+                    if companionManager.isShowingWelcomeDeveloperPreview {
+                        companionManager.isShowingWelcomeDeveloperPreview = false
+                    } else {
+                        companionManager.leaveOnboardingDeveloperPreview()
+                    }
+                })
+                .padding(.top, DS.Spacing.md)
+            }
+        }
+        // The hidden switch turned off while Developer mode shows: back.
+        .onChange(of: isDeveloperModeAvailable) { _, isNowAvailable in
+            if !isNowAvailable && mainAppNavigation.isShowingDeveloper { mainAppNavigation.leaveSettings() }
+        }
         // The requests, sheets and alerts below sit on the Group, not on the
         // sidebar and pages, so an .elf or .kit opened over the welcome still
         // shows its sheet.
@@ -449,6 +502,9 @@ struct MainAppView: View {
             if isSetupComplete && mainAppNavigation.isShowingSettings {
                 settingsSidebarContent
                 Spacer(minLength: 12)
+            } else if isSetupComplete && mainAppNavigation.isShowingDeveloper {
+                developerSidebarContent
+                Spacer(minLength: 12)
             } else {
                 // During onboarding the detail pane owns the flow, so there is
                 // nothing to navigate to yet.
@@ -463,6 +519,9 @@ struct MainAppView: View {
                 showsSettingsButton: isSetupComplete,
                 isShowingSettings: mainAppNavigation.isShowingSettings,
                 savedWhatsNewWalk: isSetupComplete && whatsNewPresenter.presentation == nil ? whatsNewPresenter.savedWalk : nil,
+                showsDeveloperButton: isSetupComplete && isDeveloperModeAvailable,
+                isShowingDeveloper: mainAppNavigation.isShowingDeveloper,
+                onOpenDeveloper: { mainAppNavigation.open(.developer(.whatsNew)) },
                 onOpenSettings: { mainAppNavigation.open(.settings(.general)) },
                 onOpenSupport: { isShowingSupport = true },
                 onContinueWhatsNew: { whatsNewPresenter.resumeSavedWalk() },
@@ -601,7 +660,7 @@ struct MainAppView: View {
             return true
         case .tutorial:
             return !guidedTutorialController.isActive
-        case .elf, .settings:
+        case .elf, .settings, .developer:
             return false
         }
     }
@@ -631,6 +690,37 @@ struct MainAppView: View {
                     isSelected: mainAppNavigation.selectedSection == .settings(settingsCategory),
                     badgeColor: nil,
                     action: { mainAppNavigation.open(.settings(settingsCategory)) }
+                )
+            }
+        }
+    }
+
+    /// Developer mode's sidebar: Back, its heading and its pages.
+    private var developerSidebarContent: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SidebarBackButton(
+                title: mainAppNavigation.settingsBackTitle(elfName: { elfIdentifier in
+                    elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name
+                }),
+                action: { mainAppNavigation.leaveSettings() }
+            )
+            .padding(.horizontal, 10)
+            .padding(.top, 12)
+
+            Text(String(localized: "Developer", comment: "Developer mode: the sidebar's heading and its row."))
+                .font(DS.Typography.headingSmall)
+                .foregroundColor(DS.Colors.sidebarText)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+
+            ForEach(DeveloperPage.allCases) { developerPage in
+                sidebarRow(
+                    iconName: developerPage.systemImageName,
+                    title: developerPage.displayTitle,
+                    isSelected: mainAppNavigation.selectedSection == .developer(developerPage),
+                    badgeColor: nil,
+                    action: { mainAppNavigation.open(.developer(developerPage)) }
                 )
             }
         }
@@ -714,6 +804,8 @@ struct MainAppView: View {
                 .id(elfIdentifier)
             case let .settings(settingsCategory):
                 SettingsCategoryPage(companionManager: companionManager, settingsCategory: settingsCategory)
+            case let .developer(developerPage):
+                DeveloperPanelPage(companionManager: companionManager, developerPage: developerPage)
             }
         } else {
             OnboardingPane(companionManager: companionManager)
@@ -753,6 +845,9 @@ private struct SidebarFooterButtons: View {
     let isShowingSettings: Bool
     /// A What's new walk left part way, to continue on its page.
     let savedWhatsNewWalk: WhatsNewPresentation?
+    let showsDeveloperButton: Bool
+    let isShowingDeveloper: Bool
+    let onOpenDeveloper: () -> Void
     let onOpenSettings: () -> Void
     let onOpenSupport: () -> Void
     let onContinueWhatsNew: () -> Void
@@ -780,6 +875,14 @@ private struct SidebarFooterButtons: View {
                         comment: "Sidebar: context menu of Continue What's new; ends the walk and hides the row."
                     ), action: onFinishWhatsNew)
                 }
+            }
+            if showsDeveloperButton {
+                SidebarMenuRow(
+                    iconName: "hammer",
+                    title: String(localized: "Developer", comment: "Developer mode: the sidebar's heading and its row."),
+                    isCurrent: isShowingDeveloper,
+                    action: onOpenDeveloper
+                )
             }
             SidebarMenuRow(
                 iconName: "questionmark.circle",

@@ -57,8 +57,13 @@ enum AboutWindowPresenter {
 
 /// What the About window says: the logo, the version, one line on what elfhub
 /// is and the licence. No buttons, and one igloo (the one in the logo).
+/// Option-clicking the version line is Developer mode's hidden switch: a
+/// small popover asks to show or hide it (DeveloperMode.swift).
 struct AboutView: View {
     private static let width: CGFloat = 360
+
+    @AppStorage(DeveloperModeAvailability.hiddenSwitchDefaultsKey) private var isDeveloperModeHiddenSwitchOn = false
+    @State private var isShowingDeveloperModeSwitch = false
 
     private var versionLineFromBundle: String {
         let bundleInformation = Bundle.main.infoDictionary
@@ -76,6 +81,18 @@ struct AboutView: View {
                 Text(versionLineFromBundle)
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textSecondary)
+                    // The hidden switch: only an Option-click does anything,
+                    // so the line shows no pointer and no hover.
+                    .onTapGesture {
+                        guard NSEvent.modifierFlags.contains(.option) else { return }
+                        isShowingDeveloperModeSwitch = true
+                    }
+                    .popover(isPresented: $isShowingDeveloperModeSwitch, arrowEdge: .bottom) {
+                        DeveloperModeSwitchConfirmation(
+                            isDeveloperModeHiddenSwitchOn: $isDeveloperModeHiddenSwitchOn,
+                            onDone: { isShowingDeveloperModeSwitch = false }
+                        )
+                    }
             }
 
             Text("elfhub gives an Elf, an AI agent, a home on your Mac.")
@@ -100,6 +117,52 @@ struct AboutView: View {
             return String(localized: "Version \(shortVersion)", comment: "About window: version line without a build number.")
         }
         return String(localized: "Version \(shortVersion) (\(buildNumber))", comment: "About window: version line with the build number.")
+    }
+}
+
+// MARK: - Developer mode's hidden switch
+
+/// The small confirmation behind the version line's Option-click.
+private struct DeveloperModeSwitchConfirmation: View {
+    @Binding var isDeveloperModeHiddenSwitchOn: Bool
+    let onDone: () -> Void
+
+    private var buildAlwaysShowsDeveloperMode: Bool {
+        !DeveloperModeAvailability.needsHiddenSwitch(bundleIdentifier: Bundle.main.bundleIdentifier)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.md) {
+            Text(isDeveloperModeHiddenSwitchOn
+                ? String(localized: "Hide Developer mode from the sidebar?", comment: "About window: the hidden switch's question when Developer mode shows.")
+                : String(localized: "Show Developer mode in the sidebar?", comment: "About window: the hidden switch's question when Developer mode is hidden."))
+                .font(DS.Typography.body)
+                .foregroundColor(DS.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if buildAlwaysShowsDeveloperMode {
+                Text(String(localized: "This build always shows it.", comment: "About window: the hidden switch in an Xcode build, which always shows Developer mode."))
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textSecondary)
+            }
+            HStack(spacing: DS.Spacing.sm) {
+                Spacer(minLength: 0)
+                Button(String(localized: "Cancel", comment: "Shown by AddLanguageModelSheet in AddLanguageModelSheet.swift."), action: onDone)
+                    .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                    .keyboardShortcut(.cancelAction)
+                    .pointerCursor()
+                Button(isDeveloperModeHiddenSwitchOn
+                    ? String(localized: "Hide", comment: "About window: hides Developer mode.")
+                    : String(localized: "Show", comment: "Developer mode: button that shows something.")) {
+                    isDeveloperModeHiddenSwitchOn.toggle()
+                    onDone()
+                }
+                .buttonStyle(DSButtonStyle(kind: .primary, size: .small))
+                .keyboardShortcut(.defaultAction)
+                .pointerCursor()
+            }
+        }
+        .padding(DS.Spacing.lg)
+        .frame(width: 260, alignment: .leading)
     }
 }
 

@@ -1387,11 +1387,55 @@ final class CompanionManager: ObservableObject {
         showMainWindow()
     }
 
-    /// Opens a release's What's new from its first page without recording
-    /// it as seen, so it can be checked as often as needed (Developer mode).
-    func previewWhatsNew(release: WhatsNewRelease) {
-        whatsNewPresenter.preview(release)
+    /// Opens a release's What's new from a page (the first by default)
+    /// without recording it as seen, so it can be checked as often as
+    /// needed (Developer mode).
+    func previewWhatsNew(release: WhatsNewRelease, startPageIndex: Int = 0) {
+        whatsNewPresenter.preview(release, startPageIndex: startPageIndex)
         showMainWindow()
+    }
+
+    // MARK: - Developer mode
+
+    /// Developer mode's "Show welcome screen": the welcome, to look at only.
+    @Published var isShowingWelcomeDeveloperPreview = false
+    /// Developer mode's "Open onboarding at step …" is showing onboarding
+    /// in place (OnboardingDeveloperPreview).
+    @Published private(set) var isOnboardingDeveloperPreviewRunning = OnboardingDeveloperPreview(userDefaults: .standard).isRunning
+
+    /// The real onboarding again, in place, from a step, until Leave.
+    func startOnboardingDeveloperPreview(atStep step: OnboardingPane.OnboardingStep) {
+        guard !Self.isRunningUnitTests else { return }
+        guidedTutorialController.leaveTour()
+        guard OnboardingDeveloperPreview(userDefaults: .standard).start(atStep: step) else { return }
+        isOnboardingDeveloperPreviewRunning = true
+        objectWillChange.send()
+        updateOverlayMounting()
+        showMainWindow()
+    }
+
+    /// Leave: onboarding is done again, its resume step as it was, and
+    /// Developer mode's Onboarding page shows.
+    func leaveOnboardingDeveloperPreview() {
+        guard OnboardingDeveloperPreview(userDefaults: .standard).leave() else { return }
+        isOnboardingDeveloperPreviewRunning = false
+        objectWillChange.send()
+        updateOverlayMounting()
+        showMainWindow(section: .developer(.onboarding))
+    }
+
+    /// "Check now": works out What's new's releases again and runs the real
+    /// quiet-moment check. Returns whether the sheet opened.
+    @discardableResult
+    func checkWhatsNewNowForDeveloperMode() -> Bool {
+        whatsNewPresenter.recomputePendingReleases(
+            currentVersion: Self.whatsNewCurrentVersion,
+            hasCompletedOnboarding: hasCompletedOnboarding
+        )
+        return whatsNewPresenter.showPendingReleasesIfQuiet(whatsNewQuietMomentFacts(
+            isSetupComplete: hasCompletedOnboarding && hasPermissionsRequiredForActiveModes,
+            isAnotherSheetOpen: false
+        ))
     }
 
     /// A What's new page's button. Each one closes the sheet (recording the
@@ -2473,6 +2517,11 @@ final class CompanionManager: ObservableObject {
     }
 
     func start() {
+        // Developer mode's onboarding preview left running by a quit: undone,
+        // so elfhub doesn't open in setup.
+        if !Self.isRunningUnitTests, OnboardingDeveloperPreview(userDefaults: .standard).leave() {
+            isOnboardingDeveloperPreviewRunning = false
+        }
         // A downloaded model chosen for either layer loads in the background
         // now, so the first recording or sentence doesn't wait for it.
         if transcriptionProviderChoice == .onDeviceModel {
@@ -2662,10 +2711,17 @@ final class CompanionManager: ObservableObject {
         // the elf was part of it, so the one-time naming card never shows.
         hasCompletedOnboarding = true
         ElfNamingPrompt.markOffered()
-        // Onboarding showed this release as it is, so its What's new would
-        // only repeat it: a new install never sees it, and one waiting since
-        // launch (onboarding redone) doesn't show either (WhatsNew.swift).
-        whatsNewPresenter.noteOnboardingCompleted(currentVersion: Self.whatsNewCurrentVersion)
+        if isOnboardingDeveloperPreviewRunning {
+            // Finish in Developer mode's preview: onboarding is really done,
+            // and What's new's records stay as the developer set them.
+            OnboardingDeveloperPreview(userDefaults: .standard).forgetAfterFinish()
+            isOnboardingDeveloperPreviewRunning = false
+        } else {
+            // Onboarding showed this release as it is, so its What's new would
+            // only repeat it: a new install never sees it, and one waiting since
+            // launch (onboarding redone) doesn't show either (WhatsNew.swift).
+            whatsNewPresenter.noteOnboardingCompleted(currentVersion: Self.whatsNewCurrentVersion)
+        }
         objectWillChange.send()
 
         updateOverlayMounting()

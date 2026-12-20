@@ -836,6 +836,13 @@ final class GuidedTutorialController: ObservableObject {
         hasProgressToResume = true
     }
 
+    /// Developer mode's "Reset progress": a tour that was left is forgotten,
+    /// so Resume starts it from the introduction. Never while it runs.
+    func resetSavedProgress() {
+        guard !isActive else { return }
+        forgetSavedProgress()
+    }
+
     private func forgetSavedProgress() {
         progressStore.clear()
         hasProgressToResume = false

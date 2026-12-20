@@ -308,6 +308,20 @@ struct WhatsNewSeenStore {
     func markCurrentVersionSeenAtTheEndOfOnboarding(currentVersion: String) {
         markSeen(version: currentVersion)
     }
+
+    /// Developer mode's "Pretend I updated from…": sets the version back
+    /// (which `markSeen` never does), or removes it (nil: never seen, as an
+    /// upgrader from before What's new); a version that can't be read
+    /// changes nothing. Only Developer mode calls this.
+    func setLastSeenVersionForDeveloperMode(_ version: String?) {
+        guard recordsAreWritable else { return }
+        guard let version else {
+            userDefaults.removeObject(forKey: Self.lastSeenVersionDefaultsKey)
+            return
+        }
+        guard AppVersion(version) != nil else { return }
+        userDefaults.set(version, forKey: Self.lastSeenVersionDefaultsKey)
+    }
 }
 
 // MARK: - A walk left part way
@@ -659,6 +673,37 @@ final class WhatsNewPresenter: ObservableObject {
         case .openLink, .setup:
             break
         }
+    }
+
+    // MARK: Developer mode
+
+    /// "Pretend I updated from…": the seen version set back (nil: never
+    /// seen) and any saved walk forgotten, so the next launch or "Check now"
+    /// shows what an upgrader sees.
+    func pretendUpdated(fromLastSeenVersion lastSeenVersion: String?) {
+        seenStore.setLastSeenVersionForDeveloperMode(lastSeenVersion)
+        forgetTheWalk()
+        pendingReleases = []
+    }
+
+    /// "Mark current as seen": as if this version's walk had been finished.
+    func markCurrentVersionSeenForDeveloperMode(currentVersion: String) {
+        recordSeenAndForgetTheWalk(newestShownVersion: currentVersion)
+        pendingReleases = []
+    }
+
+    /// "Check now": works out what waits again, as a launch does (a saved
+    /// walk included), so the real quiet-moment check can show it.
+    func recomputePendingReleases(currentVersion: String, hasCompletedOnboarding: Bool, catalog: [WhatsNewRelease] = WhatsNewCatalog.releases) {
+        pendingReleases = WhatsNewPresentationPolicy.releasesToShow(
+            currentVersion: currentVersion,
+            lastSeenVersion: seenStore.lastSeenVersion,
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            catalog: catalog
+        )
+        savedWalk = nil
+        opensSavedWalkAtTheNextQuietMoment = false
+        restoreSavedWalk(catalog: catalog)
     }
 
     // MARK: Private

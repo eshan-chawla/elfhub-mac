@@ -130,6 +130,25 @@
   tour's chat and its tasks stay with the user's. Progress (`guidedTourProgress` in UserDefaults: demo outcomes, the current demo, the
   tour's chat, the tasks it started) is kept so Settings › General › More › Tour offers "Resume the tour" and "Start over"; Close tour
   forgets it. While it runs it has a Tour row in the sidebar.
+- **What's new** (`WhatsNew.swift`, `WhatsNewCatalog.swift`, `WhatsNewSheet.swift`): someone who updated sees, at the first quiet
+  moment after setup (no tour, reply, screen work, hands-free or other sheet), a sheet of pages for every release since the version they
+  last saw (≤ 10 pages, newest first); a new install never does (finishing onboarding records the version seen). Skip, Done or Esc end
+  the walk and record its newest version seen. A page's button (Try it, Open Settings, Start tour) closes the sheet but only pauses the
+  walk at the next page (on the last page it ends it); another sheet or the sheet going away pause it on its page. A paused walk
+  (`WhatsNewProgressStore`, `whatsNewWalkProgress`) is the sidebar's "Continue What's new · 4 of 9" above Support (context menu "Done
+  with What's new" ends it); the after-update sheet doesn't come back by itself while it waits, except once after elfhub's own relaunch
+  from the language page, at the page after it. Settings › General and Support reopen a release from page 1. The test host uses a
+  throwaway suite, and a 0.0.0 build with the published bundle id writes no records.
+- **Developer mode** (`DeveloperMode.swift`, `DeveloperPanelViews.swift`): a sidebar mode like Settings (`MainAppSection.developer`,
+  a hammer "Developer" row above Support; Back returns to `lastMainSection`), always there in Xcode and contributor builds and in the
+  published app only after the hidden switch (About elfhub, Option-click the version line, a small confirmation;
+  `developerModeEnabled`); never in the unit-test host. Pages: What's new (preview any release from any page — previews record
+  nothing; last seen version and walk in progress; "Pretend I updated from…" sets the seen version back or removes it; Mark current as
+  seen; Check now recomputes what waits and runs the real quiet-moment check), Onboarding (the welcome to look at; the real onboarding
+  in place from a step, with a "Developer preview · Leave" bar — `OnboardingDeveloperPreview` records the resume step, and Leave, or
+  the next launch after a quit mid-preview, puts onboarding back as done; steps save real settings), Tour (Start, Resume, Reset
+  progress), Language (chosen and shown language, the localizations, Xcode's pseudo-languages) and About this build (version, build,
+  bundle id, Sparkle on or off). It adds no network request and changes only what its buttons name.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —

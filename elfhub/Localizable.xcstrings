@@ -3861,6 +3861,29 @@
         }
       }
     },
+    "%@, page %lld of %lld" : {
+      "comment" : "Developer mode › What's new: a walk left part way; its version, the page it opens at and how many there are.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, page %2$lld of %3$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, página %2$lld de %3$lld"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %3$lld में से पेज %2$lld"
+          }
+        }
+      }
+    },
     "%@, so this one didn't run." : {
       "comment" : "Notification body: a morning brief was skipped; why it waits.",
       "localizations" : {
@@ -5831,7 +5854,7 @@
       "shouldTranslate" : false
     },
     "%lld. %@" : {
-      "comment" : "Settings › Models: a fallback row. Its place in the list, then the model's name.",
+      "comment" : "Developer mode › Onboarding: a setup step; its number and name.\nDeveloper mode › What's new: a page in the menu; its number and title.\nSettings › Models: a fallback row. Its place in the list, then the model's name.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6647,6 +6670,23 @@
         }
       }
     },
+    "A tour was left part way." : {
+      "comment" : "Developer mode › Tour: the tour has progress to resume.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se dejó un recorrido a medias."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक टूर बीच में छोड़ा गया था।"
+          }
+        }
+      }
+    },
     "A usage file couldn't be read or copied aside, so elfhub leaves it exactly as it was and writes no usage until it's cleared. What's used now counts until elfhub quits. Reset usage clears all recorded usage, that file included, and starts saving again." : {
       "comment" : "Usage and limits: info beside the note while usage can't be saved.",
       "localizations" : {
@@ -6745,6 +6785,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "elfhub के बारे में"
+          }
+        }
+      }
+    },
+    "About this build" : {
+      "comment" : "Developer mode: page title; version, bundle id and updates of this build.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de esta compilación"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस बिल्ड के बारे में"
           }
         }
       }
@@ -10201,6 +10258,23 @@
         }
       }
     },
+    "Available" : {
+      "comment" : "Developer mode › Language: row title; the app's localizations.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponibles"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "उपलब्ध"
+          }
+        }
+      }
+    },
     "Available once it finishes speaking" : {
       "comment" : "Chat reply: help on Keep as lesson while the reply is spoken.",
       "localizations" : {
@@ -10728,6 +10802,23 @@
         }
       }
     },
+    "Build" : {
+      "comment" : "Developer mode › About this build: row title; the build number.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compilación"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बिल्ड"
+          }
+        }
+      }
+    },
     "Build a memory from your chats" : {
       "comment" : "Settings: row title.",
       "localizations" : {
@@ -10741,6 +10832,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अपनी चैट्स से मेमोरी बनाएँ"
+          }
+        }
+      }
+    },
+    "Bundle ID" : {
+      "comment" : "Developer mode › About this build: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID del paquete"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बंडल ID"
           }
         }
       }
@@ -11874,7 +11982,7 @@
       }
     },
     "Check now" : {
-      "comment" : "Shown by KitSettingsRow in KitsSettingsView.swift.",
+      "comment" : "Developer mode › What's new: row title and button; runs the after-update check.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -12117,6 +12225,23 @@
         }
       }
     },
+    "Choose" : {
+      "comment" : "Developer mode: a menu's button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुनें"
+          }
+        }
+      }
+    },
     "Choose a folder %@ can use" : {
       "comment" : "Open panel title when sharing a folder with an Elf.",
       "localizations" : {
@@ -12317,6 +12442,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चुनें…"
+          }
+        }
+      }
+    },
+    "Chosen" : {
+      "comment" : "Developer mode › Language: row title; the language picked for elfhub.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegido"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुनी गई"
           }
         }
       }
@@ -15251,6 +15393,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "विवरण"
+          }
+        }
+      }
+    },
+    "Developer" : {
+      "comment" : "Developer mode: the sidebar's heading and its row.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desarrollador"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डेवलपर"
+          }
+        }
+      }
+    },
+    "Developer preview" : {
+      "comment" : "Developer mode: the bar over a previewed welcome or onboarding.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista previa de desarrollador"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डेवलपर प्रीव्यू"
           }
         }
       }
@@ -19848,6 +20024,23 @@
         }
       }
     },
+    "Hide" : {
+      "comment" : "About window: hides Developer mode.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "छिपाएँ"
+          }
+        }
+      }
+    },
     "Hide an app from elfhub screenshots" : {
       "comment" : "Open panel title: pick an app to leave out of screenshots.",
       "localizations" : {
@@ -19878,6 +20071,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कोई ऐप छिपाएँ…"
+          }
+        }
+      }
+    },
+    "Hide Developer mode from the sidebar?" : {
+      "comment" : "About window: the hidden switch's question when Developer mode shows.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Ocultar el modo desarrollador de la barra lateral?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "साइडबार से डेवलपर मोड छिपाएँ?"
           }
         }
       }
@@ -21011,6 +21221,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चैट में"
+          }
+        }
+      }
+    },
+    "In the scheme's Options, set App Language to a pseudo-language." : {
+      "comment" : "Developer mode › Language: detail; Xcode's scheme options.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En las opciones del esquema, pon App Language en un pseudoidioma."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्कीम के Options में App Language को किसी pseudo-language पर सेट करें।"
           }
         }
       }
@@ -22880,6 +23107,23 @@
         }
       }
     },
+    "Last seen" : {
+      "comment" : "Developer mode › What's new: row title; the last version recorded as seen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última vista"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आखिरी बार देखा गया"
+          }
+        }
+      }
+    },
     "Last updated %@ from “%@”." : {
       "comment" : "Main Elf page › Memory: when memory was last updated, and from which chat.",
       "localizations" : {
@@ -23271,6 +23515,23 @@
         }
       }
     },
+    "Leave" : {
+      "comment" : "Developer mode: leaves a preview of the welcome or onboarding.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "छोड़ें"
+          }
+        }
+      }
+    },
     "Leave empty for the main Elf." : {
       "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift.",
       "localizations" : {
@@ -23301,6 +23562,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अगर सर्वर को ज़रूरत नहीं है, तो खाली छोड़ें।"
+          }
+        }
+      }
+    },
+    "Leave on the bar at the top puts things back." : {
+      "comment" : "Developer mode › Onboarding: detail.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir, en la barra de arriba, lo deja todo como estaba."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऊपर की पट्टी पर छोड़ें दबाने से सब पहले जैसा हो जाता है।"
           }
         }
       }
@@ -24284,6 +24562,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रिमाइंडर को अधूरा मार्क करें"
+          }
+        }
+      }
+    },
+    "Mark current as seen" : {
+      "comment" : "Developer mode › What's new: button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar la actual como vista"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मौजूदा को देखा गया मानें"
           }
         }
       }
@@ -25297,6 +25592,23 @@
         }
       }
     },
+    "Never seen" : {
+      "comment" : "Developer mode › What's new: no version recorded as seen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nunca vista"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कभी नहीं देखा"
+          }
+        }
+      }
+    },
     "New chat" : {
       "comment" : "Sidebar: title of a chat with no messages yet.",
       "localizations" : {
@@ -26300,6 +26612,23 @@
         }
       }
     },
+    "None" : {
+      "comment" : "Developer mode: nothing of this kind.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguno"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कोई नहीं"
+          }
+        }
+      }
+    },
     "None yet: elfhub stops and tells you when a model can't answer." : {
       "comment" : "Settings › Models: fallback list when empty.",
       "localizations" : {
@@ -26912,6 +27241,23 @@
         }
       }
     },
+    "Nothing to show now, or it isn't a quiet moment." : {
+      "comment" : "Developer mode › What's new: Check now found no sheet to show.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nada que mostrar ahora, o no es un momento tranquilo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी दिखाने को कुछ नहीं है, या यह शांत पल नहीं है।"
+          }
+        }
+      }
+    },
     "Nothing uses this key yet." : {
       "comment" : "Settings › Providers and keys: key editor: nothing uses the key.",
       "localizations" : {
@@ -27169,6 +27515,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बंद: हर स्टेप से पहले न पॉइंटर, न नतीजे पर कोई निशान। स्टेटस पिल और मंज़ूरी कार्ड फिर भी दिखते हैं।"
+          }
+        }
+      }
+    },
+    "Off: only the published app updates." : {
+      "comment" : "Developer mode › About this build: Sparkle is off in this build.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado: solo se actualiza la app publicada."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बंद: सिर्फ़ प्रकाशित ऐप अपडेट होता है।"
           }
         }
       }
@@ -27717,6 +28080,40 @@
         }
       }
     },
+    "On, checking daily." : {
+      "comment" : "Developer mode › About this build: Sparkle checks for updates every day.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activado, revisa cada día."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चालू, हर दिन जाँचता है।"
+          }
+        }
+      }
+    },
+    "On, daily check switched off." : {
+      "comment" : "Developer mode › About this build: Sparkle is on but its daily check is off.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activado, con la revisión diaria desactivada."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चालू, रोज़ की जाँच बंद है।"
+          }
+        }
+      }
+    },
     "On: elfhub downloads and installs updates by itself." : {
       "comment" : "Settings: detail of “Download and install updates automatically” when on.",
       "localizations" : {
@@ -28177,7 +28574,7 @@
       }
     },
     "Open" : {
-      "comment" : "Reply card file row: help when it opens the file.",
+      "comment" : "Developer mode: button that opens something.\nReply card file row: help when it opens the file.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -28461,6 +28858,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub पर खोलें"
+          }
+        }
+      }
+    },
+    "Open onboarding at a step" : {
+      "comment" : "Developer mode › Onboarding: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir la configuración inicial en un paso"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "किसी चरण पर ऑनबोर्डिंग खोलें"
           }
         }
       }
@@ -29412,6 +29826,23 @@
         }
       }
     },
+    "Pages: %lld" : {
+      "comment" : "Developer mode › What's new: how many pages a release has.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Páginas: %lld"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पेज: %lld"
+          }
+        }
+      }
+    },
     "Partly done" : {
       "comment" : "Screen agent card: badge when the sub-task was partly done.",
       "localizations" : {
@@ -29769,6 +30200,23 @@
         }
       }
     },
+    "Pick a language in Settings › General." : {
+      "comment" : "Developer mode › Language: caption.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un idioma en Ajustes › General."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सेटिंग्स › सामान्य में भाषा चुनें।"
+          }
+        }
+      }
+    },
     "Pick a Mistral model that accepts images to share your screen." : {
       "comment" : "Settings › Models: setup hint for a language model provider preset.",
       "localizations" : {
@@ -30024,6 +30472,23 @@
         }
       }
     },
+    "Pretend I updated from…" : {
+      "comment" : "Developer mode › What's new: row title; sets the last seen version back.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular que actualicé desde…"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मान लें कि मैंने इससे अपडेट किया…"
+          }
+        }
+      }
+    },
     "Preview" : {
       "comment" : "Chat attachment chip tooltip: opens a preview.\nWhat's new sheet: badge when a developer previews it; it isn't recorded as seen.",
       "localizations" : {
@@ -30041,6 +30506,40 @@
         }
       }
     },
+    "Preview from page 1" : {
+      "comment" : "Developer mode › What's new: button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista previa desde la página 1"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पेज 1 से प्रीव्यू"
+          }
+        }
+      }
+    },
+    "Preview from page…" : {
+      "comment" : "Developer mode › What's new: menu of a release's pages.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista previa desde la página…"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस पेज से प्रीव्यू…"
+          }
+        }
+      }
+    },
     "Preview voice" : {
       "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift.",
       "localizations" : {
@@ -30054,6 +30553,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आवाज़ सुनें"
+          }
+        }
+      }
+    },
+    "Previews never record anything as seen." : {
+      "comment" : "Developer mode › What's new: caption of Releases.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las vistas previas nunca marcan nada como visto."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "प्रीव्यू कभी कुछ भी देखा गया दर्ज नहीं करते।"
           }
         }
       }
@@ -30976,6 +31492,23 @@
         }
       }
     },
+    "Releases" : {
+      "comment" : "Developer mode › What's new: section title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versiones"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रिलीज़"
+          }
+        }
+      }
+    },
     "Reload" : {
       "comment" : "Browser extension list: button that reloads the extension.",
       "localizations" : {
@@ -31743,6 +32276,23 @@
         }
       }
     },
+    "Replay each release's walk and set what elfhub remembers." : {
+      "comment" : "Developer mode › What's new: page subtitle.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repite el recorrido de cada versión y ajusta lo que recuerda elfhub."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर रिलीज़ की झलक दोबारा देखें और तय करें कि elfhub क्या याद रखे।"
+          }
+        }
+      }
+    },
     "Replays" : {
       "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift.",
       "localizations" : {
@@ -31930,6 +32480,23 @@
         }
       }
     },
+    "Reset progress" : {
+      "comment" : "Developer mode › Tour: button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer el progreso"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "प्रगति रीसेट करें"
+          }
+        }
+      }
+    },
     "Reset to defaults" : {
       "comment" : "Shown by PrivateWebsiteListEditor in PrivateWebsiteList.swift.",
       "localizations" : {
@@ -32050,7 +32617,7 @@
       }
     },
     "Resume" : {
-      "comment" : "Kept lesson: button that resumes the replay.",
+      "comment" : "Developer mode › Tour: button.\nKept lesson: button that resumes the replay.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -32531,6 +33098,23 @@
         }
       }
     },
+    "Runs the same check as after an update." : {
+      "comment" : "Developer mode › What's new: detail of Check now.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hace la misma comprobación que tras una actualización."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपडेट के बाद वाली वही जाँच चलाता है।"
+          }
+        }
+      }
+    },
     "Runs while elfhub is open and your Mac is awake." : {
       "comment" : "Shown by ElfSchedulesSection in ElfScheduleViews.swift.",
       "localizations" : {
@@ -32970,6 +33554,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "सिर्फ़ इसी Mac पर, आपके Library फ़ोल्डर में सेव — कभी सर्वर पर नहीं।"
+          }
+        }
+      }
+    },
+    "Saved progress" : {
+      "comment" : "Developer mode › Tour: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progreso guardado"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सहेजी गई प्रगति"
           }
         }
       }
@@ -34453,7 +35054,7 @@
       }
     },
     "Show" : {
-      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift.",
+      "comment" : "Developer mode: button that shows something.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -34465,6 +35066,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "दिखाएँ"
+          }
+        }
+      }
+    },
+    "Show Developer mode in the sidebar?" : {
+      "comment" : "About window: the hidden switch's question when Developer mode is hidden.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Mostrar el modo desarrollador en la barra lateral?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "साइडबार में डेवलपर मोड दिखाएँ?"
           }
         }
       }
@@ -34698,6 +35316,23 @@
         }
       }
     },
+    "Show the welcome or any setup step again." : {
+      "comment" : "Developer mode › Onboarding: page subtitle.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a mostrar la bienvenida o cualquier paso de la configuración."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्वागत या सेटअप का कोई भी चरण फिर से दिखाएँ।"
+          }
+        }
+      }
+    },
     "Show what the kit did" : {
       "comment" : "Tooltip of a closed kit activity card's header.",
       "localizations" : {
@@ -34762,6 +35397,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अपने दूसरे Elfs दिखाएँ"
+          }
+        }
+      }
+    },
+    "Shown now" : {
+      "comment" : "Developer mode › Language: row title; the localization in use.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrado ahora"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी दिख रही"
           }
         }
       }
@@ -35690,6 +36342,23 @@
         }
       }
     },
+    "Start" : {
+      "comment" : "Developer mode › Tour: button; starts the tour from its introduction.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "शुरू करें"
+          }
+        }
+      }
+    },
     "Start a background task" : {
       "comment" : "Guided tour: title of the background task demo.",
       "localizations" : {
@@ -35860,6 +36529,23 @@
         }
       }
     },
+    "Start, resume or forget the guided tour." : {
+      "comment" : "Developer mode › Tour: page subtitle.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza, reanuda u olvida el recorrido guiado."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "गाइडेड टूर शुरू करें, फिर शुरू करें या भूल जाएँ।"
+          }
+        }
+      }
+    },
     "Started “%@”. Its report will appear in elfhub." : {
       "comment" : "Shortcuts result of Run schedule now after a task started.",
       "localizations" : {
@@ -35941,6 +36627,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "शुरू: %@, बिना shell के"
+          }
+        }
+      }
+    },
+    "Step" : {
+      "comment" : "Developer mode › Onboarding: picker of setup steps.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paso"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चरण"
           }
         }
       }
@@ -36044,6 +36747,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हर टास्क में स्टेप"
+          }
+        }
+      }
+    },
+    "Steps save real settings, as Redo onboarding does." : {
+      "comment" : "Developer mode › Onboarding: caption.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los pasos guardan ajustes reales, como Repetir la configuración inicial."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चरण असली सेटिंग्स सहेजते हैं, जैसे ऑनबोर्डिंग फिर से करें करता है।"
           }
         }
       }
@@ -36639,6 +37359,23 @@
         }
       }
     },
+    "System" : {
+      "comment" : "Developer mode › Language: elfhub follows the Mac's languages.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistema"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सिस्टम"
+          }
+        }
+      }
+    },
     "System default" : {
       "comment" : "Apple voice editor: the system default voice.\nVoice chooser: the system default row.",
       "localizations" : {
@@ -37026,6 +37763,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हमें बताएँ कि आप आगे elfhub या अपने Elfs से क्या करवाना चाहते हैं।"
+          }
+        }
+      }
+    },
+    "Test long or untranslated text" : {
+      "comment" : "Developer mode › Language: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar texto largo o sin traducir"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "लंबा या बिना अनुवाद वाला टेक्स्ट जाँचें"
           }
         }
       }
@@ -38261,6 +39015,23 @@
         }
       }
     },
+    "The language elfhub shows and the ones it has." : {
+      "comment" : "Developer mode › Language: page subtitle.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El idioma que muestra elfhub y los que tiene."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub जो भाषा दिखाता है और जो भाषाएँ उसमें हैं।"
+          }
+        }
+      }
+    },
     "The language model, speech-to-text and the voice." : {
       "comment" : "Settings: subtitle under the page title.",
       "localizations" : {
@@ -39280,6 +40051,23 @@
         }
       }
     },
+    "Then press Check now, or relaunch." : {
+      "comment" : "Developer mode › What's new: detail of Pretend I updated from….",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luego pulsa Comprobar ahora, o vuelve a abrirlo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फिर अभी जाँचें दबाएँ, या elfhub फिर से शुरू करें।"
+          }
+        }
+      }
+    },
     "There are no %@ on this Mac to read." : {
       "comment" : "Settings › Mac data: the app has nothing on this Mac.",
       "localizations" : {
@@ -39616,6 +40404,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "यह ऐप"
+          }
+        }
+      }
+    },
+    "This build" : {
+      "comment" : "Developer mode › About this build: section title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta compilación"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह बिल्ड"
+          }
+        }
+      }
+    },
+    "This build always shows it." : {
+      "comment" : "About window: the hidden switch in an Xcode build, which always shows Developer mode.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta compilación siempre lo muestra."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह बिल्ड इसे हमेशा दिखाता है।"
+          }
+        }
+      }
+    },
+    "This build shows What's new as version %@." : {
+      "comment" : "Developer mode › What's new: caption; the version What's new works from.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta compilación muestra Novedades como la versión %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह बिल्ड नया क्या है को वर्शन %@ की तरह दिखाता है।"
           }
         }
       }
@@ -41530,6 +42369,23 @@
         }
       }
     },
+    "To look at; nothing changes." : {
+      "comment" : "Developer mode › Onboarding: detail of Welcome screen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo para verla; nada cambia."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सिर्फ़ देखने के लिए; कुछ नहीं बदलता।"
+          }
+        }
+      }
+    },
     "To share one of your kits, choose Publish… in its menu above." : {
       "comment" : "Settings › Kits › Official kits: how to publish a kit.",
       "localizations" : {
@@ -43113,6 +43969,23 @@
         }
       }
     },
+    "Updates (Sparkle)" : {
+      "comment" : "Developer mode › About this build: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizaciones (Sparkle)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपडेट (Sparkle)"
+          }
+        }
+      }
+    },
     "Updates are off in development builds" : {
       "comment" : "Settings: row title.",
       "localizations" : {
@@ -43727,7 +44600,7 @@
       }
     },
     "Version" : {
-      "comment" : "Shown by BeforeAfterPicker in ChatScreenshotViews.swift.",
+      "comment" : "Developer mode › About this build: row title.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -44267,6 +45140,23 @@
         }
       }
     },
+    "Walk in progress" : {
+      "comment" : "Developer mode › What's new: row title; a walk left part way.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorrido a medias"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अधूरी झलक"
+          }
+        }
+      }
+    },
     "Watch" : {
       "comment" : "Add schedule sheet: Kind picker choice (watch a page or file).\nAdd schedule sheet: field label.\nScheduled card: badge for a watch on a file or page.",
       "localizations" : {
@@ -44613,6 +45503,23 @@
         }
       }
     },
+    "Welcome screen" : {
+      "comment" : "Developer mode › Onboarding: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantalla de bienvenida"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्वागत स्क्रीन"
+          }
+        }
+      }
+    },
     "Welcome to elfhub." : {
       "comment" : "Shown by CompanionPanelView in CompanionPanelView.swift.",
       "localizations" : {
@@ -44738,6 +45645,23 @@
         }
       }
     },
+    "What it remembers" : {
+      "comment" : "Developer mode › What's new: section title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que recuerda"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह क्या याद रखता है"
+          }
+        }
+      }
+    },
     "What it's for (optional)" : {
       "comment" : "Onboarding › Your Elf: field label.",
       "localizations" : {
@@ -44785,6 +45709,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "जो सोचता है। इस्तेमाल करने के लिए किसी मॉडल पर क्लिक करें। आपका ChatGPT प्लान, क्लाउड API और इस Mac पर चलने वाले मॉडल, सभी मॉडल जोड़ें के नीचे हैं।"
+          }
+        }
+      }
+    },
+    "What this build is and whether it updates itself." : {
+      "comment" : "Developer mode › About this build: page subtitle.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué es esta compilación y si se actualiza sola."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह बिल्ड क्या है और क्या यह खुद अपडेट होता है।"
           }
         }
       }
@@ -44989,6 +45930,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आपके Elfs कहाँ तक पहुँचते हैं"
+          }
+        }
+      }
+    },
+    "What's new" : {
+      "comment" : "Developer mode: page title; the What's new walks of each release.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novedades"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नया क्या है"
           }
         }
       }
@@ -45677,6 +46635,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Elf ने जो पढ़ा, उसके आधार पर लिखा गया। भरोसा करने से पहले जाँच लें।"
+          }
+        }
+      }
+    },
+    "Xcode › Product › Scheme › Edit Scheme › Run › Options › App Language offers Double-Length, Right-to-Left and Accented pseudo-languages. Show non-localized strings marks text that isn't in the catalog." : {
+      "comment" : "Developer mode › Language: full explanation of the scheme's language options.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xcode › Product › Scheme › Edit Scheme › Run › Options › App Language ofrece los pseudoidiomas Double-Length, Right-to-Left y Accented. Show non-localized strings marca el texto que no está en el catálogo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xcode › Product › Scheme › Edit Scheme › Run › Options › App Language में Double-Length, Right-to-Left और Accented pseudo-languages हैं। Show non-localized strings उस टेक्स्ट को चिह्नित करता है जो कैटलॉग में नहीं है।"
           }
         }
       }

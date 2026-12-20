@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,520 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,575 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -48,21 +48,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor. Follows `handsFreeModeChanged` on the bus: `MenuBarStatusItemAppearance` (pure: tooltip, VoiceOver
   label, dot) and `MenuBarHandsFreeDotView` (the orange listening dot drawn on the glyph while hands-free is on).
-- **`AboutWindow.swift`** (~140 lines) — The app's own About window: `AboutWindowPresenter` (one titled, closable, fixed-size AppKit window
+- **`AboutWindow.swift`** (~200 lines) — The app's own About window: `AboutWindowPresenter` (one titled, closable, fixed-size AppKit window
   titled "About elfhub", 360 pt wide and as tall as its content, centred, kept and reused; opened from the app menu, never counted as the
   main window), `AboutView` (the logo, `versionLine(shortVersion:buildNumber:)` read from the bundle, one line on what elfhub is, the
-  licence; no buttons) and `BrandLockup` (the `BrandMark` tile at `tileSize`, a gap of a quarter of it, `BrandWordmark` set at half of it;
+  licence; no buttons; Option-clicking the version line is Developer mode's hidden switch, a small confirmation popover) and `BrandLockup` (the `BrandMark` tile at `tileSize`, a gap of a quarter of it, `BrandWordmark` set at half of it;
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~1,080 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~1,185 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`. Shows
   `WhatsNewPresenter.presentation` as the `WhatsNewSheet`, and offers a waiting What's new when it appears, when the main window becomes
   key and once setup is complete (`offerPendingWhatsNewAtQuietMoment`, with whether another of its sheets is open); Support's "What's new
   in …" opens it after Support closes; its other sheets wait until What's new has gone (`bindingWaitingForWhatsNew`). The footer's
-  "Continue What's new · n of m" (above Support, while `savedWalk` is set; context menu "Done with What's new").
+  "Continue What's new · n of m" (above Support, while `savedWalk` is set; context menu "Done with What's new"); the hammer "Developer"
+  row when Developer mode is available, its pages' sidebar (`MainAppSection.developer`), and the "Developer preview · Leave" bar.
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
   Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
   list) → your data with the "Take the tour" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
@@ -242,6 +243,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
+- **`DeveloperMode.swift`** (~165 lines) — Developer mode's rules: `DeveloperModeAvailability` (dev builds always, the published app
+  only with the hidden switch `developerModeEnabled`, never the unit-test host), `DeveloperPage`, `OnboardingDeveloperPreview` (start at a
+  step, Leave restores onboarding done and the resume step, also at launch after a quit) and `DeveloperWhatsNewTools` (the versions to
+  pretend an update from).
+- **`DeveloperPanelViews.swift`** (~410 lines) — Developer mode's pages (`DeveloperPanelPage`: What's new, Onboarding, Tour, Language,
+  About this build) in Settings' look, and `DeveloperPreviewBar` ("Developer preview · Leave" over the welcome or onboarding).
 - **`GuidedTutorialController.swift`** (~850 lines) — The tour: `GuidedTourDemo` (ask about the screen, one consented step, a dictation,
   a background task), `GuidedTourSetupFacts.availability` (not set up with a one-line reason and its Settings page, or at a spend limit),
   `GuidedTourProgress` (with the tasks its demos started) and its UserDefaults store (resume), `GuidedTourHost` (the app's closures: open
