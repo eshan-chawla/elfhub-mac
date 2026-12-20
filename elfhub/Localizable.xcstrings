@@ -6070,6 +6070,23 @@
         }
       }
     },
+    "A calendar change, a connector call, a command or a risky screen step shows on a card first, exactly as it will happen. Background tasks wait for your answer. Choose how far Elfs may act in each app in Settings › Privacy and permissions." : {
+      "comment" : "What's new 0.3.0: page text about the approval card and acting in apps.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un cambio en el calendario, una llamada a un conector, un comando o un paso arriesgado en la pantalla aparece primero en una tarjeta, tal como va a ocurrir. Las tareas en segundo plano esperan tu respuesta. Elige hasta dónde pueden actuar los Elfs en cada app en Ajustes › Privacidad y permisos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कैलेंडर में बदलाव, कनेक्टर कॉल, कमांड या स्क्रीन पर कोई जोखिम भरा स्टेप पहले एक कार्ड पर दिखता है, ठीक वैसे ही जैसे वह होगा। बैकग्राउंड टास्क आपके जवाब का इंतज़ार करते हैं। सेटिंग्स › गोपनीयता और अनुमतियाँ में चुनें कि Elfs हर ऐप में कितना काम कर सकते हैं।"
+          }
+        }
+      }
+    },
     "A Claude Pro or Max plan works only in Claude's apps. Use an Anthropic API key here." : {
       "comment" : "Add a language model: note when the search names a Claude plan.",
       "localizations" : {
@@ -9883,6 +9900,23 @@
         }
       }
     },
+    "Attach files to a message. With your say-so, Elfs read your calendar, reminders, contacts and messages. It's all off until you switch it on in Settings › Tools and capabilities." : {
+      "comment" : "What's new 0.3.0: page text about files and the Mac's data.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjunta archivos a un mensaje. Con tu permiso, los Elfs leen tu calendario, recordatorios, contactos y mensajes. Todo está desactivado hasta que lo actives en Ajustes › Herramientas y capacidades."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मैसेज के साथ फ़ाइलें जोड़ें। आपकी मंज़ूरी से Elfs आपका कैलेंडर, रिमाइंडर, संपर्क और मैसेज पढ़ते हैं। जब तक आप इसे सेटिंग्स › टूल और क्षमताएँ में चालू नहीं करते, सब बंद रहता है।"
+          }
+        }
+      }
+    },
     "Attach images or documents (up to %lld), or drop or paste them here" : {
       "comment" : "Shown by ChatComposerAttachButton in ChatAttachmentViews.swift.",
       "localizations" : {
@@ -10316,6 +10350,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बैकग्राउंड टास्क"
+          }
+        }
+      }
+    },
+    "Background tasks you can follow" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tareas en segundo plano que puedes seguir"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बैकग्राउंड टास्क, जिन पर आप नज़र रख सकते हैं"
           }
         }
       }
@@ -10962,6 +11013,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रद्द करें"
+          }
+        }
+      }
+    },
+    "Cards and drawn explanations" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjetas y explicaciones dibujadas"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कार्ड और बनाकर समझाई गई बातें"
           }
         }
       }
@@ -12865,6 +12933,23 @@
         }
       }
     },
+    "Connect MCP servers by address or as a command on your Mac. You see their tools before you add one, and every call asks you first until you always allow it." : {
+      "comment" : "What's new 0.3.0: page text about connectors (MCP servers).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta servidores MCP por su dirección o como un comando en tu Mac. Ves sus herramientas antes de añadir uno, y cada llamada te pregunta primero hasta que la permitas siempre."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP सर्वर को उनके पते से या अपने Mac पर एक कमांड के रूप में जोड़ें। जोड़ने से पहले आप उनके टूल देखते हैं, और हर कॉल पहले आपसे पूछती है, जब तक आप उसे हमेशा अनुमति न दें।"
+          }
+        }
+      }
+    },
     "Connect to %@" : {
       "comment" : "Add a model sheet: title of the Connect step for a provider.",
       "localizations" : {
@@ -12940,7 +13025,7 @@
       }
     },
     "Connectors" : {
-      "comment" : "Settings: section title.",
+      "comment" : "Settings: section title.\nWhat's new 0.3.0: page title.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -16371,6 +16456,23 @@
         }
       }
     },
+    "elfhub in your language" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub en tu idioma"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub आपकी भाषा में"
+          }
+        }
+      }
+    },
     "elfhub is answering with %@ for now and will try your ChatGPT plan again in about an hour." : {
       "comment" : "ChatGPT plan card: which fallback model answers while the plan cools down.",
       "localizations" : {
@@ -16452,6 +16554,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "इसके लिए elfhub को माइक्रोफ़ोन चाहिए। इसे सिस्टम सेटिंग्स › गोपनीयता और सुरक्षा › माइक्रोफ़ोन में चालू करें।"
+          }
+        }
+      }
+    },
+    "elfhub now comes in Spanish and Hindi as well as English. Choose the language for elfhub alone. Words it listens for are still English." : {
+      "comment" : "What's new 0.3.0: page text about the app's languages; the language choice shows under it.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub ya está en español e hindi, además de en inglés. Elige el idioma solo para elfhub. Las palabras que escucha siguen siendo en inglés."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub अब अंग्रेज़ी के साथ स्पैनिश और हिन्दी में भी है। सिर्फ़ elfhub के लिए भाषा चुनें। जिन शब्दों को यह सुनता है, वे अब भी अंग्रेज़ी में हैं।"
           }
         }
       }
@@ -16866,6 +16985,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Elfs रिमाइंडर ढूँढते हैं, और कोई रिमाइंडर जोड़ने, पूरा करने, बदलने या डिलीट करने से पहले पूछते हैं।"
+          }
+        }
+      }
+    },
+    "Elfs hand longer work to a background task while you keep talking. Each task has a live page with its plan and findings. Tell it more while it works, or continue it when it's done." : {
+      "comment" : "What's new 0.3.0: page text about background tasks.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los Elfs pasan el trabajo largo a una tarea en segundo plano mientras sigues hablando. Cada tarea tiene una página en vivo con su plan y lo que encuentra. Dile algo más mientras trabaja, o continúala cuando termine."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elfs लंबा काम बैकग्राउंड टास्क को सौंप देते हैं, और आप बात करते रहते हैं। हर टास्क का एक लाइव पेज होता है, जिसमें उसकी योजना और नतीजे दिखते हैं। काम के दौरान उसे और बताएँ, या पूरा होने पर उसे जारी रखें।"
           }
         }
       }
@@ -19328,6 +19464,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हैंड्स-फ़्री चालू"
+          }
+        }
+      }
+    },
+    "Hands-free, Shortcuts and Services" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manos libres, Atajos y Servicios"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हैंड्स-फ़्री, Shortcuts और सेवाएँ"
           }
         }
       }
@@ -27507,6 +27660,23 @@
         }
       }
     },
+    "One card for every change" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una tarjeta para cada cambio"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर बदलाव के लिए एक कार्ड"
+          }
+        }
+      }
+    },
     "One key for hundreds of models, Grok and Claude included" : {
       "comment" : "Add a model search: one line under a provider preset’s name.",
       "localizations" : {
@@ -31289,6 +31459,23 @@
         }
       }
     },
+    "Replies show plans, checklists, tables and charts as cards. Marks an Elf draws on your screen now stay until the page changes or you press Esc, and follow scrolling." : {
+      "comment" : "What's new 0.3.0: page text about cards in replies and marks on screen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas muestran planes, listas, tablas y gráficos como tarjetas. Las marcas que un Elf dibuja en tu pantalla ahora se quedan hasta que la página cambia o pulsas Esc, y siguen el desplazamiento."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जवाबों में योजनाएँ, चेकलिस्ट, टेबल और चार्ट कार्ड के रूप में दिखते हैं। Elf आपकी स्क्रीन पर जो निशान बनाता है, वे अब तब तक रहते हैं जब तक पेज न बदले या आप Esc न दबाएँ, और स्क्रॉल के साथ चलते हैं।"
+          }
+        }
+      }
+    },
     "Reply language (optional)" : {
       "comment" : "Elf page › How it answers: the reply language field.",
       "localizations" : {
@@ -33845,6 +34032,23 @@
         }
       }
     },
+    "Short live demos: ask about your screen, approve one step, dictate, and hand off a background task. It uses your own model and a few tokens, and you can leave at any step." : {
+      "comment" : "What's new 0.3.0: page text about the tour.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demostraciones breves en vivo: pregunta por tu pantalla, aprueba un paso, dicta y pasa una tarea a segundo plano. Usa tu propio modelo y unos pocos tokens, y puedes salir en cualquier paso."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "छोटे लाइव डेमो: अपनी स्क्रीन के बारे में पूछें, एक स्टेप मंज़ूर करें, डिक्टेट करें और एक बैकग्राउंड टास्क सौंपें। यह आपका अपना मॉडल और कुछ टोकन इस्तेमाल करता है, और आप किसी भी स्टेप पर निकल सकते हैं।"
+          }
+        }
+      }
+    },
     "Shortcut and permissions" : {
       "comment" : "Onboarding: a step's name in the footer.",
       "localizations" : {
@@ -35998,6 +36202,23 @@
         }
       }
     },
+    "Switch on hands-free in the menu bar panel to talk without holding a key; it needs headphones. Ask an Elf from Shortcuts, or select text in any app and send it to elfhub from the Services menu." : {
+      "comment" : "What's new 0.3.0: page text about hands-free mode, Shortcuts and Services.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa manos libres en el panel de la barra de menús para hablar sin mantener pulsada una tecla; necesita auriculares. Pregunta a un Elf desde Atajos, o selecciona texto en cualquier app y envíalo a elfhub desde el menú Servicios."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बिना कोई की दबाए बात करने के लिए मेनू बार पैनल में हैंड्स-फ़्री चालू करें; इसके लिए हेडफ़ोन चाहिए। Shortcuts से किसी Elf से पूछें, या किसी भी ऐप में टेक्स्ट चुनकर उसे सेवाएँ मेनू से elfhub को भेजें।"
+          }
+        }
+      }
+    },
     "Switch to %@" : {
       "comment" : "Shown by ElevenLabsVoicePicker in ElevenLabsVoices.swift.",
       "localizations" : {
@@ -36113,6 +36334,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "मेरे बारे में नोट्स लें"
+          }
+        }
+      }
+    },
+    "Take the new tour" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz el nuevo recorrido"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नया टूर लें"
           }
         }
       }
@@ -38058,6 +38296,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "क्लिक और टाइप करने का काम स्क्रीन एजेंट करता है। यहाँ तेज़ और सस्ता मॉडल लंबे टास्क को जल्दी पूरा करता है; Elf अब भी अपने मॉडल से प्लान करता और बात करता है।"
+          }
+        }
+      }
+    },
+    "The screen agent now works through web pages in Chrome and other Chromium browsers with elfhub's extension. Passwords, codes and card numbers stay your turn. Reload the extension so its new version takes effect." : {
+      "comment" : "What's new 0.3.0: page text about browser steps; the extension list with Reload shows under it.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El agente de pantalla ahora recorre páginas web paso a paso en Chrome y otros navegadores Chromium con la extensión de elfhub. Las contraseñas, los códigos y los números de tarjeta siguen siendo cosa tuya. Recarga la extensión para que su nueva versión surta efecto."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्क्रीन एजेंट अब elfhub के एक्सटेंशन के साथ Chrome और दूसरे Chromium ब्राउज़र में वेब पेजों पर स्टेप दर स्टेप काम करता है। पासवर्ड, कोड और कार्ड नंबर आप ही डालते हैं। एक्सटेंशन रीलोड करें, ताकि उसका नया वर्ज़न लागू हो।"
           }
         }
       }
@@ -45591,6 +45846,23 @@
         }
       }
     },
+    "Your browser, step by step" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu navegador, paso a paso"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपका ब्राउज़र, स्टेप दर स्टेप"
+          }
+        }
+      }
+    },
     "Your ChatGPT plan" : {
       "comment" : "Settings › Models: Add grid group for the ChatGPT plan.",
       "localizations" : {
@@ -46182,6 +46454,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आपके Elfs आपके ऐप में स्टेप-दर-स्टेप काम करते हैं। Esc उन्हें तुरंत रोकता है।"
+          }
+        }
+      }
+    },
+    "Your files, calendar and messages" : {
+      "comment" : "What's new 0.3.0: page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus archivos, calendario y mensajes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपकी फ़ाइलें, कैलेंडर और मैसेज"
           }
         }
       }

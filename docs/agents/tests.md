@@ -189,6 +189,15 @@ One entry per test file, with what it covers.
   shortening)
 - `SupportLinksTests` (the Discord invite ships, bug, feature and question issues each with their title, label and template, the developers'
   email, only the versions added, missing links give no row)
+- `AppVersionTests` (dotted numbers read, anything else none, "0.3" equals "0.3.0", each part compared as a number, 0.0.0 is a
+  development build)
+- `WhatsNewPresentationPolicyTests` (nothing before onboarding; an upgrader without a record comes from 0.2.0; only releases newer than the
+  last seen and not newer than the app, newest first; a downgrade or unreadable version shows nothing; ≤ 10 pages with the newest first;
+  an Xcode build counts as the newest release; the release to reopen; the seen version kept under its key, only moving forward; finishing
+  onboarding means a new install never sees the release)
+- `WhatsNewCatalogTests` (every release with notes in release-notes/ from 0.3.0 on, and a released build's own version, has pages or is
+  listed without; versions unique and readable; every page has words, a real SF Symbol and at most one setup step; 0.3.0 offers both
+  setups, a Try it and ends on the tour; its background-work example passes the background-work matcher)
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test

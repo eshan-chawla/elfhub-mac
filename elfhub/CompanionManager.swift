@@ -2511,6 +2511,11 @@ final class CompanionManager: ObservableObject {
         // the elf was part of it, so the one-time naming card never shows.
         hasCompletedOnboarding = true
         ElfNamingPrompt.markOffered()
+        // Onboarding showed this release as it is, so its What's new would
+        // only repeat it: a new install never sees it (WhatsNew.swift).
+        WhatsNewSeenStore(userDefaults: .standard).markCurrentVersionSeenAtTheEndOfOnboarding(
+            currentVersion: Self.whatsNewCurrentVersion
+        )
         objectWillChange.send()
 
         updateOverlayMounting()
@@ -2519,6 +2524,15 @@ final class CompanionManager: ObservableObject {
         } else {
             showGettingStartedHint()
         }
+    }
+
+    /// The version What's new works from: this app's own, or for an Xcode
+    /// build (0.0.0) the newest release in the catalog.
+    static var whatsNewCurrentVersion: String {
+        WhatsNewPresentationPolicy.effectiveCurrentVersion(
+            bundleShortVersion: AppVersion.currentBundleVersionText,
+            catalog: WhatsNewCatalog.releases
+        )
     }
 
     /// Shows every onboarding screen again from the welcome, as a new user
