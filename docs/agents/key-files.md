@@ -1275,7 +1275,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   translators and English plural variants for counts. Synced from the compiler's output by `scripts/strings/update-string-catalog.swift`;
   never hand-edit keys (translations and comments are fine).
 - **`InfoPlist.xcstrings`** — The macOS permission prompts (`NS…UsageDescription`), word for word as the Info.plist and build settings have
-  them (`StringCatalogTests` checks).
+  them (`StringCatalogTests` checks); the app's name (elfhub in every language), the .elf and .kit document type names, and the empty
+  copyright line (not translated).
+- **`ServicesMenu.xcstrings`** — The Services menu item's title ("Ask elfhub"), keyed by the Info.plist's NSServices title; built into
+  each language's ServicesMenu.strings, where macOS looks for it.
 - **`ScreenActionCoordinator.swift`** (~3,270 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
   (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound

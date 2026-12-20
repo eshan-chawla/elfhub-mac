@@ -47,15 +47,19 @@ while argumentIndex < CommandLine.arguments.count {
 
 // MARK: - The compiler's .stringsdata files
 
+/// The App Intents' parameter summaries ("Ask ${elf}: ${text}"), which the build extracts into the Localizable table
+/// (Xcode adds them to this catalog on every build). Their source is no file, so they get no generated comment.
+func isAppIntentsMetadata(_ fileURL: URL) -> Bool {
+    fileURL.lastPathComponent == "ExtractedAppShortcutsMetadata.stringsdata"
+}
+
 /// Only the app target's own files: packages and the test targets are built into the same folder. A file left
 /// from a source that was deleted or renamed is skipped, so its keys go stale instead of staying.
 func appStringsDataFileURLs() -> [URL] {
     let intermediatesURL = derivedDataURL.appendingPathComponent("Build/Intermediates.noindex/elfhub.build")
     guard let enumerator = FileManager.default.enumerator(at: intermediatesURL, includingPropertiesForKeys: nil) else { return [] }
     var fileURLs: [URL] = []
-    // App Shortcut phrases ("Ask ${elf}: ${text}") belong in an AppShortcuts.xcstrings of their own, not here.
-    for case let fileURL as URL in enumerator
-    where fileURL.pathExtension == "stringsdata" && fileURL.lastPathComponent != "ExtractedAppShortcutsMetadata.stringsdata" {
+    for case let fileURL as URL in enumerator where fileURL.pathExtension == "stringsdata" {
         // …/elfhub.build/<Configuration>/elfhub.build/Objects-normal/<arch>/<File>.stringsdata
         let pathComponents = fileURL.pathComponents
         guard pathComponents.count >= 5,
@@ -64,7 +68,7 @@ func appStringsDataFileURLs() -> [URL] {
         guard let data = try? Data(contentsOf: fileURL),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sourceFilePath = object["source"] as? String,
-              FileManager.default.fileExists(atPath: sourceFilePath) else { continue }
+              isAppIntentsMetadata(fileURL) || FileManager.default.fileExists(atPath: sourceFilePath) else { continue }
         fileURLs.append(fileURL)
     }
     return fileURLs.sorted { $0.path < $1.path }
@@ -78,7 +82,7 @@ struct StringLocation {
 /// The first place each key is used, read from the .stringsdata files.
 func firstLocationByKey(stringsDataFileURLs: [URL]) -> [String: StringLocation] {
     var locationByKey: [String: StringLocation] = [:]
-    for fileURL in stringsDataFileURLs {
+    for fileURL in stringsDataFileURLs where !isAppIntentsMetadata(fileURL) {
         guard let data = try? Data(contentsOf: fileURL),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sourceFilePath = object["source"] as? String,

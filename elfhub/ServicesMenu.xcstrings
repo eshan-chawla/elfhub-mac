@@ -1,0 +1,24 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Ask elfhub" : {
+      "comment" : "The Services menu's item (any app › Services, or a text selection's right-click menu) that sends the selected text to elfhub's chat. Keyed by the Info.plist's NSServices title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntar a elfhub"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub से पूछें"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -20,7 +20,8 @@
 // translated, one whose shape doesn't match how its English varies (a "plural" for a key whose English doesn't vary
 // by count included), one whose format specifiers differ from the English (by argument number and type, in its value
 // and in every plural variant, as StringCatalogTests requires: no variant leaves an argument out; positional forms
-// such as %2$@ are fine), and one with a substitution variant that isn't exactly one %arg and words. It ends by
+// such as %2$@ are fine), one that doesn't keep an App Intent summary's ${name} placeholders exactly, and one with a
+// substitution variant that isn't exactly one %arg and words. It ends by
 // listing the translatable keys still without this language, and exits with status 1 when anything was refused.
 //
 //   swift scripts/strings/apply-translations.swift --self-test
@@ -175,6 +176,15 @@ enum MergeOutcome {
     case refused(String)
 }
 
+/// An App Intent parameter summary's parameters ("Ask ${elf}: ${text}"), sorted: the system fills each in by its name,
+/// so a translation keeps every one, spelled exactly.
+func appIntentPlaceholders(in text: String) -> [String] {
+    let placeholderPattern = try! NSRegularExpression(pattern: #"\$\{[^}]*\}"#)
+    return placeholderPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+        .sorted()
+}
+
 /// The localization a translation becomes for a catalog entry, or why it's refused.
 func mergeOutcome(key: String, translation: [String: Any], entry: [String: Any]) -> MergeOutcome {
     if entry["shouldTranslate"] as? Bool == false {
@@ -247,10 +257,14 @@ func mergeOutcome(key: String, translation: [String: Any], entry: [String: Any])
         formatArguments(in: $0, substitutionArgumentByName: english.substitutionArgumentByName)
     })
     let translated = formatStringsAndSubstitutions(ofLocalization: newLocalization)
+    let englishAppIntentPlaceholders = englishFormatStrings.map(appIntentPlaceholders).first ?? []
     for formatString in translated.formatStrings {
         let translatedArguments = Set(formatArguments(in: formatString, substitutionArgumentByName: translated.substitutionArgumentByName))
         if translatedArguments != englishArguments {
             return .refused("Format specifiers differ from the English: \(key)")
+        }
+        if appIntentPlaceholders(in: formatString) != englishAppIntentPlaceholders {
+            return .refused("${…} placeholders differ from the English (keep each name exactly): \(key)")
         }
     }
     return .localization(newLocalization)
@@ -298,6 +312,9 @@ func runSelfTest() -> Never {
          ["value": "y %#@more@", "substitutions": ["more": ["one": "%arg más", "other": "%arg más"]]], false),
         ("a plural for a substitution key", "%@ and %lld more", substitutionEntry, ["plural": ["one": "%@ y %lld más", "other": "%@ y %lld más"]], false),
         ("a key marked not to be translated", "%@", notTranslatedEntry, ["value": "%@"], false),
+        ("App Intent placeholders kept", "Ask ${elf}: ${text}", englishEntry([:]), ["value": "Preguntar a ${elf}: ${text}"], true),
+        ("an App Intent placeholder translated", "Ask ${elf}: ${text}", englishEntry([:]), ["value": "Preguntar a ${elfo}: ${text}"], false),
+        ("an App Intent placeholder left out", "Ask ${elf}: ${text}", englishEntry([:]), ["value": "Preguntar a ${elf}"], false),
     ]
     var failedCaseNames: [String] = []
     for testCase in cases {

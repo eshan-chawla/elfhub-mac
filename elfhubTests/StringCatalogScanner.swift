@@ -161,7 +161,11 @@ enum StringCatalogScanner {
     /// The keys the compiler recorded for the app's sources in the build these tests run from: one `.stringsdata`
     /// per source file, with each key's exact format string (`%lld`, `%@`), so a changed specifier shows. The test
     /// host is `<Build>/Products/<Configuration>/elfhub.app`; its intermediates are beside the products. A file
-    /// left from a source that is gone is skipped, and App Shortcut phrases belong to their own catalog.
+    /// left from a source that is gone is skipped. The App Intents' parameter summaries ("Ask ${elf}: ${text}") come
+    /// from `ExtractedAppShortcutsMetadata.stringsdata`, whose source is no file; they are looked up in Localizable too.
+    /// The App Intents metadata the build extracts: the intents' parameter summaries, in the Localizable table.
+    static let appIntentsMetadataStringsDataFileName = "ExtractedAppShortcutsMetadata.stringsdata"
+
     static func compilerKeysForTheAppSources(appBundleURL: URL = Bundle.main.bundleURL) -> [String: [UsedKey]] {
         let buildFolderURL = appBundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let configurationName = appBundleURL.deletingLastPathComponent().lastPathComponent
@@ -169,15 +173,15 @@ enum StringCatalogScanner {
             .appendingPathComponent("Intermediates.noindex/elfhub.build/\(configurationName)/elfhub.build/Objects-normal")
         guard let enumerator = FileManager.default.enumerator(at: objectsFolderURL, includingPropertiesForKeys: nil) else { return [:] }
         var usedKeysByKey: [String: [UsedKey]] = [:]
-        for case let fileURL as URL in enumerator
-        where fileURL.pathExtension == "stringsdata" && fileURL.lastPathComponent != "ExtractedAppShortcutsMetadata.stringsdata" {
+        for case let fileURL as URL in enumerator where fileURL.pathExtension == "stringsdata" {
+            let isAppIntentsMetadata = fileURL.lastPathComponent == appIntentsMetadataStringsDataFileName
             guard let data = try? Data(contentsOf: fileURL),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let sourceFilePath = object["source"] as? String,
-                  FileManager.default.fileExists(atPath: sourceFilePath),
+                  isAppIntentsMetadata || FileManager.default.fileExists(atPath: sourceFilePath),
                   let tables = object["tables"] as? [String: [[String: Any]]],
                   let entries = tables["Localizable"] else { continue }
-            let sourceFileName = URL(fileURLWithPath: sourceFilePath).lastPathComponent
+            let sourceFileName = isAppIntentsMetadata ? "ElfhubAppIntents.swift (parameter summaries)" : URL(fileURLWithPath: sourceFilePath).lastPathComponent
             for entry in entries {
                 guard let key = entry["key"] as? String else { continue }
                 let location = entry["location"] as? [String: Any]

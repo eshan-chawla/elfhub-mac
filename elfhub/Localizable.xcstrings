@@ -9541,6 +9541,23 @@
         }
       }
     },
+    "Ask ${elf}: ${text}" : {
+      "comment" : "Shortcuts: the Ask an Elf action's summary. ${elf} and ${text} are its parameters, filled in by Shortcuts: keep them exactly.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntar a ${elf}: ${text}"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${elf} से पूछें: ${text}"
+          }
+        }
+      }
+    },
     "Ask a question" : {
       "comment" : "Support window: title of the question option.",
       "localizations" : {
@@ -19884,6 +19901,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "एक सवाल है"
+          }
+        }
+      }
+    },
+    "Have ${elf} work on ${instruction}" : {
+      "comment" : "Shortcuts: the Start a task action's summary. ${elf} and ${instruction} are its parameters, filled in by Shortcuts: keep them exactly.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pedir a ${elf} que trabaje en ${instruction}"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${elf} से ${instruction} पर काम करवाएँ"
           }
         }
       }
@@ -32805,6 +32839,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रन %lld: चल रहा है"
+          }
+        }
+      }
+    },
+    "Run ${schedule} now" : {
+      "comment" : "Shortcuts: the Run a schedule now action's summary. ${schedule} is its parameter, filled in by Shortcuts: keep it exactly.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecutar ${schedule} ahora"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${schedule} अभी चलाएँ"
           }
         }
       }

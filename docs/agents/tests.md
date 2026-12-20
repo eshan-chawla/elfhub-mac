@@ -1679,11 +1679,12 @@ other events, the visibility helper only in tabs
   typed answers, the resume word, spoken verbs, and the examples English-only matchers read, quoted “ ”, " " or ‘ ’), and no
   translation quotes one; those examples come from the matchers' constants and pass them; the secret-field pill is a whole translated
   sentence per kind in every language; the hints name the matchers' own constants; the
-  permission prompts are in `InfoPlist.xcstrings` word for word; every shipped language (`shippedTranslationLanguages`: es, hi) has
-  every translatable key in both catalogs, complete plural forms (one and other) wherever the English varies, an .lproj in the built
+  permission prompts are in `InfoPlist.xcstrings` word for word and the Services menu title in `ServicesMenu.xcstrings`; the App
+  Intents' parameter summaries are in the catalog and every translation keeps their ${…} placeholders; every shipped language (`shippedTranslationLanguages`: es, hi) has
+  every translatable key in all three catalogs, complete plural forms (one and other) wherever the English varies, an .lproj in the built
   app, and its plural forms read right at runtime)
-- `StringCatalogScanner` (a helper, not a test: reads `Localizable.xcstrings` and `InfoPlist.xcstrings`, finds localized literals in the
-  app's sources, normalizes format specifiers and lists a format string's conversions; used by `StringCatalogTests` and
+- `StringCatalogScanner` (a helper, not a test: reads `Localizable.xcstrings` and the other catalogs, finds localized literals in the
+  app's sources, reads the compiler's keys (the App Intents metadata's parameter summaries included), normalizes format specifiers and lists a format string's conversions; used by `StringCatalogTests` and
   `SettingsTextLengthTests`)
 - `PseudoLanguageLayoutTests` (with the helper `Pseudolocalization`, which stretches English 1.4 times with accents and keeps format
   specifiers: Settings toggle and labeled rows' titles and details, a section's caption, `SettingsRowDetail`, a model layer card's

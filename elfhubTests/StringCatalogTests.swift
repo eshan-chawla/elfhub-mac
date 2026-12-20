@@ -162,11 +162,59 @@ struct StringCatalogTests {
     }
 
     @Test func everyTranslatableKeyHasEveryShippedLanguage() throws {
-        let catalogs = [try StringCatalogScanner.loadCatalog(), try StringCatalogScanner.loadCatalog(named: "InfoPlist.xcstrings")]
+        let catalogs = [
+            try StringCatalogScanner.loadCatalog(),
+            try StringCatalogScanner.loadCatalog(named: "InfoPlist.xcstrings"),
+            try StringCatalogScanner.loadCatalog(named: "ServicesMenu.xcstrings"),
+        ]
         for catalog in catalogs {
             for language in Self.shippedTranslationLanguages.sorted() {
                 let untranslatedKeys = catalog.entries.filter { $0.shouldTranslate && ($0.valuesByLanguage[language] ?? []).isEmpty }
                 #expect(untranslatedKeys.isEmpty, "\(language): \(untranslatedKeys.count) keys without a translation:\n\(untranslatedKeys.prefix(30).map(\.key).joined(separator: "\n"))")
+            }
+        }
+    }
+
+    /// The App Intents' parameter summaries ("Ask ${elf}: ${text}") are in the catalog with every language, and each
+    /// translation keeps the key's ${…} placeholders exactly: Shortcuts fills them in by name.
+    @Test func theIntentSummariesKeepTheirPlaceholdersInEveryLanguage() throws {
+        let catalog = try StringCatalogScanner.loadCatalog()
+        let placeholderPattern = try NSRegularExpression(pattern: #"\$\{[^}]*\}"#)
+        func placeholders(in text: String) -> [String] {
+            placeholderPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+                .sorted()
+        }
+        let summaryKeys = ["Ask ${elf}: ${text}", "Have ${elf} work on ${instruction}", "Run ${schedule} now"]
+        for summaryKey in summaryKeys {
+            let entry = try #require(catalog.entries.first { $0.key == summaryKey }, "\(summaryKey)")
+            for language in Self.shippedTranslationLanguages.sorted() {
+                #expect(!(entry.valuesByLanguage[language] ?? []).isEmpty, "[\(language)] \(summaryKey)")
+            }
+        }
+        for entry in catalog.entries where entry.key.contains("${") {
+            let keyPlaceholders = placeholders(in: entry.key)
+            for (language, values) in entry.valuesByLanguage.sorted(by: { $0.key < $1.key }) {
+                for value in values {
+                    #expect(placeholders(in: value) == keyPlaceholders, "[\(language)] \(entry.key): \(value)")
+                }
+            }
+        }
+    }
+
+    /// The Services menu's title is localized by its own table (ServicesMenu.strings, from ServicesMenu.xcstrings),
+    /// keyed by the Info.plist's English title, word for word.
+    @Test func theServicesMenuTitleIsInItsCatalogWordForWord() throws {
+        let servicesMenuCatalog = try StringCatalogScanner.loadCatalog(named: "ServicesMenu.xcstrings")
+        let infoDictionary = try #require(Bundle.main.infoDictionary)
+        let services = try #require(infoDictionary["NSServices"] as? [[String: Any]])
+        let menuTitles = services.compactMap { ($0["NSMenuItem"] as? [String: String])?["default"] }
+        #expect(!menuTitles.isEmpty)
+        for menuTitle in menuTitles {
+            let entry = try #require(servicesMenuCatalog.entries.first { $0.key == menuTitle }, "\(menuTitle)")
+            #expect(!entry.comment.isEmpty)
+            for language in Self.shippedTranslationLanguages.sorted() {
+                #expect(!(entry.valuesByLanguage[language] ?? []).isEmpty, "[\(language)] \(menuTitle)")
             }
         }
     }

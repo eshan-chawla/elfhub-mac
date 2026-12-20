@@ -3683,8 +3683,10 @@
     to 1 for icons and the ring) in light and dark; `BrandDesignSystemTests` pins the values (the palette, the Fraunces axes, the avatar
     fills).
 - **Strings and languages**: every user-facing string is in a String Catalog, source language English: `elfhub/Localizable.xcstrings`
-  for the app and `elfhub/InfoPlist.xcstrings` for the macOS permission prompts (word for word the Info.plist's, checked by
-  `StringCatalogTests`). Shipped translations: Spanish (`es`) and Hindi (`hi`, sentences end with the danda "।"), both in
+  for the app (the App Intents' parameter summaries too, "Ask ${elf}: ${text}", whose ${…} placeholders every translation keeps),
+  `elfhub/InfoPlist.xcstrings` for the macOS permission prompts (word for word the Info.plist's, checked by `StringCatalogTests`), the app's
+  name (elfhub in every language) and the .elf / .kit document type names, and `elfhub/ServicesMenu.xcstrings` for the Services menu's
+  "Ask elfhub" (keyed by the Info.plist's NSServices title). Shipped translations: Spanish (`es`) and Hindi (`hi`, sentences end with the danda "।"), both in
   `knownRegions`. The user picks elfhub's language in Settings › General › Language (also inline on What's new's language page;
   `AppLanguageSettingsRow`): the bundle's own localizations, each in its own name, kept as the app domain's `AppleLanguages`
   (`AppLanguagePreferenceStore`, the key System Settings › Language & Region › Applications writes; System removes it), applied at the
