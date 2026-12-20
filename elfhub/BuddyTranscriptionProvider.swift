@@ -519,8 +519,10 @@ enum SpeechRecognitionLanguageSettings {
                 comment: "Settings › Speech language: the service detects the language (Automatic)."
             )
         case .appleOnDevice:
+            // The Mac's language (which Apple falls back to), named in
+            // elfhub's own language.
             let macLanguageName = Locale.current.localizedString(
-                forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en"
+                forLanguageCode: MacLanguage.currentLanguageCode
             )?.localizedCapitalized ?? String(
                 localized: "your Mac's language",
                 comment: "Settings › Speech language: stands in for the Mac's language name when unknown."

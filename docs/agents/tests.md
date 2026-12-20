@@ -192,10 +192,13 @@ One entry per test file, with what it covers.
 - `AppLanguagePreferenceTests` (choices from an injected list, Base and repeats dropped, System then English then by code; the shipped
   bundle offers es and hi; each language named in its own language, only the first letter capitalized; the store writes `["es"]`, System
   removes the key, reads only its own domain (not the Mac's global AppleLanguages), a regional code reads as its language, an unknown one
-  as System; a relaunch is needed only when the choice's language differs from the running one; System follows the Mac's first language
-  the app has).
-- `AppRelaunchAvailabilityTests` (each of the five running things holds Relaunch now back with its own reason, screen work named first;
-  the relaunch command waits for the process, then opens the app, with the id and path as arguments, never in the script).
+  as System, so is a non-list or empty value; a relaunch is needed only when the choice's language differs from the running one; System
+  follows macOS's own matching — "hi-Latn" isn't Hindi, no languages is English; the Mac's languages come from the global domain, then the
+  any-application value; `MacLanguage` gives speech the Mac's language with its region).
+- `AppRelaunchAvailabilityTests` (each of the seven running things holds Relaunch now back with its own reason, screen work named first;
+  the relaunch command waits for the process, then opens the app, with the id and path as arguments, never in the script, and tries the
+  open once more; a waiting Sparkle update relaunches instead; a helper that can't start leaves elfhub open; the reasons and the
+  relaunch line stay within 14 words in en, es and hi).
 - `AppVersionTests` (dotted numbers read, anything else none, "0.3" equals "0.3.0", each part compared as a number, 0.0.0 is a
   development build)
 - `WhatsNewPresentationPolicyTests` (nothing before onboarding; an upgrader without a record comes from 0.2.0; only releases newer than the

@@ -119,9 +119,10 @@ enum SystemVoiceCatalog {
         AVSpeechSynthesisVoice.speechVoices().map(SystemVoiceOption.init(voice:))
     }
 
-    /// The language voices are offered for: the user's own ("en" for any English).
+    /// The language voices are offered for: the Mac's own ("en" for any
+    /// English), not the language elfhub's text is shown in (MacLanguage).
     static func currentLanguagePrefix() -> String {
-        Locale.current.language.languageCode?.identifier ?? "en"
+        MacLanguage.currentLanguageCode
     }
 
     static func voiceOption(withIdentifier voiceIdentifier: String) -> SystemVoiceOption? {

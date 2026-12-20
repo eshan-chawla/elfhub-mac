@@ -16394,7 +16394,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "elfhub podrá reiniciarse cuando terminen las tareas en segundo plano."
+            "value" : "elfhub podrá volver a abrirse cuando terminen las tareas en segundo plano."
           }
         },
         "hi" : {
@@ -16405,13 +16405,47 @@
         }
       }
     },
+    "elfhub can relaunch once the dictation has finished." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; the Dictate key is typing what the user says.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub podrá volver a abrirse cuando termine el dictado."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डिक्टेशन पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
+          }
+        }
+      }
+    },
+    "elfhub can relaunch once the model download has finished." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; a model is downloading to this Mac.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub podrá volver a abrirse cuando termine la descarga del modelo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मॉडल डाउनलोड पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
+          }
+        }
+      }
+    },
     "elfhub can relaunch once the reply has finished." : {
       "comment" : "Settings › General › Language: why Relaunch now is unavailable; a reply is on its way or push-to-talk is listening.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "elfhub podrá reiniciarse cuando termine la respuesta."
+            "value" : "elfhub podrá volver a abrirse cuando termine la respuesta."
           }
         },
         "hi" : {
@@ -16428,13 +16462,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "elfhub podrá reiniciarse cuando termine el trabajo en tu pantalla."
+            "value" : "elfhub podrá volver a abrirse cuando termine el trabajo en tu pantalla."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपकी स्क्रीन पर काम पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
+            "value" : "स्क्रीन पर काम पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
           }
         }
       }
@@ -16469,6 +16503,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "elfhub जोड़ते ही इसकी जाँच करता है: पहले अपने-आप होने वाली जाँचें, फिर आपके लैंग्वेज मॉडल से समीक्षा। जाँच पास होने तक इसकी कोई कमांड नहीं चलती। जाँच पहली छलनी है, गारंटी नहीं, इसलिए सिर्फ़ उन्हीं लोगों के kits जोड़ें जिन पर आप भरोसा करते हैं: पास होने के बाद आपके Elfs बिना पूछे इसकी कमांड चलाते हैं।"
+          }
+        }
+      }
+    },
+    "elfhub couldn't relaunch. Quit and open it again to use the new language." : {
+      "comment" : "Settings › General › Language: Relaunch now failed; the language still applies at the next launch.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub no pudo volver a abrirse. Ciérralo y ábrelo para usar el idioma nuevo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub फिर से शुरू नहीं हो सका। नई भाषा के लिए इसे दोबारा खोलें।"
           }
         }
       }
@@ -16842,7 +16893,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "elfhub usará %@ cuando se reinicie."
+            "value" : "elfhub usará %@ cuando vuelva a abrirse."
           }
         },
         "hi" : {
@@ -17948,7 +17999,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Termina o sal del recorrido para reiniciar."
+            "value" : "Termina o sal del recorrido para volver a abrir elfhub."
           }
         },
         "hi" : {
@@ -30857,7 +30908,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reiniciar ahora"
+            "value" : "Volver a abrir ahora"
           }
         },
         "hi" : {
@@ -39524,7 +39575,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esto cambia solo el texto de elfhub, tras reiniciarlo. Las palabras habladas que elfhub escucha, como “%1$@”, “%2$@” y “%3$@”, siguen en inglés, y la voz a texto mantiene sus propios ajustes."
+            "value" : "Esto cambia solo el texto de elfhub, cuando vuelva a abrirse. Las palabras habladas que elfhub escucha, como “%1$@”, “%2$@” y “%3$@”, siguen en inglés, y la voz a texto mantiene sus propios ajustes."
           }
         },
         "hi" : {
@@ -41927,7 +41978,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desactiva manos libres para reiniciar."
+            "value" : "Desactiva manos libres para volver a abrir elfhub."
           }
         },
         "hi" : {

@@ -33,7 +33,8 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
            ) {
             return chosenLanguageLocale
         }
-        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale.autoupdatingCurrent)
+        // The Mac's language, not the one elfhub's text is shown in.
+        return await SpeechTranscriber.supportedLocale(equivalentTo: MacLanguage.currentLocale)
             ?? Locale(identifier: "en-US")
     }
 

@@ -547,7 +547,7 @@ final class OnDeviceModelAssistant: ObservableObject {
 @available(macOS 26, *)
 enum AppleOnDeviceSpeechModelInstaller {
     private static func makeSpeechTranscriber() async -> SpeechTranscriber? {
-        guard let transcriptionLocale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.autoupdatingCurrent) else {
+        guard let transcriptionLocale = await SpeechTranscriber.supportedLocale(equivalentTo: MacLanguage.currentLocale) else {
             return nil
         }
         return SpeechTranscriber(locale: transcriptionLocale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])

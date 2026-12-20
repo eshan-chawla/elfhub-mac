@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,460 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,520 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -98,21 +98,28 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
   email template) and `SupportSheet` (with "What's new in …" beside the version line, `SupportWhatsNewLink`). Every option opens in the
   user's browser or mail app; elfhub sends nothing.
-- **`AppLanguagePreference.swift`** (~200 lines) — The app's own language choice, pure: `AppLanguageChoice` (`.system` or a localization
+- **`AppLanguagePreference.swift`** (~255 lines) — The app's own language choice, pure: `AppLanguageChoice` (`.system` or a localization
   code), `AppLanguageCatalog` (choices from the bundle's localizations without Base — a language added later appears with no code change —,
   System first, then English, then the rest by code; each named in its own language, first letter capitalized; `matchingLocalizationCode`
-  ("es-MX" → "es"); `effectiveLocalizationCode` (System follows the first of the Mac's languages the app has); `needsRelaunch` against the
+  ("es-MX" → "es"); `effectiveLocalizationCode` (System: macOS's own `Bundle.preferredLocalizations`, so "hi-Latn" isn't "hi"; English
+  with no languages); `needsRelaunch` against the
   localization this launch runs in; `languageNameAfterRelaunch`) and `AppLanguagePreferenceStore` (the app domain's `AppleLanguages`, the
   key System Settings › Language & Region › Applications writes: `[code]`, System removes it; read from the app's own persistent domain,
-  never through to the Mac's global one; `systemPreferredLanguages()` reads the global domain's order).
-- **`AppLanguageSettingsRow.swift`** (~155 lines) — Settings › General's Language row (first in General), also inline on What's new's
+  never through to the Mac's global one; a non-list or empty value is System; `systemPreferredLanguages()` reads the global domain's order,
+  else the any-application value, never `Locale.preferredLanguages`) and `MacLanguage` (the Mac's own language with its region, which
+  Apple speech-to-text's fallback, the default system voice and the Mac language named in Settings follow, never elfhub's own language).
+- **`AppLanguageSettingsRow.swift`** (~170 lines) — Settings › General's Language row (first in General), also inline on What's new's
   language page: a menu (System shown as "Same as this Mac (…)", each language in its own name); once the choice differs from this launch,
   "elfhub will use … after it relaunches" with Relaunch now (`AppLanguageRelaunchLine`, rechecked once a second: disabled with the reason
-  under it while `CompanionManager.appRelaunchAvailability` holds it back). Its ⓘ names the English words elfhub listens for as arguments.
-- **`AppRelauncher.swift`** (~135 lines) — `AppRelaunchBlockingReason` (screen work, a reply or push-to-talk, hands-free, a background
-  task, the tour; each with its shown reason), `AppRelaunchAvailability` (pure; the first reason, or none) and `AppRelauncher` (only on
-  the user's press: starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path as arguments, never in
-  the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, and quits; two copies never run at once).
+  under it while `CompanionManager.appRelaunchAvailability` holds it back, its pointer only when enabled; why a relaunch failed). The saved
+  choice and the Mac's languages are read on appear and when defaults change, so Settings' row and What's new's agree. Its ⓘ names the
+  English words elfhub listens for as arguments.
+- **`AppRelauncher.swift`** (~185 lines) — `AppRelaunchBlockingReason` (screen work, a reply or push-to-talk, hands-free, a Dictate take,
+  a model download, a background task, the tour; each with its shown reason), `AppRelaunchAvailability` (pure; the first reason, or none;
+  What's new's quiet moment reads the same facts) and `AppRelauncher` (only on the user's press: `relaunchMethod` — Sparkle's waiting
+  update installs and relaunches itself, else starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path
+  as arguments, never in the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, once more after 0.5 s if that fails, and
+  quits; when the helper can't start elfhub stays open with `helperCouldNotStartMessage`; two copies never run at once).
 - **`WhatsNew.swift`** (~520 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
@@ -1853,9 +1860,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Luhn check, US SSN, Canadian SIN with checksum, Ontario health card, whatever follows a health/patient/birth-date label; phone, order
   numbers, prices and plain dates left alone); the image label tells the model black boxes hide them. The controls list beside a run's
   screenshots hides the same numbers (`[hidden]`), judged with the field's name.
-- **`AppUpdateController.swift`** (~120 lines) — Sparkle updates: `AppUpdatePolicy` (only `com.elfhub.os` updates itself; local test-feed
+- **`AppUpdateController.swift`** (~140 lines) — Sparkle updates: `AppUpdatePolicy` (only `com.elfhub.os` updates itself; local test-feed
   override) and `AppUpdateController` (`SPUStandardUpdaterController`, Check for updates…, automatic check / install settings, last check
-  date).
+  date; `installUpdateWaitingForQuitAndRelaunch`, kept from `willInstallUpdateOnQuit`, which Relaunch now calls instead of its helper).
 - **`WindowPositionManager.swift`** (~180 lines) — Window placement logic, Screen Recording permission flow, and accessibility permission
   helpers.
 

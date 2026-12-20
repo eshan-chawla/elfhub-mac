@@ -37,6 +37,8 @@ struct AppRelaunchAvailabilityTests {
         case .replyRunning: availability.isReplyRunning = true
         case .screenWorkRunning: availability.isScreenWorkRunning = true
         case .handsFreeOn: availability.isHandsFreeOn = true
+        case .dictationRunning: availability.isDictationRunning = true
+        case .modelDownloading: availability.isModelDownloading = true
         case .backgroundTaskRunning: availability.isBackgroundTaskRunning = true
         case .tourRunning: availability.isTourActive = true
         }
@@ -50,8 +52,8 @@ struct AppRelaunchAvailabilityTests {
         #expect(availability.blockingReason == expectedBlockingReason)
     }
 
-    @Test func theMatrixCoversFiveThings() {
-        #expect(AppRelaunchBlockingReason.allCases.count == 5)
+    @Test func theMatrixCoversSevenThings() {
+        #expect(AppRelaunchBlockingReason.allCases.count == 7)
     }
 
     @Test func screenWorkIsNamedBeforeTheReplyThatAskedForIt() {
@@ -82,5 +84,53 @@ struct AppRelaunchAvailabilityTests {
         #expect(!script.contains("4242"))
         #expect(!script.contains("elfhub \"beta\".app"))
         #expect(Array(relaunchCommand.arguments.suffix(2)) == ["4242", "/Applications/elfhub \"beta\".app"])
+    }
+
+    // MARK: - Review fixes
+
+    @Test func aWaitingUpdateIsInstalledBySparkleInsteadOfTheHelper() {
+        #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: true) == .installWaitingUpdateAndRelaunch)
+        #expect(AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: false) == .waitForQuitThenOpen)
+    }
+
+    @Test func aHelperThatCantStartLeavesElfhubOpen() {
+        struct HelperCouldNotStart: Error {}
+        var timesTerminated = 0
+        let didRelaunch = AppRelauncher.relaunch(startHelper: { _ in throw HelperCouldNotStart() }, terminate: { timesTerminated += 1 })
+        #expect(!didRelaunch)
+        #expect(timesTerminated == 0)
+        #expect(!AppRelauncher.helperCouldNotStartMessage.isEmpty)
+
+        var startedCommands: [AppRelauncher.RelaunchCommand] = []
+        let didRelaunchWithHelper = AppRelauncher.relaunch(startHelper: { startedCommands.append($0) }, terminate: { timesTerminated += 1 })
+        #expect(didRelaunchWithHelper)
+        #expect(startedCommands.count == 1)
+        #expect(timesTerminated == 1)
+    }
+
+    @Test func aFailedOpenIsTriedOnceMoreHalfASecondLater() {
+        let script = AppRelauncher.relaunchCommand(processIdentifier: 1, appBundlePath: "/A.app").arguments[1]
+        #expect(script.components(separatedBy: "/usr/bin/open").count - 1 == 2)
+        #expect(script.contains("&& exit 0"))
+        #expect(script.contains("/bin/sleep 0.5"))
+    }
+
+    @Test func theReasonsAndTheRelaunchLineStayShortInEveryLanguage() throws {
+        let entriesByKey = Dictionary(try StringCatalogScanner.loadCatalog().entries.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let catalogKeys = AppRelaunchBlockingReason.allCases.map(\.shownReason)
+            + ["elfhub will use %@ after it relaunches.", AppRelauncher.helperCouldNotStartMessage]
+        for catalogKey in catalogKeys {
+            let entry = try #require(entriesByKey[catalogKey], "\(catalogKey)")
+            #expect(SettingsTextScanner.wordCount(of: StringCatalogScanner.normalized(catalogKey: catalogKey)) <= 14, "\(catalogKey)")
+            for language in ["es", "hi"] {
+                let translatedValues = try #require(entry.valuesByLanguage[language], "[\(language)] \(catalogKey)")
+                for translatedValue in translatedValues {
+                    #expect(
+                        SettingsTextScanner.wordCount(of: StringCatalogScanner.normalized(catalogKey: translatedValue)) <= 14,
+                        "[\(language)] \(translatedValue)"
+                    )
+                }
+            }
+        }
     }
 }

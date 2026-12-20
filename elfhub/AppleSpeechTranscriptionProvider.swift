@@ -46,7 +46,8 @@ final class AppleSpeechTranscriptionProvider: BuddyTranscriptionProvider {
 
     private static func makeBestAvailableSpeechRecognizer() -> SFSpeechRecognizer? {
         var preferredLocales = [
-            Locale.autoupdatingCurrent,
+            // The Mac's language, not the one elfhub's text is shown in.
+            MacLanguage.currentLocale,
             Locale(identifier: "en-US")
         ]
         // The language the user picked in Settings › Models comes first.

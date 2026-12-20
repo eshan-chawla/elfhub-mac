@@ -57,6 +57,11 @@ final class AppUpdateController: NSObject, ObservableObject {
     @Published private(set) var automaticallyChecksForUpdates = false
     @Published private(set) var automaticallyDownloadsUpdates = false
     @Published private(set) var lastUpdateCheckDate: Date?
+    /// An update Sparkle downloaded by itself and will install when elfhub
+    /// quits: calling this installs it now and opens elfhub again. "Relaunch
+    /// now" (a new app language) uses it instead of its own helper, so the
+    /// update isn't being installed while the helper reopens the old copy.
+    @Published private(set) var installUpdateWaitingForQuitAndRelaunch: (() -> Void)?
 
     private var standardUpdaterController: SPUStandardUpdaterController?
     private var updaterStateCancellables: Set<AnyCancellable> = []
@@ -115,5 +120,21 @@ extension AppUpdateController: SPUUpdaterDelegate {
     /// nil means "use SUFeedURL from Info.plist".
     nonisolated func feedURLString(for updater: SPUUpdater) -> String? {
         AppUpdatePolicy.feedURLOverride(from: .standard)
+    }
+
+    /// An update downloaded by itself waits to be installed when elfhub
+    /// quits. Keeping its install block (and answering YES, which Sparkle
+    /// needs before the block may be used) lets "Relaunch now" install it
+    /// and reopen elfhub in one step. Sparkle still installs it at any quit;
+    /// it only stops looking for newer ones until elfhub next launches.
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        Task { @MainActor [weak self] in
+            self?.installUpdateWaitingForQuitAndRelaunch = immediateInstallHandler
+        }
+        return true
     }
 }

@@ -1348,17 +1348,32 @@ final class CompanionManager: ObservableObject {
             isReplyRunning: isReplyOrPushToTalkRunning,
             isScreenWorkRunning: isScreenWorkRunning,
             isHandsFreeOn: handsFreeSession.isOn,
+            isDictationRunning: focusedFieldDictationController.isTakeActive,
+            isModelDownloading: !onDeviceModelAssistant.activeDownloadProgressByModelName.isEmpty
+                || !OnDeviceVoiceModelLayers.shared.store.downloadProgressByRepositoryIdentifier.isEmpty,
             isBackgroundTaskRunning: elfTaskScheduler.tasks.contains { $0.status == .running },
             isTourActive: guidedTutorialController.isActive
         )
     }
+
+    /// Why the last "Relaunch now" left elfhub open (shown under the
+    /// Language row); nil when it didn't fail.
+    @Published private(set) var appRelaunchFailureMessage: String?
 
     /// "Relaunch now": quits and opens elfhub again, only when nothing would
     /// be cut off (checked again here, since the button's state can be up to
     /// a second old). Never called by itself.
     func relaunchForNewAppLanguage() {
         guard appRelaunchAvailability.allowsRelaunch, !Self.isRunningUnitTests else { return }
-        AppRelauncher.relaunch()
+        let installUpdateWaitingForQuitAndRelaunch = appUpdateController.installUpdateWaitingForQuitAndRelaunch
+        switch AppRelauncher.relaunchMethod(isUpdateWaitingForQuit: installUpdateWaitingForQuitAndRelaunch != nil) {
+        case .installWaitingUpdateAndRelaunch:
+            // Sparkle would install the update at the quit anyway; this way it
+            // also opens elfhub again, and no helper races its installer.
+            installUpdateWaitingForQuitAndRelaunch?()
+        case .waitForQuitThenOpen:
+            appRelaunchFailureMessage = AppRelauncher.relaunch() ? nil : AppRelauncher.helperCouldNotStartMessage
+        }
     }
 
     /// Settings › General's and the Support sheet's "What's new in …": the

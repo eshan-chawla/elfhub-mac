@@ -23,6 +23,8 @@ nonisolated enum AppRelaunchBlockingReason: CaseIterable, Equatable, Sendable {
     case screenWorkRunning
     case replyRunning
     case handsFreeOn
+    case dictationRunning
+    case modelDownloading
     case backgroundTaskRunning
     case tourRunning
 
@@ -43,6 +45,16 @@ nonisolated enum AppRelaunchBlockingReason: CaseIterable, Equatable, Sendable {
             return String(
                 localized: "Turn hands-free off to relaunch.",
                 comment: "Settings › General › Language: why Relaunch now is unavailable; hands-free mode is on."
+            )
+        case .dictationRunning:
+            return String(
+                localized: "elfhub can relaunch once the dictation has finished.",
+                comment: "Settings › General › Language: why Relaunch now is unavailable; the Dictate key is typing what the user says."
+            )
+        case .modelDownloading:
+            return String(
+                localized: "elfhub can relaunch once the model download has finished.",
+                comment: "Settings › General › Language: why Relaunch now is unavailable; a model is downloading to this Mac."
             )
         case .backgroundTaskRunning:
             return String(
@@ -67,6 +79,10 @@ nonisolated struct AppRelaunchAvailability: Equatable, Sendable {
     /// The screen agent or an approved screen step is working.
     var isScreenWorkRunning: Bool
     var isHandsFreeOn: Bool
+    /// A Dictate key take is listening or typing.
+    var isDictationRunning: Bool = false
+    /// An Ollama model or an on-device speech or voice model is downloading.
+    var isModelDownloading: Bool = false
     var isBackgroundTaskRunning: Bool
     var isTourActive: Bool
 
@@ -75,6 +91,8 @@ nonisolated struct AppRelaunchAvailability: Equatable, Sendable {
         if isScreenWorkRunning { return .screenWorkRunning }
         if isReplyRunning { return .replyRunning }
         if isHandsFreeOn { return .handsFreeOn }
+        if isDictationRunning { return .dictationRunning }
+        if isModelDownloading { return .modelDownloading }
         if isBackgroundTaskRunning { return .backgroundTaskRunning }
         if isTourActive { return .tourRunning }
         return nil
@@ -91,7 +109,9 @@ enum AppRelauncher {
     }
 
     /// How long the helper waits for this copy to quit before giving up
-    /// (150 checks, 0.2 s apart: 30 seconds) without opening anything.
+    /// (150 checks, 0.2 s apart: 30 seconds) without opening anything. An
+    /// open that fails (Launch Services still busy with the old copy) is
+    /// tried once more half a second later.
     private nonisolated static let waitScript = """
         process_identifier="$1"; app_bundle_path="$2"; checks=0
         while /bin/kill -0 "$process_identifier" 2>/dev/null; do
@@ -99,6 +119,8 @@ enum AppRelauncher {
           if [ "$checks" -gt 150 ]; then exit 1; fi
           /bin/sleep 0.2
         done
+        /usr/bin/open "$app_bundle_path" && exit 0
+        /bin/sleep 0.5
         /usr/bin/open "$app_bundle_path"
         """
 
@@ -111,24 +133,52 @@ enum AppRelauncher {
         )
     }
 
+    /// How "Relaunch now" reopens elfhub.
+    nonisolated enum RelaunchMethod: Equatable, Sendable {
+        /// Sparkle has an update waiting for the quit: it installs it and
+        /// opens elfhub again itself.
+        case installWaitingUpdateAndRelaunch
+        /// The helper waits for this copy to quit, then opens it.
+        case waitForQuitThenOpen
+    }
+
+    nonisolated static func relaunchMethod(isUpdateWaitingForQuit: Bool) -> RelaunchMethod {
+        isUpdateWaitingForQuit ? .installWaitingUpdateAndRelaunch : .waitForQuitThenOpen
+    }
+
+    /// Why elfhub stayed open: the helper couldn't start.
+    static let helperCouldNotStartMessage = String(
+        localized: "elfhub couldn't relaunch. Quit and open it again to use the new language.",
+        comment: "Settings › General › Language: Relaunch now failed; the language still applies at the next launch."
+    )
+
     /// Starts the helper and quits. The caller checks
-    /// `AppRelaunchAvailability` first; this never runs by itself.
-    static func relaunch() {
+    /// `AppRelaunchAvailability` first; this never runs by itself. Returns
+    /// false, without quitting, when the helper couldn't start (nothing would
+    /// open elfhub again; the choice still applies at the next launch).
+    @discardableResult
+    static func relaunch(
+        startHelper: (RelaunchCommand) throws -> Void = startHelperProcess,
+        terminate: () -> Void = { NSApp.terminate(nil) }
+    ) -> Bool {
         let relaunchCommand = relaunchCommand(
             processIdentifier: ProcessInfo.processInfo.processIdentifier,
             appBundlePath: Bundle.main.bundleURL.path
         )
+        do {
+            try startHelper(relaunchCommand)
+        } catch {
+            print("⚠️ AppRelauncher: couldn't start the relaunch helper: \(error)")
+            return false
+        }
+        terminate()
+        return true
+    }
+
+    static func startHelperProcess(_ relaunchCommand: RelaunchCommand) throws {
         let helperProcess = Process()
         helperProcess.executableURL = URL(fileURLWithPath: relaunchCommand.executablePath)
         helperProcess.arguments = relaunchCommand.arguments
-        do {
-            try helperProcess.run()
-        } catch {
-            // Without the helper nothing would open elfhub again, so stay
-            // open; the choice still applies at the next launch.
-            print("⚠️ AppRelauncher: couldn't start the relaunch helper: \(error)")
-            return
-        }
-        NSApp.terminate(nil)
+        try helperProcess.run()
     }
 }

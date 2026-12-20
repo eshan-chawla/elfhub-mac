@@ -3662,9 +3662,11 @@
   `AppLanguageSettingsRow`): the bundle's own localizations, each in its own name, kept as the app domain's `AppleLanguages`
   (`AppLanguagePreferenceStore`, the key System Settings › Language & Region › Applications writes; System removes it), applied at the
   next launch; "Relaunch now" shows only when the choice differs from the running language, never relaunches by itself, and is disabled,
-  with the reason, during screen work, a reply or push-to-talk, hands-free, a running background task or the tour
-  (`AppRelaunchAvailability`); `AppRelauncher` quits and a helper opens the app once this copy has ended. Spoken words and speech-to-text
-  don't follow it. Their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
+  with the reason, during screen work, a reply or push-to-talk, hands-free, a Dictate take, a model download, a running background task
+  or the tour (`AppRelaunchAvailability`); `AppRelauncher` quits and a helper opens the app once this copy has ended (or, when Sparkle has
+  an update waiting for the quit, Sparkle installs it and relaunches). Spoken words and speech-to-text don't follow it: Apple
+  speech-to-text's fallback language, the default system voice and the Mac language Settings names come from the Mac's own languages
+  (`MacLanguage`), never from `Locale.current`, whose language is the one elfhub runs in. Their glossaries are `docs/translations/es.md` and `hi.md`, and `swift scripts/strings/apply-translations.swift
   <language> <file.json>…` merges a translator's JSON (value, plural forms or a substitution per key) into a catalog, refusing renamed
   keys, a shape that doesn't match the English's variation (a plural for a plain key included) and differing specifiers (in every
   plural variant, which may not leave its count out, and each substitution variant exactly one `%arg`); `--self-test` checks those

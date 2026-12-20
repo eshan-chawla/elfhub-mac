@@ -10,34 +10,40 @@
 //  never relaunches by itself.
 //
 
+import Combine
 import SwiftUI
 
 struct AppLanguageSettingsRow: View {
-    @ObservedObject var companionManager: CompanionManager
+    /// Not observed: the body reads nothing of it; the relaunch line checks
+    /// it once a second while shown.
+    let companionManager: CompanionManager
 
-    private let languageStore: AppLanguagePreferenceStore
     /// The localization this launch shows its text in.
-    private let runningLocalizationCode: String
-    /// The Mac's own language order, which System follows.
-    private let systemPreferredLanguages: [String]
+    private let runningLocalizationCode = Bundle.main.preferredLocalizations.first ?? "en"
 
-    @State private var chosenLanguage: AppLanguageChoice
+    /// The store and the Mac's language order are read when the row appears
+    /// (and again when defaults change, so Settings' row and What's new's
+    /// agree), not on every redraw.
+    @State private var languageStore: AppLanguagePreferenceStore?
+    @State private var systemPreferredLanguages: [String] = []
+    @State private var chosenLanguage: AppLanguageChoice = .system
 
-    init(
-        companionManager: CompanionManager,
-        languageStore: AppLanguagePreferenceStore = .forThisApp(),
-        runningLocalizationCode: String = Bundle.main.preferredLocalizations.first ?? "en",
-        systemPreferredLanguages: [String] = AppLanguagePreferenceStore.systemPreferredLanguages()
-    ) {
+    init(companionManager: CompanionManager) {
         self.companionManager = companionManager
-        self.languageStore = languageStore
-        self.runningLocalizationCode = runningLocalizationCode
-        self.systemPreferredLanguages = systemPreferredLanguages
-        _chosenLanguage = State(initialValue: languageStore.currentChoice)
+    }
+
+    /// Reads the saved choice and the Mac's languages again.
+    private func readSavedChoice() {
+        let currentLanguageStore = languageStore ?? AppLanguagePreferenceStore.forThisApp()
+        languageStore = currentLanguageStore
+        let currentSystemPreferredLanguages = AppLanguagePreferenceStore.systemPreferredLanguages()
+        if currentSystemPreferredLanguages != systemPreferredLanguages { systemPreferredLanguages = currentSystemPreferredLanguages }
+        let savedChoice = currentLanguageStore.currentChoice
+        if savedChoice != chosenLanguage { chosenLanguage = savedChoice }
     }
 
     private var availableLocalizationCodes: [String] {
-        languageStore.availableLocalizationCodes
+        languageStore?.availableLocalizationCodes ?? []
     }
 
     private var languageChoices: [AppLanguageChoice] {
@@ -70,7 +76,7 @@ struct AppLanguageSettingsRow: View {
                     get: { chosenLanguage },
                     set: { newChoice in
                         chosenLanguage = newChoice
-                        languageStore.save(newChoice)
+                        languageStore?.save(newChoice)
                     }
                 )) {
                     ForEach(languageChoices, id: \.self) { languageChoice in
@@ -94,6 +100,10 @@ struct AppLanguageSettingsRow: View {
                 )
                 .padding(.bottom, DS.Spacing.md)
             }
+        }
+        .onAppear { readSavedChoice() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            readSavedChoice()
         }
     }
 
@@ -120,7 +130,8 @@ struct AppLanguageSettingsRow: View {
 /// a second while shown, so the button turns on when the work holding it
 /// back ends.
 private struct AppLanguageRelaunchLine: View {
-    @ObservedObject var companionManager: CompanionManager
+    /// Read once a second by the timeline below, not observed.
+    let companionManager: CompanionManager
     let languageNameAfterRelaunch: String
 
     private static let availabilityCheckIntervalInSeconds: TimeInterval = 1
@@ -144,10 +155,12 @@ private struct AppLanguageRelaunchLine: View {
                         localized: "Quits elfhub and opens it again in the chosen language.",
                         comment: "Settings › General › Language: tooltip of Relaunch now."
                     ))
-                    .pointerCursor()
+                    .pointerCursor(isEnabled: relaunchAvailability.allowsRelaunch)
                 }
                 if let blockingReason = relaunchAvailability.blockingReason {
                     SettingsRowDetail(text: blockingReason.shownReason)
+                } else if let appRelaunchFailureMessage = companionManager.appRelaunchFailureMessage {
+                    SettingsRowDetail(text: appRelaunchFailureMessage)
                 }
             }
         }

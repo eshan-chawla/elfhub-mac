@@ -157,4 +157,64 @@ struct AppLanguagePreferenceTests {
             systemPreferredLanguages: ["es-ES"]
         ) == "Español")
     }
+
+    // MARK: - Review fixes: macOS's own matching, the Mac's languages, speech
+
+    @Test func aNonListOrEmptyAppleLanguagesReadsAsSystem() {
+        let (store, userDefaults, cleanUp) = makeThrowawayStore()
+        defer { cleanUp() }
+        userDefaults.set("es", forKey: AppLanguagePreferenceStore.appleLanguagesDefaultsKey)
+        #expect(store.currentChoice == .system)
+        userDefaults.set([String](), forKey: AppLanguagePreferenceStore.appleLanguagesDefaultsKey)
+        #expect(store.currentChoice == .system)
+    }
+
+    @Test func systemUsesMacOSsOwnMatchingSoLatinHindiIsNotDevanagari() {
+        let effectiveCode = AppLanguageCatalog.effectiveLocalizationCode(
+            for: .system,
+            availableLocalizationCodes: ["en", "es", "hi"],
+            systemPreferredLanguages: ["hi-Latn-IN", "en-US"]
+        )
+        #expect(effectiveCode == "en")
+        #expect(AppLanguageCatalog.languageNameAfterRelaunch(
+            for: .system,
+            availableLocalizationCodes: ["en", "es", "hi"],
+            systemPreferredLanguages: ["hi-Latn-IN", "en-US"]
+        ) != "हिन्दी")
+        #expect(AppLanguageCatalog.effectiveLocalizationCode(
+            for: .system, availableLocalizationCodes: ["en", "es", "hi"], systemPreferredLanguages: ["hi-IN"]
+        ) == "hi")
+    }
+
+    @Test func aMacWithNoLanguagesListedFollowsEnglish() {
+        #expect(AppLanguageCatalog.effectiveLocalizationCode(
+            for: .system, availableLocalizationCodes: ["en", "es", "hi"], systemPreferredLanguages: []
+        ) == "en")
+    }
+
+    @Test func theMacsLanguagesComeFromTheGlobalDomainThenTheAnyApplicationValue() {
+        #expect(AppLanguagePreferenceStore.systemPreferredLanguages(globalDomainValue: ["es-ES", "en"], anyApplicationValue: { ["hi"] }) == ["es-ES", "en"])
+        #expect(AppLanguagePreferenceStore.systemPreferredLanguages(globalDomainValue: nil, anyApplicationValue: { ["hi-IN"] }) == ["hi-IN"])
+        #expect(AppLanguagePreferenceStore.systemPreferredLanguages(globalDomainValue: [String](), anyApplicationValue: { ["fr"] }) == ["fr"])
+        #expect(AppLanguagePreferenceStore.systemPreferredLanguages(globalDomainValue: "en", anyApplicationValue: { 42 }).isEmpty)
+        #expect(AppLanguagePreferenceStore.systemPreferredLanguages(globalDomainValue: nil, anyApplicationValue: { nil }).isEmpty)
+    }
+
+    @Test func speechDefaultsFollowTheMacsLanguageWithItsRegion() {
+        let englishMac = MacLanguage.locale(systemPreferredLanguages: ["en-GB", "es"], regionCode: "GB")
+        #expect(englishMac.language.languageCode?.identifier == "en")
+        #expect(englishMac.region?.identifier == "GB")
+
+        let hindiMac = MacLanguage.locale(systemPreferredLanguages: ["hi"], regionCode: "IN")
+        #expect(hindiMac.language.languageCode?.identifier == "hi")
+        #expect(hindiMac.region?.identifier == "IN")
+
+        // A region in the language's own tag wins over the Mac's.
+        let mexicanSpanishMac = MacLanguage.locale(systemPreferredLanguages: ["es-MX"], regionCode: "US")
+        #expect(mexicanSpanishMac.language.languageCode?.identifier == "es")
+        #expect(mexicanSpanishMac.region?.identifier == "MX")
+
+        let noLanguages = MacLanguage.locale(systemPreferredLanguages: [], regionCode: nil)
+        #expect(noLanguages.language.languageCode?.identifier == "en")
+    }
 }
