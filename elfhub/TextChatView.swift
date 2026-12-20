@@ -539,6 +539,33 @@ final class TextChatViewModel: ObservableObject {
         return sectionShowingTheComposer
     }
 
+    // MARK: What's new › Try it in chat
+
+    /// Puts a What's new example into the composer, unsent, as plain words
+    /// the user may edit, send or delete (not a quote: sent, they are the
+    /// user's own). Placed like a Services quote: with nothing typed it
+    /// starts a new chat with the main Elf (an empty main chat already open
+    /// is used as it is); while a reply is on its way, or when the user had
+    /// started typing, it goes under what they typed in the chat that's
+    /// open. Returns where the main window shows the composer.
+    @discardableResult
+    func placeExampleInComposer(exampleWords: String) -> MainAppSection {
+        let trimmedExampleWords = exampleWords.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedExampleWords.isEmpty else { return sectionShowingTheComposer }
+        let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typedDraft.isEmpty {
+            if !isResponding, isShowingElfThread || !activeConversation.messages.isEmpty {
+                startNewConversation()
+            }
+            draft = trimmedExampleWords
+        } else {
+            draft = typedDraft + "\n\n" + trimmedExampleWords
+        }
+        composerFocusIsPending = true
+        composerFocusRequestCount += 1
+        return sectionShowingTheComposer
+    }
+
     /// The main window's page with this composer: a side Elf's chat lives on its page.
     private var sectionShowingTheComposer: MainAppSection {
         activeConversation.elfIdentifier.map { MainAppSection.elf($0) } ?? .chat

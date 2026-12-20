@@ -13,10 +13,14 @@
 //  This file holds the model and the rules, all pure: `AppVersion`, the
 //  pages (`WhatsNewRelease`, `WhatsNewPage`, `WhatsNewAction`,
 //  `WhatsNewSetupStep`), which releases to show (`WhatsNewPresentationPolicy`)
-//  and the version last seen (`WhatsNewSeenStore`). The pages themselves are
-//  in WhatsNewCatalog.swift, one entry per release.
+//  and the version last seen (`WhatsNewSeenStore`); then showing it: one
+//  showing of the sheet (`WhatsNewPresentation`), the quiet moment it waits
+//  for (`WhatsNewQuietMomentFacts`) and `WhatsNewPresenter`, which
+//  CompanionManager owns. The pages themselves are in WhatsNewCatalog.swift,
+//  one entry per release; the sheet is WhatsNewSheet.swift.
 //
 
+import Combine
 import Foundation
 
 // MARK: - Versions
@@ -242,5 +246,120 @@ struct WhatsNewSeenStore {
     /// its What's new would only repeat it: the version counts as seen.
     func markCurrentVersionSeenAtTheEndOfOnboarding(currentVersion: String) {
         markSeen(version: currentVersion)
+    }
+}
+
+// MARK: - Showing it
+
+/// One showing of the What's new sheet.
+struct WhatsNewPresentation: Identifiable, Equatable {
+    /// How the sheet came to open.
+    enum Reason: Equatable {
+        /// At a quiet moment after an update: the releases the user hasn't seen.
+        case afterUpdate
+        /// The user opened it again (Settings › General, Support).
+        case reopenedByUser
+        /// Developer mode's preview: never recorded as seen.
+        case developerPreview
+    }
+
+    /// A page with the release it belongs to.
+    struct ShownPage: Identifiable, Equatable {
+        let releaseVersion: String
+        let page: WhatsNewPage
+
+        var id: String { page.id }
+    }
+
+    let id = UUID()
+    /// Newest first.
+    let releases: [WhatsNewRelease]
+    let reason: Reason
+
+    /// Closing an update's or a reopened sheet records its newest release
+    /// as seen; a preview changes nothing.
+    var marksSeenWhenClosed: Bool {
+        reason != .developerPreview
+    }
+
+    /// Every page, newest release first, in each release's order.
+    var shownPages: [ShownPage] {
+        releases.flatMap { release in
+            release.pages.map { page in ShownPage(releaseVersion: release.version, page: page) }
+        }
+    }
+}
+
+/// What's going on when the main window shows, as What's new's quiet-moment
+/// check reads it.
+struct WhatsNewQuietMomentFacts: Equatable {
+    /// Onboarding is done and the permissions the active modes need are
+    /// granted, so the window shows the app, not setup.
+    var isSetupComplete: Bool
+    var isTourActive: Bool
+    /// A typed or spoken reply is on its way, or push-to-talk is listening.
+    var isReplyRunning: Bool
+    /// The screen agent or an approved screen step is working.
+    var isScreenWorkRunning: Bool
+    /// Another sheet (Support, an Elf's settings, an import) is open.
+    var isAnotherSheetOpen: Bool
+
+    /// The sheet would interrupt none of these.
+    var allowsShowingWhatsNew: Bool {
+        isSetupComplete && !isTourActive && !isReplyRunning && !isScreenWorkRunning && !isAnotherSheetOpen
+    }
+}
+
+/// Holds the releases waiting to be shown and the sheet that's open, and
+/// records what was seen. CompanionManager owns one; MainAppView shows its
+/// `presentation` as a sheet.
+@MainActor
+final class WhatsNewPresenter: ObservableObject {
+    /// The sheet to show; nil when none is open.
+    @Published private(set) var presentation: WhatsNewPresentation?
+    /// The releases this launch found unseen, until they are shown.
+    private(set) var pendingReleases: [WhatsNewRelease]
+    let seenStore: WhatsNewSeenStore
+
+    init(pendingReleases: [WhatsNewRelease], seenStore: WhatsNewSeenStore) {
+        self.pendingReleases = pendingReleases
+        self.seenStore = seenStore
+    }
+
+    /// At a quiet moment, shows the releases waiting since launch, once.
+    /// Returns whether the sheet opened.
+    @discardableResult
+    func showPendingReleasesIfQuiet(_ quietMomentFacts: WhatsNewQuietMomentFacts) -> Bool {
+        guard !pendingReleases.isEmpty, presentation == nil, quietMomentFacts.allowsShowingWhatsNew else { return false }
+        presentation = WhatsNewPresentation(releases: pendingReleases, reason: .afterUpdate)
+        pendingReleases = []
+        return true
+    }
+
+    /// Opens one release again, from page 1 (Settings › General, Support).
+    func reopen(_ release: WhatsNewRelease) {
+        presentation = WhatsNewPresentation(releases: [release], reason: .reopenedByUser)
+    }
+
+    /// Opens one release from page 1 without recording anything as seen
+    /// (Developer mode).
+    func preview(_ release: WhatsNewRelease) {
+        presentation = WhatsNewPresentation(releases: [release], reason: .developerPreview)
+    }
+
+    /// Skip, Done, Esc or a page's button: closes the sheet and, unless it
+    /// was a preview, records its newest release as seen (and forgets
+    /// releases still waiting that are no newer).
+    func close() {
+        guard let closedPresentation = presentation else { return }
+        presentation = nil
+        guard closedPresentation.marksSeenWhenClosed,
+              let newestShownVersion = WhatsNewPresentationPolicy.newestVersion(of: closedPresentation.releases) else { return }
+        seenStore.markSeen(version: newestShownVersion)
+        if let newestShownAppVersion = AppVersion(newestShownVersion) {
+            pendingReleases.removeAll { pendingRelease in
+                AppVersion(pendingRelease.version).map { $0 <= newestShownAppVersion } ?? true
+            }
+        }
     }
 }

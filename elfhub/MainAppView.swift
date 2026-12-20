@@ -110,6 +110,7 @@ struct MainAppView: View {
     @ObservedObject private var chatViewModel: TextChatViewModel
     @ObservedObject private var guidedTutorialController: GuidedTutorialController
     @ObservedObject private var elfManager: ElfManager
+    @ObservedObject private var whatsNewPresenter: WhatsNewPresenter
 
     @State private var mainAppNavigation = MainAppNavigation()
     /// Which view (Chat or Work) each side Elf's page shows, so the sidebar
@@ -119,6 +120,9 @@ struct MainAppView: View {
     @State private var elfSettingsRequest: ElfSettingsRequest?
     /// The Support sheet, from the sidebar's Support button.
     @State private var isShowingSupport = false
+    /// The Support sheet's "What's new in …" was pressed: What's new opens
+    /// once Support has closed (one sheet at a time).
+    @State private var opensWhatsNewAfterSupportCloses = false
     /// The sidebar lists only Recents (the newest few chats) until "All
     /// chats" or "Search chats" opens the full list. Not remembered: every
     /// launch starts with the calm, short sidebar.
@@ -153,6 +157,7 @@ struct MainAppView: View {
         self.chatViewModel = companionManager.textChatViewModel
         self.guidedTutorialController = companionManager.guidedTutorialController
         self.elfManager = companionManager.elfManager
+        self.whatsNewPresenter = companionManager.whatsNewPresenter
         self.showsPagesBeforeSetupForSnapshots = showsPagesBeforeSetupForSnapshots
         self._mainAppNavigation = State(initialValue: MainAppNavigation(selectedSection: initialSection))
     }
@@ -196,6 +201,21 @@ struct MainAppView: View {
         return Self.showsWelcomeScreen(
             hasCompletedOnboarding: companionManager.hasCompletedOnboarding,
             onboardingStepToResume: onboardingStepToResume
+        )
+    }
+
+    /// A sheet of the main window's own is open, so What's new waits.
+    private var isAnotherSheetOpen: Bool {
+        isShowingSupport
+            || elfSettingsRequest != nil
+            || companionManager.pendingElfImport != nil
+            || companionManager.pendingKitImport != nil
+    }
+
+    private func offerPendingWhatsNew() {
+        companionManager.offerPendingWhatsNewAtQuietMoment(
+            isSetupComplete: isSetupComplete && !showsPagesBeforeSetupForSnapshots,
+            isAnotherSheetOpen: isAnotherSheetOpen
         )
     }
 
@@ -248,8 +268,45 @@ struct MainAppView: View {
                 onElfDeleted: { mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier)) }
             )
         }
-        .sheet(isPresented: $isShowingSupport) {
-            SupportSheet()
+        .sheet(isPresented: $isShowingSupport, onDismiss: {
+            guard opensWhatsNewAfterSupportCloses else { return }
+            opensWhatsNewAfterSupportCloses = false
+            companionManager.reopenWhatsNew()
+        }) {
+            SupportSheet(
+                whatsNewVersion: companionManager.whatsNewReleaseToReopen?.version,
+                onShowWhatsNew: {
+                    opensWhatsNewAfterSupportCloses = true
+                    isShowingSupport = false
+                }
+            )
+        }
+        // What's new: after an update at a quiet moment, again from
+        // Settings › General or Support, or a developer's preview. Skip,
+        // Done, Esc and a page's buttons all close it through the presenter,
+        // which records what was seen.
+        .sheet(item: Binding(
+            get: { whatsNewPresenter.presentation },
+            set: { newPresentation in
+                if newPresentation == nil { whatsNewPresenter.close() }
+            }
+        )) { whatsNewPresentation in
+            WhatsNewSheet(
+                presentation: whatsNewPresentation,
+                onAction: { whatsNewAction in companionManager.performWhatsNewAction(whatsNewAction) },
+                onClose: { whatsNewPresenter.close() }
+            )
+        }
+        // A What's new waiting since launch opens the first quiet time the
+        // main window shows: now, when it comes forward again, or once
+        // setup is complete.
+        .onAppear { offerPendingWhatsNew() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard MainWindowPresenter.isMainWindow(notification.object as? NSWindow) else { return }
+            offerPendingWhatsNew()
+        }
+        .onChange(of: isSetupComplete) { _, isNowSetupComplete in
+            if isNowSetupComplete { offerPendingWhatsNew() }
         }
         // A .elf being imported (from Finder, the hub or onboarding).
         .sheet(item: $companionManager.pendingElfImport) { pendingElfImport in

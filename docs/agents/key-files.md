@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,355 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,460 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -40,7 +40,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch banner's button (`openPage(for:)`). Hands-free
   (`handsFreeSession`, `setHandsFreeModeOn`, the `HandsFreeUtteranceSink` extension: a sentence through push-to-talk's take, the held
   screenshot from its end, never answering a card; pauses for push-to-talk, Dictate and runs; ends in text-only, at a turn's spend-limit
-  stop and when the overlay unmounts).
+  stop and when the overlay unmounts). What's new (`whatsNewPresenter`, `offerPendingWhatsNewAtQuietMoment`, `reopenWhatsNew`,
+  `previewWhatsNew(release:)`, `performWhatsNewAction`; onboarding's end marks the release seen).
 - **`MenuBarPanelManager.swift`** (~300 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor. Follows `handsFreeModeChanged` on the bus: `MenuBarStatusItemAppearance` (pure: tooltip, VoiceOver
@@ -52,10 +53,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~950 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~1,015 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
-  (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`.
+  (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`. Shows
+  `WhatsNewPresenter.presentation` as the `WhatsNewSheet`, and offers a waiting What's new when it appears, when the main window becomes
+  key and once setup is complete (`offerPendingWhatsNewAtQuietMoment`, with whether another of its sheets is open); Support's "What's new
+  in …" opens it after Support closes.
 - **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome, shown by `MainAppView` as `WelcomeScreenView` → your
   Elf → model → voice → shortcut and permissions → dictate (the Dictate key and a box to try it in) → browser (the extension's Install
   list) → your data with the "Take the tour" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
@@ -87,17 +91,28 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   off the main thread, shows the window, opens the link, copies a too-long report), `ErrorReportLogReader` (`OSLogStore`),
   `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now Esc / Open on GitHub ↩,
   ⌘Return while editing).
-- **`SupportViews.swift`** (~385 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
+- **`SupportViews.swift`** (~420 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
   template, email subject), `SupportLinks` (Discord invite — shown first, Recommended —, GitHub new issue per kind, the developers' email,
   website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
-  email template) and `SupportSheet`. Every option opens in the user's browser or mail app; elfhub sends nothing.
-- **`WhatsNew.swift`** (~250 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
+  email template) and `SupportSheet` (with "What's new in …" beside the version line, `SupportWhatsNewLink`). Every option opens in the
+  user's browser or mail app; elfhub sends nothing.
+- **`WhatsNew.swift`** (~365 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
   `WhatsNewPresentationPolicy` (`releasesToShow`: none before onboarding, else the releases newer than the last seen and not newer than the
   app, an upgrader without a record coming from 0.2.0, newest first, ≤ 10 pages; `effectiveCurrentVersion`: an Xcode build counts as the
   newest catalog release; `releaseToReopen`) and `WhatsNewSeenStore` (`whatsNewLastSeenVersion`, only moves forward; onboarding's end marks
-  the current version seen in `CompanionManager.completeOnboarding`).
+  the current version seen in `CompanionManager.completeOnboarding`); for showing it, `WhatsNewPresentation` (one showing: releases newest
+  first, its pages, its reason — after an update, reopened, or a developer preview, which `marksSeenWhenClosed` never),
+  `WhatsNewQuietMomentFacts` (setup complete, no tour, reply, push-to-talk, screen work or other sheet) and `WhatsNewPresenter` (owned by
+  `CompanionManager.whatsNewPresenter`: the releases found unseen at launch, shown once at a quiet moment; `reopen`, `preview`; `close`
+  records the newest shown version seen unless it was a preview).
+- **`WhatsNewSheet.swift`** (~250 lines) — The What's new sheet: a page at a time (symbol, title, words, its setup inline, its buttons,
+  secondary), page dots, Skip, Back, and Next or Done (the one primary); pages swap in place. `WhatsNewSetupStepView` (the app language:
+  `WhatsNewAppLanguageStepView`, which opens Settings › General until the language picker fills it; the extension:
+  `BrowserExtensionSettingsRow`, with its Reload) and each action's button words. `CompanionManager.performWhatsNewAction` closes the sheet
+  and does the action (Try it fills the composer, unsent; a Settings page; an `elfhub://` destination via `open(elfhubLinkDestination:)`;
+  the tour); `reopenWhatsNew` (Settings › General › Updates, Support) and `previewWhatsNew(release:)` (Developer mode) open it.
 - **`WhatsNewCatalog.swift`** (~135 lines) — The pages of every release (`releases`, one entry each, newest last) and
   `releasesWithoutPages` (patch releases); `firstVersionWithWhatsNew` (0.3.0). 0.3.0's nine pages, drawn from release-notes/v0.3.0.md.
 - **`ElfPagesViews.swift`** (~840 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
@@ -676,6 +691,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`TextChatView.swift`** (~3,245 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
   a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
+  What's new's Try it example placed the same way as plain words, unsent (`placeExampleInComposer`),
   open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
   its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
   `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),

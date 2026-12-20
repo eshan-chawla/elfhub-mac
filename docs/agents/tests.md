@@ -198,6 +198,10 @@ One entry per test file, with what it covers.
 - `WhatsNewCatalogTests` (every release with notes in release-notes/ from 0.3.0 on, and a released build's own version, has pages or is
   listed without; versions unique and readable; every page has words, a real SF Symbol and at most one setup step; 0.3.0 offers both
   setups, a Try it and ends on the tour; its background-work example passes the background-work matcher)
+- `WhatsNewPresenterTests` (only a quiet moment shows it — not during setup, the tour, a reply, screen work or over another sheet; what
+  waits shows once; closing marks the newest shown version seen and drops what waited; a developer preview never changes the seen
+  version; reopening marks it seen; an open sheet isn't replaced; Try it's example lands in the composer unsent, under typed words, and
+  blank words change nothing)
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test

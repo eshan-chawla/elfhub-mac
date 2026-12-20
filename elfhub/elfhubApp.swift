@@ -165,6 +165,12 @@ enum MainWindowPresenter {
 
     private static var mainWindow: NSWindow?
 
+    /// Whether a window is the main window (not a sheet, the panel or About).
+    static func isMainWindow(_ window: NSWindow?) -> Bool {
+        guard let window, let mainWindow else { return false }
+        return window === mainWindow
+    }
+
     static func showMainWindow() {
         let mainWindow = mainWindow ?? makeMainWindow()
         self.mainWindow = mainWindow

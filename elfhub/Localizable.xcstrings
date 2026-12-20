@@ -6477,6 +6477,23 @@
         }
       }
     },
+    "A preview: closing it doesn't mark this release as seen." : {
+      "comment" : "What's new sheet: tooltip of the Preview badge.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una vista previa: cerrarla no marca esta versión como vista."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह एक प्रीव्यू है: इसे बंद करने से यह रिलीज़ देखी गई नहीं मानी जाती।"
+          }
+        }
+      }
+    },
     "a quote isn't closed." : {
       "comment" : "Connector add form: why the command can't run.",
       "localizations" : {
@@ -6524,6 +6541,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI एजेंट के लिए बनी सर्च सर्विस, आपकी API की के साथ।"
+          }
+        }
+      }
+    },
+    "A short walk through this release, with ways to try each part." : {
+      "comment" : "Settings: detail of “What's new in …”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un breve recorrido por esta versión, con formas de probar cada parte."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस रिलीज़ की छोटी झलक, हर हिस्सा आज़माने के तरीकों के साथ।"
           }
         }
       }
@@ -10185,7 +10219,7 @@
       }
     },
     "Back" : {
-      "comment" : "Settings: the Back row at the top.",
+      "comment" : "Settings: the Back row at the top.\nWhat's new sheet: shows the page before.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -15488,7 +15522,7 @@
       }
     },
     "Done" : {
-      "comment" : "Background task status.\nKit activity card status badge.\nModel layer editor: button that closes it.\nModel provider editor panel: default primary button.\nReply card plan: a step's status, read by VoiceOver.\nRun replay: badge on a step that was carried out.\nScheduled card: a schedule with no further runs.\nScreen agent card: badge when the sub-task reported done.\nSettings › Providers and keys: key editor button that closes the editor.",
+      "comment" : "Background task status.\nKit activity card status badge.\nModel layer editor: button that closes it.\nModel provider editor panel: default primary button.\nReply card plan: a step's status, read by VoiceOver.\nRun replay: badge on a step that was carried out.\nScheduled card: a schedule with no further runs.\nScreen agent card: badge when the sub-task reported done.\nSettings › Providers and keys: key editor button that closes the editor.\nWhat's new sheet: closes it on the last page.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -25190,7 +25224,7 @@
       }
     },
     "Next" : {
-      "comment" : "Tour: moves on once the demo worked.",
+      "comment" : "Tour: moves on once the demo worked.\nWhat's new sheet: shows the next page.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -27949,6 +27983,23 @@
         }
       }
     },
+    "Open %@" : {
+      "comment" : "What's new sheet: button that opens a Settings page; the page's title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ खोलें"
+          }
+        }
+      }
+    },
     "Open %@ to reload or remove the extension" : {
       "comment" : "Shown by BrowserExtensionBrowserList in BrowserExtensionBrowserList.swift.",
       "localizations" : {
@@ -29128,6 +29179,29 @@
         }
       }
     },
+    "Page %lld of %lld" : {
+      "comment" : "What's new sheet: the page dots, read aloud; the page shown and how many there are.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Page %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Página %1$lld de %2$lld"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld में से पेज %1$lld"
+          }
+        }
+      }
+    },
     "Partly done" : {
       "comment" : "Screen agent card: badge when the sub-task was partly done.",
       "localizations" : {
@@ -29724,7 +29798,7 @@
       }
     },
     "Preview" : {
-      "comment" : "Chat attachment chip tooltip: opens a preview.",
+      "comment" : "Chat attachment chip tooltip: opens a preview.\nWhat's new sheet: badge when a developer previews it; it isn't recorded as seen.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -30127,6 +30201,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पेज को उसके आखिरी बदलाव से पहले जैसा कर दें"
+          }
+        }
+      }
+    },
+    "Puts an example in the chat box. Nothing is sent until you send it." : {
+      "comment" : "What's new sheet: tooltip of Try it in chat.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone un ejemplo en el cuadro del chat. No se envía nada hasta que lo envíes tú."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चैट बॉक्स में एक उदाहरण डालता है। जब तक आप उसे नहीं भेजते, कुछ नहीं भेजा जाता।"
           }
         }
       }
@@ -34066,6 +34157,23 @@
         }
       }
     },
+    "Show" : {
+      "comment" : "Shown by GeneralSettingsContent in MainAppSettingsViews.swift.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दिखाएँ"
+          }
+        }
+      }
+    },
     "Show downloaded models in Finder" : {
       "comment" : "Shown by OnDeviceVoiceModelSection in OnDeviceVoiceModelViews.swift.",
       "localizations" : {
@@ -34147,6 +34255,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "लाइव कैप्शन दिखाएँ"
+          }
+        }
+      }
+    },
+    "Show me" : {
+      "comment" : "What's new sheet: button that opens the page this feature is on.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muéstramelo"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मुझे दिखाएँ"
           }
         }
       }
@@ -34670,7 +34795,7 @@
       }
     },
     "Skip" : {
-      "comment" : "Tour: passes over a demo that can't run now.",
+      "comment" : "Tour: passes over a demo that can't run now.\nWhat's new sheet: closes it before the last page.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -36356,7 +36481,7 @@
       }
     },
     "Take the tour" : {
-      "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift.",
+      "comment" : "What's new sheet: button that starts the tour.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -41535,6 +41660,23 @@
         }
       }
     },
+    "Try it in chat" : {
+      "comment" : "What's new sheet: button that puts an example into the chat box, unsent.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pruébalo en el chat"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चैट में आज़माएँ"
+          }
+        }
+      }
+    },
     "Try it now" : {
       "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift.",
       "localizations" : {
@@ -44512,6 +44654,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आपके Elfs कहाँ तक पहुँचते हैं"
+          }
+        }
+      }
+    },
+    "What's new in %@" : {
+      "comment" : "Settings › General: row title; a version such as 0.3.0.\nSupport window: link that opens What's new again; a version such as 0.3.0.\nWhat's new sheet: the label at its top; a version such as 0.3.0.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novedades de %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में नया क्या है"
           }
         }
       }

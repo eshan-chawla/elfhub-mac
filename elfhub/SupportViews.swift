@@ -159,6 +159,11 @@ nonisolated struct SupportDiagnostics: Equatable, Sendable {
 struct SupportSheet: View {
     var supportLinks: SupportLinks = .published
     var supportDiagnostics: SupportDiagnostics = .current
+    /// The release whose What's new the link at the bottom opens; nil hides it.
+    var whatsNewVersion: String? = nil
+    /// "What's new in …" was pressed: the main window closes this sheet and
+    /// opens What's new.
+    var onShowWhatsNew: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
 
@@ -284,17 +289,46 @@ struct SupportSheet: View {
 
             Spacer(minLength: 0)
 
-            Text(supportDiagnostics.versionLine)
-                .font(DS.Typography.micro)
-                .foregroundColor(DS.Colors.textTertiary)
-                .textSelection(.enabled)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+            HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.md) {
+                Text(supportDiagnostics.versionLine)
+                    .font(DS.Typography.micro)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .textSelection(.enabled)
+                Spacer(minLength: DS.Spacing.sm)
+                if let whatsNewVersion {
+                    SupportWhatsNewLink(whatsNewVersion: whatsNewVersion, onShowWhatsNew: onShowWhatsNew)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
         }
         .frame(width: 520)
         .frame(minHeight: 420)
         .background(DS.Colors.background)
         .tint(DS.Colors.controlTint)
+    }
+}
+
+/// "What's new in 0.3.0" beside the version line: a link (Igloo Blue,
+/// darker under the pointer) that opens the release's What's new again.
+private struct SupportWhatsNewLink: View {
+    let whatsNewVersion: String
+    let onShowWhatsNew: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onShowWhatsNew) {
+            Text(String(
+                localized: "What's new in \(whatsNewVersion)",
+                comment: "Support window: link that opens What's new again; a version such as 0.3.0."
+            ))
+            .font(DS.Typography.micro)
+            .foregroundColor(isHovered ? DS.Colors.accentTextHover : DS.Colors.accentText)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .pointerCursor()
     }
 }
 

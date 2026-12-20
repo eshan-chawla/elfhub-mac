@@ -239,6 +239,22 @@ private struct GeneralSettingsContent: View {
 
         SettingsSection(title: String(localized: "Updates", comment: "Settings: section title.")) {
             AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
+            if let whatsNewReleaseToReopen = companionManager.whatsNewReleaseToReopen {
+                SettingsRowDivider()
+                SettingsLabeledRow(
+                    title: String(
+                        localized: "What's new in \(whatsNewReleaseToReopen.version)",
+                        comment: "Settings › General: row title; a version such as 0.3.0."
+                    ),
+                    detail: String(
+                        localized: "A short walk through this release, with ways to try each part.",
+                        comment: "Settings: detail of “What's new in …”."
+                    )
+                ) {
+                    Button("Show") { companionManager.reopenWhatsNew() }
+                        .pointerCursor()
+                }
+            }
         }
     }
 }

@@ -1223,8 +1223,14 @@ final class CompanionManager: ObservableObject {
             queuedElfhubLinkURL = linkURL
             return
         }
+        open(elfhubLinkDestination: ElfhubLinkRouter.destination(for: linkURL))
+    }
+
+    /// Shows the page a link names, as `openElfhubLink` does; What's new's
+    /// pages use it without a link's text.
+    func open(elfhubLinkDestination: ElfhubLinkDestination?) {
         let linkOpening = ElfhubLinkRouter.opening(
-            for: ElfhubLinkRouter.destination(for: linkURL),
+            for: elfhubLinkDestination,
             hasCompletedOnboarding: hasCompletedOnboarding,
             linkedChat: { [chatConversationStore, elfManager] conversationIdentifier in
                 guard let linkedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) else {
@@ -1272,6 +1278,87 @@ final class CompanionManager: ObservableObject {
             showMainWindow()
         } else {
             showMainWindow(section: sectionShowingTheComposer)
+        }
+    }
+
+    // MARK: - What's new
+
+    /// The releases this launch found unseen (worked out once, the first
+    /// time the main window asks) and the What's new sheet that's open.
+    /// Never any in the unit-test host, whose defaults aren't a user's.
+    lazy var whatsNewPresenter: WhatsNewPresenter = {
+        let seenStore = WhatsNewSeenStore(userDefaults: .standard)
+        let pendingReleases = Self.isRunningUnitTests ? [] : WhatsNewPresentationPolicy.releasesToShow(
+            currentVersion: Self.whatsNewCurrentVersion,
+            lastSeenVersion: seenStore.lastSeenVersion,
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            catalog: WhatsNewCatalog.releases
+        )
+        return WhatsNewPresenter(pendingReleases: pendingReleases, seenStore: seenStore)
+    }()
+
+    /// The release Settings › General and the Support sheet open again.
+    var whatsNewReleaseToReopen: WhatsNewRelease? {
+        WhatsNewPresentationPolicy.releaseToReopen(currentVersion: Self.whatsNewCurrentVersion, catalog: WhatsNewCatalog.releases)
+    }
+
+    /// The main window showed or came forward: opens What's new for an
+    /// update if it's waiting and nothing would be interrupted — not during
+    /// setup, the tour, a reply, push-to-talk or screen work, nor over
+    /// another sheet (`isAnotherSheetOpen`, which only MainAppView knows).
+    func offerPendingWhatsNewAtQuietMoment(isSetupComplete: Bool, isAnotherSheetOpen: Bool) {
+        let quietMomentFacts = WhatsNewQuietMomentFacts(
+            isSetupComplete: isSetupComplete,
+            isTourActive: guidedTutorialController.isActive,
+            isReplyRunning: textChatViewModel.isResponding
+                || voiceState == .listening || voiceState == .processing || voiceState == .responding,
+            isScreenWorkRunning: screenActionCoordinator.isComputerUseRunActive || screenActionCoordinator.isRunningActions,
+            isAnotherSheetOpen: isAnotherSheetOpen
+        )
+        whatsNewPresenter.showPendingReleasesIfQuiet(quietMomentFacts)
+    }
+
+    /// Settings › General's and the Support sheet's "What's new in …": the
+    /// newest release again, from its first page.
+    func reopenWhatsNew() {
+        guard let whatsNewReleaseToReopen else { return }
+        whatsNewPresenter.reopen(whatsNewReleaseToReopen)
+        showMainWindow()
+    }
+
+    /// Opens a release's What's new from its first page without recording
+    /// it as seen, so it can be checked as often as needed (Developer mode).
+    func previewWhatsNew(release: WhatsNewRelease) {
+        whatsNewPresenter.preview(release)
+        showMainWindow()
+    }
+
+    /// A What's new page's button. Each one closes the sheet (recording the
+    /// release as seen, unless it's a preview) and shows where the feature
+    /// is; none of them sends anything. A setup step is inline on its page
+    /// and never comes here.
+    func performWhatsNewAction(_ whatsNewAction: WhatsNewAction) {
+        if case .setup = whatsNewAction { return }
+        whatsNewPresenter.close()
+        switch whatsNewAction {
+        case .tryInChat(let exampleWords):
+            let sectionShowingTheComposer = textChatViewModel.placeExampleInComposer(exampleWords: exampleWords)
+            if case .elf(let elfIdentifier) = sectionShowingTheComposer {
+                // As for a Services quote: the example stayed in the side
+                // Elf's chat that's open, which lives on its page.
+                textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
+                showMainWindow()
+            } else {
+                showMainWindow(section: sectionShowingTheComposer)
+            }
+        case .openSettings(let settingsCategory):
+            showMainWindow(section: .settings(settingsCategory))
+        case .openLink(let elfhubLinkDestination):
+            open(elfhubLinkDestination: elfhubLinkDestination)
+        case .startTour:
+            startGuidedTutorial()
+        case .setup:
+            break
         }
     }
 
