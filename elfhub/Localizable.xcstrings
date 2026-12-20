@@ -16388,6 +16388,57 @@
         }
       }
     },
+    "elfhub can relaunch once background tasks have finished." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; a background task is running.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub podrá reiniciarse cuando terminen las tareas en segundo plano."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बैकग्राउंड टास्क पूरे होने के बाद elfhub फिर से शुरू हो सकता है।"
+          }
+        }
+      }
+    },
+    "elfhub can relaunch once the reply has finished." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; a reply is on its way or push-to-talk is listening.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub podrá reiniciarse cuando termine la respuesta."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जवाब पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
+          }
+        }
+      }
+    },
+    "elfhub can relaunch once the work on your screen is done." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; an Elf is working on the screen.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub podrá reiniciarse cuando termine el trabajo en tu pantalla."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपकी स्क्रीन पर काम पूरा होने के बाद elfhub फिर से शुरू हो सकता है।"
+          }
+        }
+      }
+    },
     "elfhub chat" : {
       "comment" : "Title of the compact chat window.",
       "localizations" : {
@@ -16781,6 +16832,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "elfhub आपके अगले मैसेज पर ChatGPT को फिर से आज़माएगा।"
+          }
+        }
+      }
+    },
+    "elfhub will use %@ after it relaunches." : {
+      "comment" : "Settings › General › Language: shown after the language changes; the argument is the language's own name, such as Español.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub usará %@ cuando se reinicie."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फिर से शुरू होने के बाद elfhub %@ में दिखेगा।"
           }
         }
       }
@@ -17870,6 +17938,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पूरा करें और टूर लें"
+          }
+        }
+      }
+    },
+    "Finish or leave the tour to relaunch." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; the tour is running.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termina o sal del recorrido para reiniciar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फिर से शुरू करने के लिए टूर पूरा करें या उससे बाहर निकलें।"
           }
         }
       }
@@ -22483,6 +22568,23 @@
         }
       }
     },
+    "Language" : {
+      "comment" : "Settings › General: row title; the language elfhub's own text is shown in.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "भाषा"
+          }
+        }
+      }
+    },
     "Language model" : {
       "comment" : "Settings › Models: tab of the language model layer.\nSettings › Models: title of the language model card.",
       "localizations" : {
@@ -22513,6 +22615,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आप कौन-सी भाषा बोलते हैं"
+          }
+        }
+      }
+    },
+    "Language, startup, sounds, updates, and the tour and setup." : {
+      "comment" : "Settings: subtitle under the page title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma, inicio, sonidos, actualizaciones, el recorrido y la configuración."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "भाषा, स्टार्टअप, साउंड, अपडेट, और टूर व सेटअप।"
           }
         }
       }
@@ -30273,6 +30392,23 @@
         }
       }
     },
+    "Quits elfhub and opens it again in the chosen language." : {
+      "comment" : "Settings › General › Language: tooltip of Relaunch now.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierra elfhub y lo vuelve a abrir en el idioma elegido."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub बंद करके चुनी गई भाषा में फिर से खोलता है।"
+          }
+        }
+      }
+    },
     "Raise limit" : {
       "comment" : "Model switch banner button: raise a spend limit.\nSpend limit banner button.",
       "localizations" : {
@@ -30711,6 +30847,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रीफ़्रेश हो रहा है…"
+          }
+        }
+      }
+    },
+    "Relaunch now" : {
+      "comment" : "Settings › General › Language: quits elfhub and opens it again in the chosen language.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reiniciar ahora"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी फिर से शुरू करें"
           }
         }
       }
@@ -32357,6 +32510,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Elf जैसा ही (डिफ़ॉल्ट)"
+          }
+        }
+      }
+    },
+    "Same as this Mac (%@)" : {
+      "comment" : "Settings › General › Language: the menu item that follows the Mac's language; the argument is that language's own name, such as Español.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual que este Mac (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस Mac जैसी (%@)"
           }
         }
       }
@@ -35650,23 +35820,6 @@
         }
       }
     },
-    "Startup, sounds, updates, and the tour and setup." : {
-      "comment" : "Settings: subtitle under the page title.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inicio, sonidos, actualizaciones, el recorrido y la configuración."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "स्टार्टअप, साउंड, अपडेट, और टूर व सेटअप।"
-          }
-        }
-      }
-    },
     "Step %lld of %lld" : {
       "comment" : "Run replay: which step is shown, of how many.",
       "localizations" : {
@@ -38000,6 +38153,23 @@
         }
       }
     },
+    "The language of elfhub's menus, settings and messages." : {
+      "comment" : "Settings: detail of “Language”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El idioma de los menús, los ajustes y los mensajes de elfhub."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub के मेनू, सेटिंग्स और मैसेज की भाषा।"
+          }
+        }
+      }
+    },
     "The last brief is waiting for your answer" : {
       "comment" : "Why a morning brief was skipped: an older one still waits on its card.",
       "localizations" : {
@@ -39321,6 +39491,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "यह ऐप"
+          }
+        }
+      }
+    },
+    "This changes elfhub's own text only, after a relaunch. The spoken words elfhub listens for, such as “%@”, “%@” and “%@”, stay in English, and speech-to-text keeps its own settings." : {
+      "comment" : "Settings: info of “Language”. The three arguments are English words the app listens for (“stop”, “yes”, “continue”): they are matched in English, so the app fills them in and they are never translated.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This changes elfhub's own text only, after a relaunch. The spoken words elfhub listens for, such as “%1$@”, “%2$@” and “%3$@”, stay in English, and speech-to-text keeps its own settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto cambia solo el texto de elfhub, tras reiniciarlo. Las palabras habladas que elfhub escucha, como “%1$@”, “%2$@” y “%3$@”, siguen en inglés, y la voz a texto mantiene sus propios ajustes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इससे फिर से शुरू होने के बाद सिर्फ़ elfhub का अपना टेक्स्ट बदलता है। elfhub जिन बोले गए शब्दों को सुनता है, जैसे “%1$@”, “%2$@” और “%3$@”, वे अंग्रेज़ी में ही रहते हैं, और स्पीच-टू-टेक्स्ट की अपनी सेटिंग्स बनी रहती हैं।"
           }
         }
       }
@@ -41707,6 +41900,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बाद में आज़माएँ"
+          }
+        }
+      }
+    },
+    "Turn hands-free off to relaunch." : {
+      "comment" : "Settings › General › Language: why Relaunch now is unavailable; hands-free mode is on.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactiva manos libres para reiniciar."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फिर से शुरू करने के लिए हैंड्स-फ़्री बंद करें।"
           }
         }
       }

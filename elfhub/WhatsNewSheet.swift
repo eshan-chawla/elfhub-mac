@@ -18,6 +18,8 @@ import SwiftUI
 
 struct WhatsNewSheet: View {
     let presentation: WhatsNewPresentation
+    /// For setup steps that act on the app (the language page's Relaunch now).
+    @ObservedObject var companionManager: CompanionManager
     /// A page's button was pressed (never a setup step, which is inline).
     let onAction: (WhatsNewAction) -> Void
     /// Skip, Done or Esc.
@@ -38,7 +40,7 @@ struct WhatsNewSheet: View {
             if shownPages.indices.contains(shownPageIndex) {
                 header(for: shownPages[shownPageIndex])
                 Divider().background(DS.Colors.borderSubtle)
-                WhatsNewPageView(shownPage: shownPages[shownPageIndex], onAction: onAction)
+                WhatsNewPageView(shownPage: shownPages[shownPageIndex], companionManager: companionManager, onAction: onAction)
                     // A fresh page each time, so an inline setup starts anew.
                     .id(shownPages[shownPageIndex].id)
                     .padding(DS.Spacing.xxl)
@@ -109,6 +111,7 @@ struct WhatsNewSheet: View {
 /// One page: its symbol, title, words, its setup step inline and its buttons.
 private struct WhatsNewPageView: View {
     let shownPage: WhatsNewPresentation.ShownPage
+    let companionManager: CompanionManager
     let onAction: (WhatsNewAction) -> Void
 
     private var setupStep: WhatsNewSetupStep? {
@@ -139,7 +142,7 @@ private struct WhatsNewPageView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let setupStep {
-                WhatsNewSetupStepView(setupStep: setupStep, onAction: onAction)
+                WhatsNewSetupStepView(setupStep: setupStep, companionManager: companionManager)
             }
             if !buttonActions.isEmpty {
                 HStack(spacing: DS.Spacing.sm) {
@@ -185,12 +188,12 @@ private struct WhatsNewPageDots: View {
 /// has its view here.
 private struct WhatsNewSetupStepView: View {
     let setupStep: WhatsNewSetupStep
-    let onAction: (WhatsNewAction) -> Void
+    let companionManager: CompanionManager
 
     var body: some View {
         switch setupStep {
         case .appLanguage:
-            WhatsNewAppLanguageStepView(onAction: onAction)
+            WhatsNewAppLanguageStepView(companionManager: companionManager)
         case .reloadBrowserExtension:
             // The same row as Settings › Tools and capabilities: whether the
             // extension is connected, and Reload when the connected one is
@@ -200,18 +203,17 @@ private struct WhatsNewSetupStepView: View {
     }
 }
 
-/// The app-language step of What's new. The language picker (Settings ›
-/// General's Language row) fills this view in; until then it opens
-/// Settings › General, where elfhub's other everyday choices are.
+/// The app-language step of What's new: Settings › General's Language row
+/// itself, inline, so choosing a language (and Relaunch now) never closes
+/// the sheet. A relaunch from here doesn't record the release as seen, so
+/// What's new opens again after it, in the chosen language.
 struct WhatsNewAppLanguageStepView: View {
-    let onAction: (WhatsNewAction) -> Void
+    let companionManager: CompanionManager
 
     var body: some View {
-        Button(WhatsNewAction.openSettings(.general).buttonTitle) {
-            onAction(.openSettings(.general))
-        }
-        .dsSecondaryButtonStyle(size: .small)
-        .pointerCursor()
+        AppLanguageSettingsRow(companionManager: companionManager)
+            // The row's own list look, as in Settings.
+            .environment(\.usesSettingsListStyle, true)
     }
 }
 

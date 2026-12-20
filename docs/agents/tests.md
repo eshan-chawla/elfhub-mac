@@ -189,6 +189,13 @@ One entry per test file, with what it covers.
   shortening)
 - `SupportLinksTests` (the Discord invite ships, bug, feature and question issues each with their title, label and template, the developers'
   email, only the versions added, missing links give no row)
+- `AppLanguagePreferenceTests` (choices from an injected list, Base and repeats dropped, System then English then by code; the shipped
+  bundle offers es and hi; each language named in its own language, only the first letter capitalized; the store writes `["es"]`, System
+  removes the key, reads only its own domain (not the Mac's global AppleLanguages), a regional code reads as its language, an unknown one
+  as System; a relaunch is needed only when the choice's language differs from the running one; System follows the Mac's first language
+  the app has).
+- `AppRelaunchAvailabilityTests` (each of the five running things holds Relaunch now back with its own reason, screen work named first;
+  the relaunch command waits for the process, then opens the app, with the id and path as arguments, never in the script).
 - `AppVersionTests` (dotted numbers read, anything else none, "0.3" equals "0.3.0", each part compared as a number, 0.0.0 is a
   development build)
 - `WhatsNewPresentationPolicyTests` (nothing before onboarding; an upgrader without a record comes from 0.2.0; only releases newer than the

@@ -293,6 +293,7 @@ struct MainAppView: View {
         )) { whatsNewPresentation in
             WhatsNewSheet(
                 presentation: whatsNewPresentation,
+                companionManager: companionManager,
                 onAction: { whatsNewAction in companionManager.performWhatsNewAction(whatsNewAction) },
                 onClose: { whatsNewPresenter.close() }
             )

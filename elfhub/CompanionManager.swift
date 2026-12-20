@@ -1310,12 +1310,47 @@ final class CompanionManager: ObservableObject {
         let quietMomentFacts = WhatsNewQuietMomentFacts(
             isSetupComplete: isSetupComplete,
             isTourActive: guidedTutorialController.isActive,
-            isReplyRunning: textChatViewModel.isResponding
-                || voiceState == .listening || voiceState == .processing || voiceState == .responding,
-            isScreenWorkRunning: screenActionCoordinator.isComputerUseRunActive || screenActionCoordinator.isRunningActions,
+            isReplyRunning: isReplyOrPushToTalkRunning,
+            isScreenWorkRunning: isScreenWorkRunning,
             isAnotherSheetOpen: isAnotherSheetOpen
         )
         whatsNewPresenter.showPendingReleasesIfQuiet(quietMomentFacts)
+    }
+
+    /// A typed or spoken reply is on its way, or push-to-talk is listening
+    /// (What's new waits for it; a relaunch would cut it off).
+    var isReplyOrPushToTalkRunning: Bool {
+        textChatViewModel.isResponding
+            || voiceState == .listening || voiceState == .processing || voiceState == .responding
+    }
+
+    /// The screen agent or an approved screen step is working.
+    var isScreenWorkRunning: Bool {
+        screenActionCoordinator.isComputerUseRunActive || screenActionCoordinator.isRunningActions
+    }
+
+    // MARK: - Relaunch (a new app language)
+
+    /// Whether "Relaunch now" (Settings › General › Language, and What's
+    /// new's language page) may quit and reopen elfhub now: the facts What's
+    /// new's quiet moment reads, plus hands-free and background tasks, which
+    /// a quit would end.
+    var appRelaunchAvailability: AppRelaunchAvailability {
+        AppRelaunchAvailability(
+            isReplyRunning: isReplyOrPushToTalkRunning,
+            isScreenWorkRunning: isScreenWorkRunning,
+            isHandsFreeOn: handsFreeSession.isOn,
+            isBackgroundTaskRunning: elfTaskScheduler.tasks.contains { $0.status == .running },
+            isTourActive: guidedTutorialController.isActive
+        )
+    }
+
+    /// "Relaunch now": quits and opens elfhub again, only when nothing would
+    /// be cut off (checked again here, since the button's state can be up to
+    /// a second old). Never called by itself.
+    func relaunchForNewAppLanguage() {
+        guard appRelaunchAvailability.allowsRelaunch, !Self.isRunningUnitTests else { return }
+        AppRelauncher.relaunch()
     }
 
     /// Settings › General's and the Support sheet's "What's new in …": the

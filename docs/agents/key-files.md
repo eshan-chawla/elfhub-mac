@@ -41,7 +41,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`handsFreeSession`, `setHandsFreeModeOn`, the `HandsFreeUtteranceSink` extension: a sentence through push-to-talk's take, the held
   screenshot from its end, never answering a card; pauses for push-to-talk, Dictate and runs; ends in text-only, at a turn's spend-limit
   stop and when the overlay unmounts). What's new (`whatsNewPresenter`, `offerPendingWhatsNewAtQuietMoment`, `reopenWhatsNew`,
-  `previewWhatsNew(release:)`, `performWhatsNewAction`; onboarding's end marks the release seen).
+  `previewWhatsNew(release:)`, `performWhatsNewAction`; onboarding's end marks the release seen; `isReplyOrPushToTalkRunning` and
+  `isScreenWorkRunning`, read by its quiet moment and by `appRelaunchAvailability`). Relaunch for a new app language
+  (`appRelaunchAvailability`: also hands-free and running background tasks; `relaunchForNewAppLanguage`, checked again on press).
 - **`MenuBarPanelManager.swift`** (~300 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor. Follows `handsFreeModeChanged` on the bus: `MenuBarStatusItemAppearance` (pure: tooltip, VoiceOver
@@ -96,6 +98,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
   email template) and `SupportSheet` (with "What's new in …" beside the version line, `SupportWhatsNewLink`). Every option opens in the
   user's browser or mail app; elfhub sends nothing.
+- **`AppLanguagePreference.swift`** (~200 lines) — The app's own language choice, pure: `AppLanguageChoice` (`.system` or a localization
+  code), `AppLanguageCatalog` (choices from the bundle's localizations without Base — a language added later appears with no code change —,
+  System first, then English, then the rest by code; each named in its own language, first letter capitalized; `matchingLocalizationCode`
+  ("es-MX" → "es"); `effectiveLocalizationCode` (System follows the first of the Mac's languages the app has); `needsRelaunch` against the
+  localization this launch runs in; `languageNameAfterRelaunch`) and `AppLanguagePreferenceStore` (the app domain's `AppleLanguages`, the
+  key System Settings › Language & Region › Applications writes: `[code]`, System removes it; read from the app's own persistent domain,
+  never through to the Mac's global one; `systemPreferredLanguages()` reads the global domain's order).
+- **`AppLanguageSettingsRow.swift`** (~155 lines) — Settings › General's Language row (first in General), also inline on What's new's
+  language page: a menu (System shown as "Same as this Mac (…)", each language in its own name); once the choice differs from this launch,
+  "elfhub will use … after it relaunches" with Relaunch now (`AppLanguageRelaunchLine`, rechecked once a second: disabled with the reason
+  under it while `CompanionManager.appRelaunchAvailability` holds it back). Its ⓘ names the English words elfhub listens for as arguments.
+- **`AppRelauncher.swift`** (~135 lines) — `AppRelaunchBlockingReason` (screen work, a reply or push-to-talk, hands-free, a background
+  task, the tour; each with its shown reason), `AppRelaunchAvailability` (pure; the first reason, or none) and `AppRelauncher` (only on
+  the user's press: starts `/bin/sh` that waits up to 30 s for this process to end — its id and the bundle path as arguments, never in
+  the script, `relaunchCommand` — then `/usr/bin/open`s the bundle, and quits; two copies never run at once).
 - **`WhatsNew.swift`** (~365 lines) — What's new's model and rules, pure: `AppVersion` (dotted numbers, trailing zeros ignored, anything
   else none; 0.0.0 is an Xcode build), `WhatsNewSetupStep` (`.appLanguage`, `.reloadBrowserExtension`), `WhatsNewAction` (try in chat,
   open Settings, open an `ElfhubLinkDestination`, start the tour, an inline setup), `WhatsNewPage`, `WhatsNewRelease`,
@@ -109,7 +126,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   records the newest shown version seen unless it was a preview).
 - **`WhatsNewSheet.swift`** (~250 lines) — The What's new sheet: a page at a time (symbol, title, words, its setup inline, its buttons,
   secondary), page dots, Skip, Back, and Next or Done (the one primary); pages swap in place. `WhatsNewSetupStepView` (the app language:
-  `WhatsNewAppLanguageStepView`, which opens Settings › General until the language picker fills it; the extension:
+  `WhatsNewAppLanguageStepView`, the Language row itself, `AppLanguageSettingsRow`, inline; the extension:
   `BrowserExtensionSettingsRow`, with its Reload) and each action's button words. `CompanionManager.performWhatsNewAction` closes the sheet
   and does the action (Try it fills the composer, unsent; a Settings page; an `elfhub://` destination via `open(elfhubLinkDestination:)`;
   the tour); `reopenWhatsNew` (Settings › General › Updates, Support) and `previewWhatsNew(release:)` (Developer mode) open it.

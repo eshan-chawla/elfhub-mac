@@ -71,7 +71,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general:
             return String(
-                localized: "Startup, sounds, updates, and the tour and setup.",
+                localized: "Language, startup, sounds, updates, and the tour and setup.",
                 comment: "Settings: subtitle under the page title."
             )
         case .models:
@@ -192,6 +192,8 @@ private struct GeneralSettingsContent: View {
 
     var body: some View {
         SettingsSection(title: String(localized: "General", comment: "Settings: section title.")) {
+            AppLanguageSettingsRow(companionManager: companionManager)
+            SettingsRowDivider()
             LaunchAtLoginToggleRow()
             SettingsRowDivider()
             SoundCuesToggleRow()
