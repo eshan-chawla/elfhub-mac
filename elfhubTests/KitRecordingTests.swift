@@ -76,6 +76,207 @@ struct KitRecordingTests {
         #expect(KitRecordedStep.steps(for: drag, repeatCount: 1, receipt: dragReceipt) == [.drag(from: row, onto: nil, offset: CGSize(width: 80, height: 0))])
     }
 
+    // MARK: Element and clipboard steps (0.3.0's screen agent)
+
+    private static let systemSettings = "com.apple.systempreferences"
+    private static let notes = "com.apple.Notes"
+
+    @Test func aControlPressedByItsIdIsRecordedAsAClickOnItsRoleAndName() {
+        let appearance = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXButton", name: "Appearance", pointInWindow: CGPoint(x: 80, y: 300))
+        let press = CompanionScreenAction.pressElement(identifier: "c3", title: "Appearance")
+        #expect(KitRecordedStep.steps(for: press, repeatCount: 1, receipt: Self.receipt(target: appearance, application: Self.systemSettings)) == [.click(appearance)])
+        // Without anything a kit could find it by, it stays a step a kit can't repeat.
+        let nothingToFindItBy = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings)
+        guard case .unrepeatable = KitRecordedStep.steps(for: press, repeatCount: 1, receipt: Self.receipt(target: nothingToFindItBy, application: Self.systemSettings)).first else {
+            Issue.record("a control with no id, name or place can't be found again")
+            return
+        }
+    }
+
+    @Test func aFieldFilledByItsIdIsRecordedAsClickSelectAllAndTyping() {
+        let titleField = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextField", name: "Title", pointInWindow: CGPoint(x: 200, y: 40))
+        let setText = CompanionScreenAction.setElementText(identifier: "c7", text: "Shopping list")
+        #expect(KitRecordedStep.steps(for: setText, repeatCount: 1, receipt: Self.receipt(target: titleField, application: Self.notes)) == [
+            .click(titleField),
+            .keys(combo: "cmd+a", applicationBundleIdentifier: Self.notes),
+            .type(text: "Shopping list", applicationBundleIdentifier: Self.notes, fieldName: "Title"),
+        ])
+    }
+
+    @Test func aClipboardWriteThenPasteIsWrittenAsTyping() throws {
+        let writeClipboard = CompanionScreenAction.writeClipboard(text: "milk, eggs")
+        let clipboardSteps = KitRecordedStep.steps(for: writeClipboard, repeatCount: 1, receipt: Self.receipt(target: nil, application: Self.notes))
+        #expect(clipboardSteps == [.clipboardText(text: "milk, eggs", applicationBundleIdentifier: Self.notes)])
+
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes), .keys(combo: "cmd+n", applicationBundleIdentifier: Self.notes)]
+                + clipboardSteps
+                + [.keys(combo: "cmd+a", applicationBundleIdentifier: Self.notes), .keys(combo: "cmd+v", applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "new note with list", description: "", inputs: [
+                KitSaveInput(name: "items", description: "what goes in the list", valueThisTime: "milk, eggs"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" type --app 'com.apple.Notes' \"$ELFHUB_INPUT_ITEMS\"\n"))
+        #expect(!script.contains("milk"))
+        #expect(!script.contains("cmd+v"))
+        #expect(draft.command.body.contains("- type {items} in com.apple.Notes"))
+        #expect(!draft.command.body.contains("milk"))
+    }
+
+    @Test func aClipboardWriteThatIsNeverPastedCantBeRepeated() {
+        let result = KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes), .clipboardText(text: "milk", applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "copy", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        )
+        guard case let .failure(problem) = result, case .unrepeatableStep = problem else {
+            Issue.record("a clipboard write that is never pasted can't be saved")
+            return
+        }
+        #expect(!problem.reason.contains("milk"))
+    }
+
+    @Test func aMenuCommandIsRecordedAndWrittenAsAMenuStepByItsPath() throws {
+        let chooseBold = CompanionScreenAction.chooseMenuItem(path: ["Format", "Font", "Bold"])
+        let steps = KitRecordedStep.steps(for: chooseBold, repeatCount: 1, receipt: Self.receipt(target: nil, application: Self.notes))
+        #expect(steps == [.menuCommand(path: ["Format", "Font", "Bold"], applicationBundleIdentifier: Self.notes)])
+
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes)] + steps
+                + [.menuCommand(path: ["Window", "Groceries"], applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "bold", description: "", inputs: [
+                KitSaveInput(name: "note", description: "the note's window", valueThisTime: "Groceries"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Format' 'Font' 'Bold'\n"))
+        // A title that is an input's value this time is that input next time.
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Window' \"$ELFHUB_INPUT_NOTE\"\n"))
+        #expect(!script.contains("Groceries"))
+        #expect(draft.command.body.contains("- choose Format › Font › Bold in com.apple.Notes"))
+        #expect(draft.command.body.contains("- choose Window › {note} in com.apple.Notes"))
+        for actLine in script.components(separatedBy: "\n") where actLine.hasPrefix("\"$ELFHUB_ACT\" menu ") {
+            let request = try Self.parsedRequest(fromActLine: actLine)
+            #expect(request.step == .menu)
+            #expect(request.applicationBundleIdentifier == Self.notes)
+        }
+    }
+
+    /// A menu title made of what the run typed (a note's title in Window, a document named after the text) is never
+    /// written into a script: it is the input whose value it is, or the recording can't be repeated.
+    @Test func aMenuTitleHoldingTypedTextIsNeverWrittenLiterally() throws {
+        let typedThenChosen: [KitRecordedStep] = [
+            .openApplication(bundleIdentifier: Self.notes),
+            .type(text: "Groceries", applicationBundleIdentifier: Self.notes, fieldName: "Title"),
+            .menuCommand(path: ["Window", "Groceries — Notes"], applicationBundleIdentifier: Self.notes),
+        ]
+        let request = KitSaveRequest(kitName: nil, commandName: "find note", description: "", inputs: [])
+        guard case let .failure(.unrepeatableStep(stepNumber, description)) = KitCommandWriter.screenCommand(
+            from: typedThenChosen, saveRequest: request, doneWhen: "", recordedOn: Date()
+        ) else {
+            Issue.record("a menu title holding typed text was written into the script")
+            return
+        }
+        #expect(stepNumber == 3)
+        #expect(description == KitCommandWriter.menuTitleWithTypedTextDescription)
+        #expect(!description.contains("Groceries"))
+
+        // Equal to typed text that isn't one of the inputs: the same.
+        let equalToTyped = typedThenChosen.prefix(2) + [.menuCommand(path: ["Window", "groceries"], applicationBundleIdentifier: Self.notes)]
+        guard case .failure(.unrepeatableStep) = KitCommandWriter.screenCommand(from: Array(equalToTyped), saveRequest: request, doneWhen: "", recordedOn: Date()) else {
+            Issue.record("a menu title equal to typed text was written into the script")
+            return
+        }
+        // Equal to an input's value: that input.
+        let withInput = KitSaveRequest(kitName: nil, commandName: "find note", description: "", inputs: [
+            KitSaveInput(name: "note", description: "the note", valueThisTime: "Groceries"),
+        ])
+        let draft = try KitCommandWriter.screenCommand(from: Array(equalToTyped), saveRequest: withInput, doneWhen: "", recordedOn: Date()).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Window' \"$ELFHUB_INPUT_NOTE\"\n"))
+        #expect(!script.lowercased().contains("groceries"))
+        // Short typed text ("1", "ok") doesn't make every title holding it unrepeatable.
+        let shortTyping: [KitRecordedStep] = [
+            .openApplication(bundleIdentifier: Self.notes),
+            .type(text: "1", applicationBundleIdentifier: Self.notes, fieldName: nil),
+            .menuCommand(path: ["Format", "Heading 1"], applicationBundleIdentifier: Self.notes),
+        ]
+        #expect((try? KitCommandWriter.screenCommand(from: shortTyping, saveRequest: request, doneWhen: "", recordedOn: Date()).get()) != nil)
+    }
+
+    @Test func aMenuPasteOfTheRunsClipboardTextIsWrittenAsTyping() throws {
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .openApplication(bundleIdentifier: Self.notes),
+                .clipboardText(text: "milk", applicationBundleIdentifier: Self.notes),
+                .menuCommand(path: ["Edit", "Select All"], applicationBundleIdentifier: Self.notes),
+                .menuCommand(path: ["Edit", "Paste"], applicationBundleIdentifier: Self.notes),
+            ],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "list", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Edit' 'Select All'\n"))
+        #expect(script.contains("\"$ELFHUB_ACT\" type --app 'com.apple.Notes' \"$ELFHUB_INPUT_TEXT_1\"\n"))
+        #expect(!script.contains("'Paste'"))
+        #expect(!script.contains("milk"))
+    }
+
+    /// A control found by its DOM id keeps its role and name in the script too: the id finds it, and its name says what
+    /// pressing it does (a Send or Delete button), which is what a command's effects are read from.
+    @Test func aControlFoundByItsIdKeepsItsRoleAndNameInTheScript() throws {
+        let sendButton = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "send-btn", role: "AXButton", name: "Send", webPageHost: "www.linkedin.com")
+        let actLines = try Self.writtenActLines(for: [.click(sendButton)])
+        let clickLine = try #require(actLines.first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+        #expect(clickLine.contains("--dom-id 'send-btn' --role 'AXButton' --title 'Send'"))
+        let request = try Self.parsedRequest(fromActLine: clickLine)
+        #expect(request.locator?.domIdentifier == "send-btn")
+        #expect(request.locator?.title == "Send")
+    }
+
+    /// Only a control's role and name go beside its DOM id (buttons, menu items, checkboxes, tabs: their names are
+    /// labels). A row, link, cell or text found by its id is written by the id alone, so a contact's or a thread's name
+    /// never lands in a script; what clicking it does still reaches the command's declared effects.
+    @Test func aRowOrLinkFoundByItsIdKeepsItsNameOutOfTheScript() throws {
+        for (role, name) in [("AXRow", "Jane Doe"), ("AXLink", "Jane Doe"), ("AXCell", "Jane Doe"), ("AXStaticText", "Jane Doe"), ("AXGroup", "Jane Doe")] {
+            let target = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "thread-7", role: role, name: name, webPageHost: "www.linkedin.com")
+            let actLines = try Self.writtenActLines(for: [.click(target)])
+            let clickLine = try #require(actLines.first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+            #expect(clickLine.hasSuffix("--dom-id 'thread-7'"), "\(role): \(clickLine)")
+            #expect(!actLines.joined().contains("Jane"), "\(role)")
+        }
+        for role in ["AXButton", "AXMenuItem", "AXCheckBox", "AXRadioButton", "AXTab", "AXPopUpButton"] {
+            let target = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "control", role: role, name: "Archive", webPageHost: "www.linkedin.com")
+            let clickLine = try #require(try Self.writtenActLines(for: [.click(target)]).first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+            #expect(clickLine.contains("--dom-id 'control' --role '\(role)' --title 'Archive'"), "\(role)")
+        }
+        // A link named Delete, by its id: its name stays out, and the draft still says it deletes.
+        let deleteLink = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "del", role: "AXLink", name: "Delete conversation", webPageHost: "www.linkedin.com")
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/")), browserBundleIdentifier: Self.chrome), .click(deleteLink)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "clean up", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        #expect(draft.script?.contains("Delete") == false)
+        #expect(draft.effectsOfRecordedSteps == [.delete])
+    }
+
+    @Test func aBrowserFieldFilledOrScrolledToByItsNumberStaysUnrepeatable() {
+        let field = Self.pageTarget(role: "AXTextField", name: "Search")
+        for action in [
+            CompanionScreenAction.fillBrowserField(elementNumber: 4, fieldName: "Search", text: "swift"),
+            .scrollBrowserElementIntoView(elementNumber: 4, elementName: "Search"),
+        ] {
+            guard case .unrepeatable = KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: field)).first else {
+                Issue.record("an outline number lasts one outline")
+                continue
+            }
+        }
+    }
+
     @Test func pointerStepsAreWrittenAsTheirElfhubActSteps() throws {
         let row = Self.pageTarget(domIdentifier: "row", host: "trello.com")
         let draft = try KitCommandWriter.screenCommand(
@@ -329,7 +530,10 @@ struct KitRecordingTests {
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
-        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#))
+        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT-$ELFHUB_INPUT_RECIPIENT}/""#))
+        // The address's input comes percent-encoded from elfhub (KitCommandRunner.environment): no helper code in the script.
+        #expect(!script.contains("percent_encoded"))
+        #expect(!script.contains("od -An"))
         #expect(!script.contains("ref=abc"))
         #expect(script.contains("\"$ELFHUB_ACT\" wait --app 'com.google.Chrome' --dom-id 'msg-box' --timeout 15\n\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'msg-box'"))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_MESSAGE""#))
@@ -429,6 +633,17 @@ struct KitRecordingTests {
         #expect(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: true, finishedRecording: oneClick) == nil)
     }
 
+    @Test func noLearningReminderForARecordingWithAStepAKitCannotRepeat() {
+        // Saving it is certain to be refused (`KitCommandWriter.screenCommand`), so the Elf is never asked to try.
+        let recordingWithAMenuCommand = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "make a folder", doneWhen: "the folder shows"),
+            recordedKitSteps: [.openApplication(bundleIdentifier: "com.apple.finder"), .unrepeatable("a menu command")],
+            stepRecordLines: ["open Finder", "choose File › New Folder"]
+        )
+        #expect(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: true, finishedRecording: recordingWithAMenuCommand) == nil)
+    }
+
     @Test func savingAfterTheFactJoinsTheNamedSubtasksInOrder() throws {
         let finishedRecordings = [
             Self.finishedRecording(number: 1, task: "upload", stepCount: 3),
@@ -452,6 +667,270 @@ struct KitRecordingTests {
             Issue.record("nothing finished should refuse")
             return
         }
+    }
+
+    // MARK: Choosing the steps that did the job
+
+    /// Only steps whose sole effect is switching apps are left out: ⌘Tab, Mission Control, an app's Dock icon, Stage
+    /// Manager's strips. A window switch inside the app (⌘`), F3 and other keys stay steps, and choosing an item in an
+    /// app's Dock menu (Quit, Options…) can't be repeated, for a stated reason.
+    @Test func switchingAppsAndWindowManagementAreNeverRecorded() {
+        let finder = "com.apple.finder"
+        for combo in ["cmd+tab", "cmd+shift+tab", "command+Tab", "ctrl+up"] {
+            #expect(KitRecordedStep.steps(for: .key(comboString: combo), repeatCount: 2, receipt: Self.receipt(target: nil, application: finder)).isEmpty, "\(combo)")
+        }
+        for combo in ["cmd+`", "cmd+shift+`", "f3", "cmd+shift+n"] {
+            #expect(KitRecordedStep.steps(for: .key(comboString: combo), repeatCount: 1, receipt: Self.receipt(target: nil, application: finder))
+                    == [.keys(combo: combo, applicationBundleIdentifier: finder)], "\(combo)")
+        }
+
+        let click = CompanionScreenAction.click(screenshotPixel: .zero, label: nil, screenNumber: nil)
+        let hover = CompanionScreenAction.moveMouse(screenshotPixel: .zero, screenNumber: nil)
+        let rightClick = CompanionScreenAction.rightClick(screenshotPixel: .zero, label: nil, screenNumber: nil)
+        // An app's Dock icon brings it forward (a kit's open-app does that), Stage Manager's strips and Mission Control
+        // switch windows.
+        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXApplicationDockItem", name: "Finder", pointInWindow: CGPoint(x: 10, y: 10))
+        let stageManagerStrip = KitRecordedTarget(applicationBundleIdentifier: "com.apple.WindowManager", role: "AXButton", name: "Notes", pointInWindow: CGPoint(x: 10, y: 10))
+        let missionControlWindow = KitRecordedTarget(applicationBundleIdentifier: "com.apple.exposelauncher", role: "AXButton", name: "Notes", pointInWindow: CGPoint(x: 10, y: 10))
+        for target in [finderInTheDock, stageManagerStrip, missionControlWindow] {
+            for action in [click, hover, rightClick] {
+                #expect(KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: target.applicationBundleIdentifier ?? "")).isEmpty, "\(target)")
+            }
+        }
+        #expect(KitRecordedStep.steps(for: .openApplication(name: "Mission Control"), repeatCount: 1, receipt: Self.receipt(target: nil, application: "com.apple.exposelauncher")).isEmpty)
+        // A Dock menu's item, or something in the Dock that isn't an app (the Trash, a folder), does more than switch.
+        let quitInADockMenu = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXMenuItem", name: "Quit", pointInWindow: CGPoint(x: 10, y: 10))
+        #expect(KitRecordedStep.steps(for: click, repeatCount: 1, receipt: Self.receipt(target: quitInADockMenu, application: "com.apple.dock"))
+                == [.unrepeatable(KitRecordedStep.dockMenuItemDescription)])
+        let trashInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXTrashDockItem", name: "Trash", pointInWindow: CGPoint(x: 10, y: 10))
+        #expect(KitRecordedStep.steps(for: click, repeatCount: 1, receipt: Self.receipt(target: trashInTheDock, application: "com.apple.dock"))
+                == [.unrepeatable(KitRecordedStep.dockItemThatIsntAnAppDescription)])
+    }
+
+    @Test func aSaveCanNameTheStepsThatDidTheJob() throws {
+        let finder = "com.apple.finder"
+        let desktop = KitRecordedTarget(applicationBundleIdentifier: finder, role: "AXStaticText", pointInWindow: CGPoint(x: 60, y: 200))
+        let iconView = KitRecordedTarget(applicationBundleIdentifier: finder, role: "AXRadioButton", name: "icon view", pointInWindow: CGPoint(x: 300, y: 20))
+        let stepsByPerformedStep: [[KitRecordedStep]] = [
+            [.click(desktop)],                                                          // 1
+            [.keys(combo: "cmd+shift+n", applicationBundleIdentifier: finder)],          // 2
+            [.type(text: "Recipes 2026", applicationBundleIdentifier: finder, fieldName: nil)], // 3
+            [.keys(combo: "return", applicationBundleIdentifier: finder)],               // 4
+            [.click(iconView)],                                                          // 5
+            [.unrepeatable("a page field filled by its number")],                       // 6
+        ]
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "make a folder", doneWhen: "it's there"),
+            recordedKitSteps: stepsByPerformedStep.flatMap { $0 },
+            stepRecordLines: (1...6).map { "step \($0)" },
+            recordedKitStepsByPerformedStep: stepsByPerformedStep
+        )
+        let chosen = try recording.choosingSteps([1, 2, 3, 4]).get()
+        #expect(chosen.recordedKitSteps == stepsByPerformedStep.prefix(4).flatMap { $0 })
+        #expect(chosen.stepRecordLines == ["step 1", "step 2", "step 3", "step 4"])
+        let draft = try KitCommandWriter.screenCommand(
+            from: chosen.recordedKitSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "create desktop folder", description: "", inputs: [
+                KitSaveInput(name: "name", description: "the folder's name", valueThisTime: "Recipes 2026"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        #expect(!(try #require(draft.script)).contains("icon view"))
+
+        // Numbers past the steps, or none at all, are refused with a reason; repeats count once, the order is the run's.
+        for refusedNumbers in [[0], [7], [2, 9]] {
+            guard case let .failure(problem) = recording.choosingSteps(refusedNumbers) else {
+                Issue.record("\(refusedNumbers) should be refused")
+                continue
+            }
+            #expect(problem.reason.contains("1 to 6"), "\(refusedNumbers)")
+        }
+        #expect(try recording.choosingSteps([3, 1, 3]).get().stepRecordLines == ["step 1", "step 3"])
+
+        // The steps continue through several sub-tasks joined into one.
+        let second = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 2,
+            subtask: ScreenAgentSubtask(task: "open it", doneWhen: "open"),
+            recordedKitSteps: [.keys(combo: "cmd+o", applicationBundleIdentifier: finder)],
+            stepRecordLines: ["open"],
+            recordedKitStepsByPerformedStep: [[.keys(combo: "cmd+o", applicationBundleIdentifier: finder)]]
+        )
+        let joined = try #require(SaveScreenStepsTool.combined([recording, second]))
+        #expect(try joined.choosingSteps([2, 7]).get().stepRecordLines == ["step 2", "open"])
+
+        // Only save_screen_steps takes `steps`: hand_to_screen_agent's save_as is written before the report exists.
+        let saveAsProperties = try #require(KitSaveRequest.saveAsSchema["properties"] as? [String: Any])
+        #expect(saveAsProperties["steps"] == nil)
+        #expect(KitSaveRequest(saveAsObject: ["command": "create desktop folder", "steps": [1, 2]])?.stepNumbers == [])
+        let saveScreenStepsSchema = SaveScreenStepsTool.toolDefinition.inputSchema as [String: Any]
+        let saveScreenStepsProperties = try #require(saveScreenStepsSchema["properties"] as? [String: Any])
+        #expect(saveScreenStepsProperties["steps"] != nil)
+    }
+
+    /// `steps` is a list of step numbers or left out (every step); anything else is the Elf's mistake to fix, never
+    /// read as "every step".
+    @Test func stepsMustBeAListOfPositiveWholeNumbers() throws {
+        #expect(try SaveScreenStepsTool.stepNumbers(from: nil).get() == [])
+        #expect(try SaveScreenStepsTool.stepNumbers(from: [1, 2, 4]).get() == [1, 2, 4])
+        let refusedValues: [Any] = [[], [0], [-2], [1.5], ["2"], [true], "1,2", 3, [1, "two"]]
+        for refusedValue in refusedValues {
+            guard case let .failure(problem) = SaveScreenStepsTool.stepNumbers(from: refusedValue) else {
+                Issue.record("\(refusedValue) should be refused")
+                continue
+            }
+            #expect(problem.reason.hasPrefix("steps must be"), "\(refusedValue)")
+        }
+    }
+
+    // MARK: The owner's four failed saves (0.3.0 manual test), saved now
+
+    @Test func turningOnDarkModeSavesWithoutTheDockAndAppSwitching() throws {
+        let finder = "com.apple.finder"
+        let appearance = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXButton", name: "Appearance", pointInWindow: CGPoint(x: 80, y: 300))
+        let dark = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXRadioButton", name: "Dark", pointInWindow: CGPoint(x: 400, y: 180))
+        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXApplicationDockItem", name: "Finder", pointInWindow: CGPoint(x: 20, y: 20))
+        let performed: [(CompanionScreenAction, KitRecordedTarget?, String)] = [
+            (.openApplication(name: "System Settings"), nil, Self.systemSettings),
+            (.pressElement(identifier: "c3", title: "Appearance"), appearance, Self.systemSettings),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), dark, Self.systemSettings),
+            (.pressElement(identifier: "c9", title: "Dark"), dark, Self.systemSettings),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), finderInTheDock, "com.apple.dock"),
+            (.key(comboString: "cmd+tab"), nil, finder),
+            (.key(comboString: "cmd+tab"), nil, finder),
+            (.openApplication(name: "System Settings"), nil, Self.systemSettings),
+        ]
+        let recordedSteps = performed.flatMap { action, target, application in
+            KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: application))
+        }
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "switch appearance dark mode", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("--role 'AXButton' --title 'Appearance'"))
+        #expect(script.contains("--role 'AXRadioButton' --title 'Dark'"))
+        #expect(!script.contains("com.apple.dock") && !script.contains("cmd+tab") && !script.contains("com.apple.finder"))
+        #expect(draft.applicationBundleIdentifiers == [Self.systemSettings])
+    }
+
+    @Test func aNewNoteWithAListSavesWithThePasteAsTyping() throws {
+        let textArea = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextArea", name: "Note", pointInWindow: CGPoint(x: 300, y: 300))
+        let performed: [(CompanionScreenAction, KitRecordedTarget?)] = [
+            (.openApplication(name: "Notes"), nil),
+            (.key(comboString: "cmd+n"), nil),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), textArea),
+            (.type(text: "Shopping list"), textArea),
+            (.writeClipboard(text: "milk, eggs, bread"), nil),
+            (.key(comboString: "cmd+a"), nil),
+            (.key(comboString: "cmd+v"), nil),
+            (.chooseMenuItem(path: ["Edit", "Select All"]), nil),
+            (.key(comboString: "cmd+v"), nil),
+        ]
+        let recordedSteps = performed.flatMap { action, target in
+            KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: Self.notes))
+        }
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "new note with list", description: "", inputs: [
+                KitSaveInput(name: "list", description: "the list", valueThisTime: "milk, eggs, bread"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Edit' 'Select All'"))
+        #expect(script.components(separatedBy: "\"$ELFHUB_INPUT_LIST\"").count == 3)
+        #expect(!script.contains("milk") && !script.contains("cmd+v"))
+    }
+
+    /// Copied in Safari and pasted into Slack: what the copy put on the clipboard isn't known, so the paste can't be
+    /// repeated, and never types text an earlier write put there, nor pastes whatever the clipboard holds at run time.
+    @Test func aPasteAfterACopyOrOfTheUsersOwnClipboardIsNeverRepeated() {
+        let safari = "com.apple.Safari"
+        let slack = "com.tinyspeck.slackmacgap"
+        let articleText = KitRecordedTarget(applicationBundleIdentifier: safari, role: "AXStaticText", name: "Quarterly results", webPageHost: "news.example.com")
+        let messageField = KitRecordedTarget(applicationBundleIdentifier: slack, role: "AXTextArea", name: "Message #team", pointInWindow: CGPoint(x: 300, y: 600))
+        func recordedSteps(_ performed: [(CompanionScreenAction, KitRecordedTarget?, String)]) -> [KitRecordedStep] {
+            performed.flatMap { action, target, application in
+                KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: application))
+            }
+        }
+        let copyKeys: (CompanionScreenAction, KitRecordedTarget?, String) = (.key(comboString: "cmd+c"), nil, safari)
+        let copyMenu: (CompanionScreenAction, KitRecordedTarget?, String) = (.chooseMenuItem(path: ["Edit", "Copy"]), nil, safari)
+        for copyStep in [copyKeys, copyMenu] {
+            let steps = recordedSteps([
+                (.writeClipboard(text: "stale draft"), nil, slack),
+                (.key(comboString: "cmd+v"), nil, slack),
+                (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), articleText, safari),
+                copyStep,
+                (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), messageField, slack),
+                (.key(comboString: "cmd+v"), nil, slack),
+            ])
+            let folded = KitCommandWriter.withClipboardPastesAsTyping(steps)
+            // The first paste types what was written; the one after the copy doesn't type it again.
+            let typedStaleDraftCount = folded.filter { step in
+                if case let .type(text, _, _) = step { return text == "stale draft" }
+                return false
+            }.count
+            #expect(typedStaleDraftCount == 1)
+            #expect(folded.last == .unrepeatable(KitCommandWriter.pasteOfUnknownClipboardDescription))
+            guard case let .failure(problem) = KitCommandWriter.screenCommand(
+                from: steps, saveRequest: KitSaveRequest(kitName: nil, commandName: "share headline", description: "", inputs: []),
+                doneWhen: "", recordedOn: Date()
+            ), case let .unrepeatableStep(_, description) = problem else {
+                Issue.record("a paste after a copy was saved")
+                continue
+            }
+            #expect(description == KitCommandWriter.pasteOfUnknownClipboardDescription)
+        }
+        // Pasting what was on the clipboard before the run: never a raw ⌘V of the user's clipboard.
+        let ownClipboardPaste = recordedSteps([
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), messageField, slack),
+            (.key(comboString: "cmd+v"), nil, slack),
+        ])
+        #expect(KitCommandWriter.withClipboardPastesAsTyping(ownClipboardPaste).last == .unrepeatable(KitCommandWriter.pasteOfUnknownClipboardDescription))
+    }
+
+    /// Saving only some steps never keeps a paste without the step that put its text on the clipboard.
+    @Test func choosingStepsKeepsAPasteOnlyWithWhatItPasted() throws {
+        let notesField = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextArea", name: "Note", pointInWindow: CGPoint(x: 300, y: 300))
+        let stepsByPerformedStep: [[KitRecordedStep]] = [
+            [.click(notesField)],
+            [.clipboardText(text: "milk, eggs", applicationBundleIdentifier: Self.notes)],
+            [.keys(combo: "cmd+v", applicationBundleIdentifier: Self.notes)],
+        ]
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "paste the list", doneWhen: "pasted"),
+            recordedKitSteps: stepsByPerformedStep.flatMap { $0 },
+            stepRecordLines: ["click", "clipboard", "paste"],
+            recordedKitStepsByPerformedStep: stepsByPerformedStep
+        )
+        guard case let .failure(problem) = recording.choosingSteps([1, 3]) else {
+            Issue.record("a paste was kept without its clipboard write")
+            return
+        }
+        #expect(problem.reason == "step 3 pastes what step 2 put on the clipboard: keep step 2 too, or leave both out.")
+        #expect(try recording.choosingSteps([1, 2, 3]).get().recordedKitSteps.count == 3)
+        #expect(try recording.choosingSteps([1]).get().recordedKitSteps.count == 1)
+    }
+
+    @Test func aWebSearchSavesWithItsQueryAsAnInput() throws {
+        let firstResult = KitRecordedTarget(applicationBundleIdentifier: "com.apple.Safari", role: "AXHeading", name: "UTM | Virtual machines on Apple devices", webPageHost: "www.google.com")
+        let searchAddress = try #require(URL(string: "https://www.google.com/search?q=UTM+virtual+machine"))
+        let recordedSteps = KitRecordedStep.steps(for: .openWebsite(url: searchAddress), repeatCount: 1, receipt: Self.receipt(target: nil, application: "com.apple.Safari"))
+            + KitRecordedStep.steps(for: .click(screenshotPixel: .zero, label: nil, screenNumber: nil), repeatCount: 1, receipt: Self.receipt(target: firstResult, application: "com.apple.Safari"))
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "search the web", description: "", inputs: [
+                KitSaveInput(name: "query", description: "what to search for", valueThisTime: "UTM virtual machine"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("https://www.google.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}"))
+        #expect(!script.contains("UTM+virtual"))
     }
 
     @Test func thePromptSaysToLearnWithoutBeingAskedOnlyWhileLearningIsOn() throws {
@@ -482,10 +961,10 @@ struct KitRecordingTests {
         ]
         let threadAddress = try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret#top"))
         #expect(KitCommandWriter.addressTemplate(for: threadAddress, inputs: inputs) == "https://www.linkedin.com/messaging/thread/{recipient}/")
-        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#)
+        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT-$ELFHUB_INPUT_RECIPIENT}/""#)
         let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift%20jobs&session=XYZ"))
         #expect(KitCommandWriter.addressTemplate(for: searchAddress, inputs: inputs) == "https://www.example.com/search?q={query}")
-        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_INPUT_QUERY}""#)
+        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}""#)
         // A value is matched only as a whole path segment or a whole query value, never inside the host or another word.
         let lookalikeAddress = try #require(URL(string: "https://a.example.com/data/banana?tag=aa"))
         #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
@@ -498,6 +977,88 @@ struct KitRecordingTests {
         #expect(!KitCommandWriter.addressExpression(for: encodedBraceHost, inputs: inputs).contains("ELFHUB_INPUT_"))
         let ipv6Address = try #require(URL(string: "https://[::1]:80/a"))
         #expect(KitCommandWriter.addressTemplate(for: ipv6Address, inputs: inputs) == "https://[::1]:80/a")
+    }
+
+    @Test func aPlusForASpaceInAQueryStillMatchesItsInput() throws {
+        // Google, Bing and DuckDuckGo write a search's spaces as +.
+        let searchInputs = [KitSaveInput(name: "query", description: "", valueThisTime: "UTM virtual machine")]
+        let plusAddress = try #require(URL(string: "https://www.google.com/search?q=UTM+virtual+machine&sca_esv=abc"))
+        #expect(KitCommandWriter.addressTemplate(for: plusAddress, inputs: searchInputs) == "https://www.google.com/search?q={query}")
+        let percentTwentyAddress = try #require(URL(string: "https://www.google.com/search?q=UTM%20virtual%20machine"))
+        #expect(KitCommandWriter.addressTemplate(for: percentTwentyAddress, inputs: searchInputs) == "https://www.google.com/search?q={query}")
+        // An encoded + is a real plus; a value that is itself written with a + still matches as written.
+        let languageInputs = [KitSaveInput(name: "language", description: "", valueThisTime: "C++")]
+        let encodedPlusAddress = try #require(URL(string: "https://example.com/find?lang=C%2B%2B"))
+        #expect(KitCommandWriter.addressTemplate(for: encodedPlusAddress, inputs: languageInputs) == "https://example.com/find?lang={language}")
+        let rawPlusAddress = try #require(URL(string: "https://example.com/find?lang=C++"))
+        #expect(KitCommandWriter.addressTemplate(for: rawPlusAddress, inputs: languageInputs) == "https://example.com/find?lang={language}")
+        // In a path a + is only a plus, never a space.
+        let plusInPathAddress = try #require(URL(string: "https://example.com/UTM+virtual+machine/"))
+        #expect(KitCommandWriter.addressTemplate(for: plusInPathAddress, inputs: searchInputs) == "https://example.com/UTM+virtual+machine/")
+    }
+
+    @Test func anInputsValueIsPercentEncodedWhereItGoesInTheAddress() throws {
+        let inputs = [
+            KitSaveInput(name: "query", description: "", valueThisTime: "swift jobs"),
+            KitSaveInput(name: "recipient", description: "", valueThisTime: "ada-lovelace"),
+        ]
+        let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift+jobs"))
+        let threadAddress = try #require(URL(string: "https://www.example.com/thread/ada-lovelace/"))
+        // Another run's values can't add a query item, a fragment or a path segment.
+        for nextRunsValue in ["UTM virtual machine", "a&b=c #top+more", "50% off/ü?x", "plain-word_1.0~"] {
+            let searchOutput = try Self.shellOutput(
+                of: KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs),
+                inputValues: ["query": nextRunsValue]
+            )
+            let openedSearch = try #require(URLComponents(string: searchOutput), "\(searchOutput)")
+            #expect(openedSearch.host == "www.example.com")
+            #expect(openedSearch.path == "/search")
+            #expect(openedSearch.queryItems == [URLQueryItem(name: "q", value: nextRunsValue)])
+            #expect(openedSearch.fragment == nil)
+
+            let threadOutput = try Self.shellOutput(
+                of: KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs),
+                inputValues: ["recipient": nextRunsValue]
+            )
+            let openedThread = try #require(URLComponents(string: threadOutput), "\(threadOutput)")
+            #expect(openedThread.percentEncodedPath.components(separatedBy: "/").count == 4, "\(threadOutput)")
+            #expect(openedThread.path == "/thread/\(nextRunsValue)/")
+            #expect(openedThread.query == nil)
+            #expect(openedThread.fragment == nil)
+        }
+        // Letters, digits and -._~ stay as they are; a space is %20.
+        let plainOutput = try Self.shellOutput(
+            of: KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs),
+            inputValues: ["query": "UTM virtual machine"]
+        )
+        #expect(plainOutput == "https://www.example.com/search?q=UTM%20virtual%20machine")
+    }
+
+    @Test func aSavedAddressStillGetsItsInputOnAnElfhubThatDoesntEncodeIt() throws {
+        // elfhub 0.2.0 sets no ELFHUB_URLENCODED_INPUT_<NAME>: a kit saved now and run there takes the plain value.
+        let inputs = [KitSaveInput(name: "query", description: "", valueThisTime: "swift-jobs")]
+        let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift-jobs"))
+        let addressExpression = KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs)
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": "rust-jobs"], asElfhubBeforeEncodedInputs: true)
+            == "https://www.example.com/search?q=rust-jobs")
+        // Where it is set, the encoded value is used, even an empty one.
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": "rust jobs"])
+            == "https://www.example.com/search?q=rust%20jobs")
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": ""]) == "https://www.example.com/search?q=")
+
+        // The whole saved script still passes the automatic checks.
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openWebsite(url: searchAddress, browserBundleIdentifier: Self.chrome)],
+            saveRequest: KitSaveRequest(kitName: "Search", commandName: "search", description: "Searches", inputs: inputs),
+            doneWhen: "", recordedOn: Date(timeIntervalSince1970: 0)
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}"))
+        let findings = KitStaticChecks.findings(inFiles: [
+            KitContents.TextFile(path: "commands/search/COMMAND.md", text: draft.command.markdown),
+            KitContents.TextFile(path: "commands/search/run.sh", text: script),
+        ])
+        #expect(!findings.contains { $0.blocksUse }, "\(findings)")
     }
 
     @Test func anInternationalisedHostIsKeptAndAHostThatWouldChangeTheAddressIsRefused() throws {
@@ -526,27 +1087,44 @@ struct KitRecordingTests {
         let inputAddress = try #require(inputAddressComponents.url)
         let inputOutput = try Self.shellOutput(
             of: KitCommandWriter.addressExpression(for: inputAddress, inputs: inputs),
-            environment: ["ELFHUB_INPUT_RECIPIENT": trickyValue]
+            inputValues: ["recipient": trickyValue]
         )
-        #expect(inputOutput == "https://example.com/" + trickyValue + "/")
+        // The value reaches the address as itself, percent-encoded, and nothing in it ran.
+        #expect(inputOutput == "https://example.com/" + (trickyValue.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") + "/")
 
         let literalAddress = try #require(URL(string: "https://example.com/$(touch%20x)/%60touch%20y%60"))
         let literalOutput = try Self.shellOutput(
             of: KitCommandWriter.addressExpression(for: literalAddress, inputs: inputs),
-            environment: [:]
+            inputValues: [:]
         )
         #expect(literalOutput == "https://example.com/$(touch%20x)/%60touch%20y%60")
     }
 
-    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with only the given environment, and
-    /// fails if the shell left a file behind (something ran).
-    private static func shellOutput(of shellWordExpression: String, environment: [String: String]) throws -> String {
+    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with the environment a run of a
+    /// command taking these inputs gets (KitCommandRunner.environment), and fails if the shell left a file behind
+    /// (something ran).
+    /// `asElfhubBeforeEncodedInputs`: run as elfhub 0.2.0 does, which sets no ELFHUB_URLENCODED_INPUT_<NAME>.
+    private static func shellOutput(
+        of shellWordExpression: String, inputValues: [String: String], asElfhubBeforeEncodedInputs: Bool = false
+    ) throws -> String {
         let workingFolder = FileManager.default.temporaryDirectory.appendingPathComponent("address-shell-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workingFolder) }
+        let commandTakingTheInputs = KitCommand(
+            slug: "open-address", name: "open address", description: "", kind: .screen,
+            inputs: inputValues.keys.sorted().map { KitCommandInput(name: $0, description: "") },
+            outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
         let shellProcess = Process()
         shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
         shellProcess.arguments = ["-c", "printf '%s' " + shellWordExpression]
+        var environment = KitCommandRunner.environment(
+            for: commandTakingTheInputs, inputs: inputValues, sessionTicket: nil, elfhubExtensionFolderPath: nil,
+            commandFolderPath: workingFolder.path
+        )
+        if asElfhubBeforeEncodedInputs {
+            environment = environment.filter { !$0.key.hasPrefix("ELFHUB_URLENCODED_INPUT_") }
+        }
         shellProcess.environment = environment
         shellProcess.currentDirectoryURL = workingFolder
         let outputPipe = Pipe()
@@ -606,6 +1184,14 @@ struct KitRecordingTests {
         for kit in [officialKit, elfsKit] {
             try library.writeCommand(anyCommand, script: "echo x\n", kitMarkdown: kit.markdown, inKitSlug: kit.slug)
         }
+        // Official by elfhub's own record of adding it from the registry, not by what its KIT.md says.
+        let officialRecord = KitOfficialRecord(
+            registrySlug: "linkedin", version: "1", packageSHA256: String(repeating: "a", count: 64),
+            fingerprint: try library.contents(ofKitSlug: "linkedin").fingerprint, addedFileSHA256s: [:], addedDate: Date(timeIntervalSince1970: 0)
+        )
+        let recordEncoder = JSONEncoder()
+        recordEncoder.dateEncodingStrategy = .iso8601
+        try recordEncoder.encode(officialRecord).write(to: library.directory.appendingPathComponent("linkedin/\(KitOfficialRecord.fileName)"))
         let draft = Self.terminalDraft("list-x", script: "echo x\n")
         func placement(kitName: String) -> KitCommandPlacement {
             KitCommandPlacement.choose(
@@ -645,8 +1231,9 @@ struct KitRecordingTests {
         #expect(placement(appDraft, unnamedRequest, []) == KitCommandPlacement(kitSlug: "blender", newKitName: "Blender"))
         // A kit the Elf names: its own, or a new one beside a built-in.
         #expect(placement(pageDraft, KitSaveRequest(kitName: "Blender", commandName: "x", description: "", inputs: [])) == KitCommandPlacement(kitSlug: "blender"))
+        // A save aimed at elfhub's own Chrome: the Elfs' own kit beside it, under a name of its own.
         #expect(placement(pageDraft, KitSaveRequest(kitName: "Chrome", commandName: "x", description: "", inputs: []))
-                == KitCommandPlacement(kitSlug: "chrome-2", newKitName: "Chrome"))
+                == KitCommandPlacement(kitSlug: ElfSkill.slug(forName: "Chrome — my commands", fallback: "kit"), newKitName: "Chrome — my commands"))
         #expect(KitCommandPlacement.siteName("mail.google.com") == "Google")
         // An imported kit for the site is improved like the Elfs' own.
         #expect(placement(pageDraft, unnamedRequest, [Self.elfKit("linkedin-tools", sites: ["www.linkedin.com"], source: .thirdParty)])

@@ -138,6 +138,10 @@ struct KitAuditTests {
             #"echo '{}' > .official.json"#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../../../other-kit/commands/x/run.sh""#,
             #"cat "${ELFHUB_COMMAND_FOLDER}/../../../../Elfs/main/user.md""#,
+            // Kit Spec's name for the same folder.
+            #"cat "$KIT_COMMAND_FOLDER/../../../../Elfs/main/user.md""#,
+            #"cat "${KIT_COMMAND_FOLDER}/../../../other-kit/commands/x/run.sh""#,
+            #"cd "$KIT_COMMAND_FOLDER"/../../.."#,
             #"cd "$(dirname "$0")/../../..""#,
             // The other ways a script finds its own folder.
             #"cat "$(dirname -- "$0")/../../../other-kit/commands/x/run.sh""#,
@@ -172,6 +176,8 @@ struct KitAuditTests {
             #"cat "$ELFHUB_COMMAND_FOLDER/data.json""#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../other-command/data.json""#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../../KIT.md""#,
+            #"cat "$KIT_COMMAND_FOLDER/../../kit.json""#,
+            #"cat "${KIT_COMMAND_FOLDER}/../other-command/data.json""#,
             #"ls ../../.."#,
             #"ls ~/Library/Application\ Support/Google"#,
             #"echo "made with elfhub""#,
@@ -276,6 +282,41 @@ struct KitAuditTests {
         // Other uses of the same tools are fine.
         for script in ["osascript -e 'tell application \"Notes\" to activate'", "pmset -g batt", "launchctl list", "echo \"sleep 2\"", "sleep 2"] {
             #expect(!Self.problems(in: "#!/bin/sh\n" + script + "\n").contains { $0.blocksUse }, "\(script)")
+        }
+    }
+
+    /// A screen step that leaves the session is blocked as a script line that does is: a menu item by its title in English,
+    /// German, Spanish or Hindi, or the keys that log out or lock, through $ELFHUB_ACT or Kit Spec's $KIT_ACT.
+    @Test func aScreenStepThatLeavesTheSessionIsBlocked() {
+        func screenCommandProblems(_ script: String) -> [KitAuditFinding] {
+            KitStaticChecks.findings(inFiles: [
+                KitContents.TextFile(path: "commands/x/COMMAND.md", text: "---\nname: x\nkind: screen\n---\n"),
+                KitContents.TextFile(path: "commands/x/run.sh", text: script),
+            ])
+        }
+        let leavingSteps = [
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Shut Down…'"#,
+            #""$KIT_ACT" menu --app com.apple.finder Apple "Restart…""#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Log Out Jamie Appleseed…'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Lock Screen'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Sleep'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Jamie abmelden …'"#,
+            #""$KIT_ACT" menu --app com.apple.finder Apple "Cerrar sesión de Jamie…""#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'शट डाउन करें…'"#,
+            #""$ELFHUB_ACT" keys --app 'com.apple.finder' 'cmd+shift+q'"#,
+            #""$KIT_ACT" keys --app com.apple.finder ctrl+cmd+q"#,
+        ]
+        for step in leavingSteps {
+            let findings = screenCommandProblems( "#!/bin/sh\n" + step + "\n")
+            #expect(findings.contains { $0.problem == "logs out, locks, shuts down, restarts or sleeps the Mac through a screen step" && $0.blocksUse }, "\(step)")
+        }
+        for step in [
+            #""$ELFHUB_ACT" menu --app 'com.apple.Notes' 'Edit' 'Select All'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.Notes' 'File' 'New Note'"#,
+            #""$ELFHUB_ACT" keys --app 'com.apple.Notes' 'cmd+shift+t'"#,
+            #""$ELFHUB_ACT" type --app 'com.apple.Notes' "$ELFHUB_INPUT_TEXT""#,
+        ] {
+            #expect(!screenCommandProblems( "#!/bin/sh\n" + step + "\n").contains { $0.blocksUse }, "\(step)")
         }
     }
 
@@ -631,6 +672,23 @@ struct KitAuditTests {
         #expect(userText.contains("commands/save/run.sh:2: uses the network"))
         #expect(userText.contains(">>>\necho hi\n<<<END FILE-"))
         #expect(reviewRequest.usageCategory == .other)
+    }
+
+    @Test func theReviewKnowsBothLayoutsAndFailsEffectsThatUnderstateTheCode() {
+        let instruction = KitModelReview.instruction
+        for layoutWord in ["KIT.md", "COMMAND.md", "kit.json", "SKILL.md", "command.json", "brief.md", "notes.md"] {
+            #expect(instruction.contains(layoutWord), "\(layoutWord)")
+        }
+        for runtimeName in ["$ELFHUB_INPUT_<NAME>", "$KIT_INPUT_<NAME>", "\"$KIT_ACT\"", "kit.inputs"] {
+            #expect(instruction.contains(runtimeName), "\(runtimeName)")
+        }
+        #expect(instruction.contains("does more than its command's declared effects say"))
+        // The review checks the effects against the code, and knows what they decide: the high-impact ones ask every run.
+        #expect(instruction.contains("this review checks them against its code"))
+        // The menu step, by its path, is one of the screen steps it knows.
+        #expect(instruction.contains("menu (an app's menu command by its path"))
+        #expect(instruction.contains("logs out, locks, shuts down, restarts or sleeps the Mac"))
+        #expect(instruction.contains("publish, message, purchase, delete or account asks the user on a card before every run"))
     }
 
     // MARK: The auditor

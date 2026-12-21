@@ -146,17 +146,30 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
 final class KitActivityReport {
     private(set) var activity: SavedKitActivity
     private let send: (SavedKitActivity) -> Void
+    /// A save the user didn't ask for (learning on): its card is kept back
+    /// until something shows it (`showHeldBackCard`, a trial run starting)
+    /// or it ends saved, so one that isn't kept leaves nothing in the chat.
+    private(set) var isHeldBack: Bool
 
-    /// Sends the new record at once, so the card shows while it runs.
-    init(_ activity: SavedKitActivity, send: ((SavedKitActivity) -> Void)?) {
+    /// Sends the new record at once, so the card shows while it runs, unless
+    /// `holdsBackUntilShown`.
+    init(_ activity: SavedKitActivity, send: ((SavedKitActivity) -> Void)?, holdsBackUntilShown: Bool = false) {
         self.activity = activity
         self.send = send ?? { _ in }
-        self.send(activity)
+        self.isHeldBack = holdsBackUntilShown
+        sendUnlessHeldBack()
+    }
+
+    /// Shows a held-back card from now on, with what it recorded so far.
+    func showHeldBackCard() {
+        guard isHeldBack else { return }
+        isHeldBack = false
+        send(activity)
     }
 
     func addProgressLine(_ progressLine: String) {
         activity.addProgressLine(progressLine)
-        send(activity)
+        sendUnlessHeldBack()
     }
 
     func markHandedToScreenAgent() {
@@ -165,11 +178,20 @@ final class KitActivityReport {
             localized: "handed to the screen agent",
             comment: "Kit activity card: a step line when the kit's work went to the screen agent."
         ))
-        send(activity)
+        sendUnlessHeldBack()
     }
 
+    /// A held-back card shows only when it ends done.
     func finish(_ endingStatus: SavedKitActivity.Status, result: String) {
         activity.finish(endingStatus, result: result)
+        if endingStatus == .done {
+            isHeldBack = false
+        }
+        sendUnlessHeldBack()
+    }
+
+    private func sendUnlessHeldBack() {
+        guard !isHeldBack else { return }
         send(activity)
     }
 }

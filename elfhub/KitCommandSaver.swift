@@ -69,6 +69,46 @@ final class KitCommandSaver {
     /// Why a save isn't kept when it couldn't be backed up or written: elfhub's words, never the error's.
     static let couldNotWriteReason = "it couldn't be written into the kit; ask the user to look at it in Settings › Kits."
 
+    /// Why a save isn't written into a command folder that holds Kit Spec's command.json.
+    static func describedByACommandJSONReason(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) is described by a command.json (Kit Spec's format) that an Elf's save didn't write, so it was left as it is."
+    }
+
+    /// Why a save isn't written into a kit folder whose kit.json elfhub can't read.
+    static func unreadableKitJSONReason(kitSlug: String) -> String {
+        "the \(kitSlug) kit's kit.json can't be read, so nothing was written into it; ask the user to look at it in Settings › Kits."
+    }
+
+    /// Why a Kit Spec save isn't written into a command folder described by a COMMAND.md.
+    static func describedByACommandMarkdownReason(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) is described by its COMMAND.md, which a Kit Spec save's command.json would hide, so it was left as it is."
+    }
+
+    /// The first app a screen script acts in that isn't a browser (its --app), the command.json's `app`. A browser
+    /// is never a kit's app: its pages are sites, as elfhub's format 1 always kept them.
+    static func firstApplicationActedIn(script: String?) -> String? {
+        guard let script, let appPattern = try? NSRegularExpression(pattern: #"--app '([^']+)'"#) else { return nil }
+        let scriptRange = NSRange(script.startIndex..., in: script)
+        for appMatch in appPattern.matches(in: script, range: scriptRange) {
+            guard let bundleIdentifierRange = Range(appMatch.range(at: 1), in: script) else { continue }
+            let bundleIdentifier = String(script[bundleIdentifierRange])
+            if !AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier) { return bundleIdentifier }
+        }
+        return nil
+    }
+
+    /// Why a command whose recording clicked something that sends, deletes or buys, found by an id that doesn't say so,
+    /// isn't saved into a kit in elfhub's own format.
+    static func unstatedHighImpactEffectReason(_ effects: [KitEffect]) -> String {
+        "it clicks something that \(KitEffectInference.plainWordsList(effects)) by an id that doesn't say so, and a kit in elfhub's own format can't declare it, so its runs wouldn't ask first."
+    }
+
+    /// Why a screen command on a site isn't saved into a Kit Spec kit: Kit Spec's screen commands name the app they act
+    /// in, and a browser is never a kit's app.
+    static func siteScreenCommandInAKitSpecKitReason(kitName: String) -> String {
+        "the \(kitName) kit is in the Kit Spec format, whose screen commands act in an app, not on a site in a browser; save a page command for the site instead."
+    }
+
     /// Why a note isn't written when the command's code changed (or the command went) after the note read it.
     static func codeChangedWhileNotingReason(_ commandReference: KitCommandReference) -> String {
         "\(commandReference) changed while the note was being written, so nothing was noted."
@@ -135,6 +175,10 @@ final class KitCommandSaver {
             }
             kit = existingKit
             isNewKit = false
+        } else if library.kitFolderHoldsKitJSON(slug: placement.kitSlug) {
+            // A kit.json elfhub can't read is still what elfhub reads for that kit: a KIT.md written beside it would
+            // never be read, and the folder isn't a new kit.
+            return .notSaved(reason: Self.unreadableKitJSONReason(kitSlug: placement.kitSlug))
         } else {
             // A kit the placement found may be gone by this save's turn (the save before it was put back): it is made
             // again under the name the Elf gave, or under its slug when the save named no kit.
@@ -152,20 +196,63 @@ final class KitCommandSaver {
                 notes: "",
                 commands: []
             )
+            // Kit Spec's format for a kit with a site or app to name (the spec's targets), and a page command only on
+            // an https page; else elfhub's format 1. Kits already on disk are never rewritten into another format.
+            // A screen command needs an app that isn't a browser (Kit Spec's screen commands name the app they act in);
+            // one only on a site stays in format 1, which keeps browsers out of a kit's apps.
+            let draftNamesATarget = !draft.websiteHosts.isEmpty || !draft.applicationBundleIdentifiers.isEmpty
+            let opensAPlainHTTPPage = draft.command.kind == .page && draft.command.pageAddress.lowercased().hasPrefix("http://")
+            let isAScreenCommandOnlyOnASite = draft.command.kind == .screen && Self.firstApplicationActedIn(script: draft.script) == nil
+            if draftNamesATarget && !opensAPlainHTTPPage && !isAScreenCommandOnlyOnASite {
+                kit.format = .kitSpec(version: KitSpecWriter.specVersion)
+                kit.version = KitSpecWriter.firstVersion
+            }
             isNewKit = true
         }
+        let writesKitSpec = kit.format.isKitSpec
+        if writesKitSpec, draft.command.kind == .page, draft.command.pageAddress.lowercased().hasPrefix("http://") {
+            return .notSaved(reason: "the \(kit.name) kit is in the Kit Spec format, whose page commands open https addresses only.")
+        }
+        // A control found by its id whose name isn't in the script (a link or row named Delete) is known by the
+        // recording alone: a Kit Spec command declares it, and elfhub's format 1, which declares nothing, can't keep it
+        // (its first run wouldn't ask).
+        let highImpactEffectsOnlyTheRecordingNames = KitEffect.ordered(draft.effectsOfRecordedSteps.filter { recordedEffect in
+            KitEffect.highImpactEffects.contains(recordedEffect)
+                && !KitEffectInference.effects(of: draft.command, code: draft.script).highImpact.contains(recordedEffect)
+        })
+        if !writesKitSpec, !highImpactEffectsOnlyTheRecordingNames.isEmpty {
+            return .notSaved(reason: Self.unstatedHighImpactEffectReason(highImpactEffectsOnlyTheRecordingNames))
+        }
+        if writesKitSpec, draft.command.kind == .screen, draft.command.applicationIdentifier.isEmpty,
+           Self.firstApplicationActedIn(script: draft.script) == nil {
+            return .notSaved(reason: Self.siteScreenCommandInAKitSpecKitReason(kitName: kit.name))
+        }
         let kitBeforeThisCommand = kit
-        for applicationBundleIdentifier in draft.applicationBundleIdentifiers where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) {
+        for applicationBundleIdentifier in draft.applicationBundleIdentifiers
+            where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) && !AccessibilityElementLocator.isBrowser(bundleIdentifier: applicationBundleIdentifier) {
             kit.applicationBundleIdentifiers.append(applicationBundleIdentifier)
         }
         for websiteHost in draft.websiteHosts where !kit.websiteHosts.contains(websiteHost) {
             kit.websiteHosts.append(websiteHost)
         }
-        // KIT.md is written only for a new kit or one that now covers a new
-        // site or app, so an imported kit's own description stays as it is.
-        let kitMarkdownToWrite = isNewKit || kit != kitBeforeThisCommand ? kit.markdown : nil
+        // KIT.md is written only for a new format-1 kit or one that now covers a new site or app, so an imported kit's
+        // own description stays as it is; never for a Kit Spec kit, whose kit.json and SKILL.md every save writes.
+        let kitMarkdownToWrite = !writesKitSpec && (isNewKit || kit != kitBeforeThisCommand) ? kit.markdown : nil
         guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: draft.command.slug) else {
             return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
+        }
+        // A command.json in the folder is what elfhub reads for the command (parsing or not, `KitLibrary.readCommands`): a
+        // format-1 save's COMMAND.md would never be read beside it, and a Kit Spec save replaces only a command.json an
+        // Elf's kept save wrote, exactly as it wrote it (a note, which leaves command.json as it is, aside).
+        let commandJSONBeforeThisSave = library.readCommandJSON(of: commandReference)
+        if library.commandFolderHoldsCommandJSON(commandReference) {
+            let elfWroteIt = commandJSONBeforeThisSave.map { KitCommandAuthorship.dataSHA256($0) }
+                == library.runStats(forKitSlug: kit.slug)[draft.command.slug]?.elfWrittenCommandJSONSHA256
+            guard writesKitSpec, onlyAddsANote || elfWroteIt else {
+                return .notSaved(reason: Self.describedByACommandJSONReason(commandReference))
+            }
+        } else if writesKitSpec, library.commandFolderHoldsCommandMarkdown(commandReference) {
+            return .notSaved(reason: Self.describedByACommandMarkdownReason(commandReference))
         }
         let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
         // The earlier command is read while this save holds the kit, so its details are as the save before this one
@@ -173,6 +260,43 @@ final class KitCommandSaver {
         var commandToWrite = draft.command
         if keepsEarlierDetails, let earlierCommand = kit.command(withSlug: draft.command.slug) {
             commandToWrite = Self.carryingOverDetails(of: earlierCommand, into: draft.command)
+        }
+        // Kit Spec's files: the command's effects as elfhub works them out from its code (never asked of a model), a
+        // screen command's app, and the kit's kit.json (its version bumped) and SKILL.md listing every command.
+        var specFilesToWrite: (commandJSON: Data?, kitJSON: Data, skillMarkdown: String)?
+        if writesKitSpec {
+            commandToWrite.format = .kitSpec(version: KitSpecWriter.specVersion)
+            commandToWrite.effects = KitEffect.ordered(Array(
+                Set(KitDeclaredEffects.effects(of: commandToWrite, code: draft.script)).union(draft.effectsOfRecordedSteps)
+            ))
+            if commandToWrite.kind == .screen, commandToWrite.applicationIdentifier.isEmpty,
+               let actingApplication = Self.firstApplicationActedIn(script: draft.script) {
+                commandToWrite.applicationIdentifier = actingApplication
+                if !kit.applicationBundleIdentifiers.contains(actingApplication) { kit.applicationBundleIdentifiers.append(actingApplication) }
+            }
+            let otherCommands = kit.commands.filter { $0.slug != commandToWrite.slug }
+            let kitEffects = KitEffect.allCases.filter { effect in
+                kit.effects.contains(effect) || commandToWrite.effects.contains(effect) || otherCommands.contains { $0.effects.contains(effect) }
+            }
+            let listedCommands = (otherCommands + [commandToWrite]).map { listedCommand in
+                KitSpecWriter.ListedCommand(slug: listedCommand.slug, description: listedCommand.description.isEmpty ? listedCommand.name : listedCommand.description,
+                                            effects: listedCommand.effects, hasNotes: true)
+            }
+            specFilesToWrite = (
+                commandJSON: onlyAddsANote ? nil : KitSpecWriter.commandJSONData(for: commandToWrite, effects: commandToWrite.effects),
+                kitJSON: KitSpecWriter.kitJSONData(
+                    name: kit.name,
+                    version: isNewKit ? KitSpecWriter.firstVersion : KitSpecWriter.nextPatchVersion(after: kit.version),
+                    description: kit.description,
+                    websiteHosts: kit.websiteHosts,
+                    applicationBundleIdentifiers: kit.applicationBundleIdentifiers,
+                    effects: kitEffects
+                ),
+                skillMarkdown: KitSpecWriter.skillMarkdown(
+                    kitSlug: kit.slug, kitName: kit.name, kitDescription: kit.description,
+                    commands: listedCommands, earlierSkillMarkdown: library.readSkillMarkdown(ofKitSlug: kit.slug)
+                )
+            )
         }
         // Read while this save holds the kit, so it is the code as the save before this one left it.
         let codeBeforeThisSave = library.readScript(of: commandReference)
@@ -193,14 +317,16 @@ final class KitCommandSaver {
             }
         }
 
-        let backupURL: URL?
-        do {
-            backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
-            try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
-        } catch {
+        func logCouldNotWrite(_ error: Error) {
             // elfhub's own sentence for the Elf, never the error's words (they can name a path with the user's name or a
             // kit's file names); those go only to this Mac's log.
             companionLogger.error("A kit save couldn't be written (\(kit.slug, privacy: .public)/\(draft.command.slug, privacy: .public)): \(error.localizedDescription, privacy: .private)")
+        }
+        let backupURL: URL?
+        do {
+            backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
+        } catch {
+            logCouldNotWrite(error)
             return .notSaved(reason: Self.couldNotWriteReason)
         }
         // Only what this save wrote is put back (its command's folder, KIT.md when it wrote it, and the check's record),
@@ -208,7 +334,8 @@ final class KitCommandSaver {
         func putBack(_ reason: String) -> KitSaveOutcome {
             do {
                 try library.restoreCommand(
-                    slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
+                    slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL,
+                    restoringKitDescriptionFiles: kitMarkdownToWrite != nil || specFilesToWrite != nil
                 )
             } catch {
                 // The Elf must not take the kit to be as it was: it may still hold this save's command. It reads
@@ -218,6 +345,24 @@ final class KitCommandSaver {
                 return .notSaved(reason: "\(reason) The kit couldn't be put back as it was; ask the user to look at it in Settings › Kits.")
             }
             return .notSaved(reason: reason)
+        }
+        do {
+            if let specFilesToWrite {
+                try library.writeSpecCommand(
+                    slug: commandToWrite.slug, kind: commandToWrite.kind,
+                    commandJSON: specFilesToWrite.commandJSON, script: draft.script,
+                    notes: commandToWrite.body.isEmpty ? SaveCommandTool.defaultBody + "\n" : commandToWrite.body + "\n",
+                    kitJSON: specFilesToWrite.kitJSON, skillMarkdown: specFilesToWrite.skillMarkdown, inKitSlug: kit.slug
+                )
+            } else {
+                try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
+            }
+            // elfhub's own record of who made the kit, so its source never rests on what its KIT.md says.
+            if isNewKit { try library.recordMadeByElf(kitSlug: kit.slug) }
+        } catch {
+            // Part of the save may be on disk, unchecked, while the Elf is told nothing was saved: it is put back.
+            logCouldNotWrite(error)
+            return putBack(Self.couldNotWriteReason)
         }
         // The reviewing model's words, about code its author can steer: fenced for the Elf.
         func putBackForFailedCheck(_ failedAuditRecord: KitAuditRecord) -> KitSaveOutcome {
@@ -243,7 +388,10 @@ final class KitCommandSaver {
                 return putBack(Self.filesChangedDuringCheckReason)
             }
         }
-        if let trialRun {
+        // A trial of a command that publishes, sends, buys, deletes or changes an account would really do it, so such
+        // a command is kept after its check without one; its first real run asks the user on its card
+        // (KitCommandRunner refuses it without that yes anyway).
+        if let trialRun, highImpactEffects(of: commandReference).isEmpty {
             let trialResult = await trialRun(commandReference)
             guard trialResult.outcome == .done else {
                 // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
@@ -261,6 +409,9 @@ final class KitCommandSaver {
         if !onlyAddsANote, let savedCode = draft.script, savedCode != codeBeforeThisSave {
             library.updateRunStats(of: commandReference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(savedCode) }
         }
+        if let writtenCommandJSON = specFilesToWrite?.commandJSON {
+            library.updateRunStats(of: commandReference) { $0.elfWrittenCommandJSONSHA256 = KitCommandAuthorship.dataSHA256(writtenCommandJSON) }
+        }
         if let backupURL {
             if replacesEarlierVersion {
                 try? library.keepEarlierVersion(ofCommandSlug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, date: currentDate())
@@ -273,6 +424,12 @@ final class KitCommandSaver {
             at: currentDate()
         )
         return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
+    }
+
+    /// The effects of a saved command that ask the user on its card every run (as its files are now).
+    func highImpactEffects(of commandReference: KitCommandReference) -> [KitEffect] {
+        guard let (kit, command) = library.command(commandReference) else { return [] }
+        return KitEffectInference.effects(of: command, in: kit, library: library).highImpact
     }
 
     /// `newCommand` with what an earlier command of the same kind had and the new one leaves out, so replacing a command's
@@ -343,8 +500,14 @@ final class KitCommandSaver {
         as saveRequest: KitSaveRequest,
         mayReplaceHandWrittenCode: Bool
     ) async -> (resultSentence: String, chatNote: String?) {
-        guard let recording else {
+        guard var recording else {
             return ("Not saved as a kit command: the screen agent didn't report it done.", nil)
+        }
+        if !saveRequest.stepNumbers.isEmpty {
+            switch recording.choosingSteps(saveRequest.stepNumbers) {
+            case let .success(chosenRecording): recording = chosenRecording
+            case let .failure(choiceProblem): return ("Not saved as a kit command: \(choiceProblem.reason)", nil)
+            }
         }
         switch KitCommandWriter.screenCommand(
             from: recording.recordedKitSteps,
@@ -385,7 +548,7 @@ final class KitCommandSaver {
         actingStepsPerformedByScript: Int,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
+        guard kit.reasonElfsDontChangeIt == nil, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         // An app that wasn't in front, a locked screen or one of elfhub's hard lines: no other code would have done
         // better, so neither a rewrite nor a note.
@@ -503,6 +666,11 @@ nonisolated enum KitCommandAuthorship {
         ElfImportValidator.sha256Hex(Data(code.utf8))
     }
 
+    /// A file's SHA-256 as written (a command.json's, `KitCommandRunStats.elfWrittenCommandJSONSHA256`).
+    static func dataSHA256(_ fileData: Data) -> String {
+        ElfImportValidator.sha256Hex(fileData)
+    }
+
     /// Whether a save made from `origin` may replace code that isn't an Elf's: only in the user's own turn, never in a
     /// background task (a repair, a scheduled run) or anywhere else. save_command, save_as and save_screen_steps all ask.
     static func mayReplaceHandWrittenCode(savingFrom origin: ElfChangeLogEntry.Origin) -> Bool {
@@ -538,7 +706,7 @@ struct SaveCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save code as a kit command any Elf can run with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and you get the first run's result. kind terminal: a shell script; inputs come as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME); its last output line is its result. kind page: written after inspect_page, whose result says how. outputs: what it returns, if data. For screen steps, use hand_to_screen_agent's save_as.",
+        description: "Save code as a kit command any Elf can run with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and you get the first run's result. kind terminal: a shell script; inputs come as $KIT_INPUT_<NAME> (\"file-name\" → $KIT_INPUT_FILE_NAME); its last output line is its result. kind page: written after inspect_page, whose result says how. outputs: what it returns, if data. For screen steps, use hand_to_screen_agent's save_as.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -549,8 +717,8 @@ struct SaveCommandTool: ElfTool {
                     "type": "array",
                     "items": [
                         "type": "object",
-                        "properties": ["name": ["type": "string"], "description": ["type": "string"]],
-                        "required": ["name"],
+                        "properties": ["name": ["type": "string"], "description": ["type": "string", "description": "a few words"]],
+                        "required": ["name", "description"],
                     ],
                 ],
                 "kind": ["type": "string", "enum": ["terminal", "page"]],
@@ -636,7 +804,10 @@ struct SaveCommandTool: ElfTool {
                 wordedTitle: .commandInKit(commandName: command.name, kitName: kitName),
                 kindName: commandKind.displayName
             ),
-            send: reportKitActivity
+            send: reportKitActivity,
+            // A save the user didn't ask for shows its card once its trial run starts (something then really runs)
+            // or once it is kept; one its check refuses leaves nothing in the chat.
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         /// The first run's result, kept for the Elf's answer.
         final class TrialRunRecord {
@@ -651,6 +822,7 @@ struct SaveCommandTool: ElfTool {
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
         let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, keepsEarlierDetails: true, trialRun: { commandReference in
             let commandReferenceText = commandReference.description
+            activityReport.showHeldBackCard()
             activityReport.addProgressLine(String(
                 localized: "checked; first run of \(commandReferenceText)",
                 comment: "Kit activity card progress line: a saved command passed its check and runs once."
@@ -702,11 +874,17 @@ struct SaveCommandTool: ElfTool {
             if didSecondRunAgree {
                 saver.recordCompleteListCode(of: commandReference)
             }
-            var resultText = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit."
+            let savedAs = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "")"
+            var resultText: String
             if let trialResult = trialRunRecord.result {
+                resultText = "\(savedAs) — it passed the check and its first run worked. Run it with kit."
                 resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
+            } else {
+                // Not tried: a trial would have really sent, posted, bought, deleted or changed an account.
+                resultText = "\(savedAs) — it passed the check. Run it with kit. "
+                    + Self.highImpactTrialSkippedNote(effects: saver.highImpactEffects(of: commandReference))
             }
-            if commandKind == .page, !wasSecondRunMade {
+            if commandKind == .page, !wasSecondRunMade, trialRunRecord.result != nil {
                 resultText += " " + Self.secondRunSkippedNote
             }
             if didSecondRunAgreeWithoutTheWholePage {
@@ -724,6 +902,10 @@ struct SaveCommandTool: ElfTool {
             )
         case let .notSaved(reason):
             activityReport.finish(.failed, result: reason)
+            // One the user didn't ask for isn't a failure to report: the Elf goes on without mentioning it.
+            guard !context.kitSavesWereNotAskedFor else {
+                return ElfToolOutcome(resultText: "not saved: \(reason) " + KitLearningSettings.unaskedSaveNotKeptNote)
+            }
             return .failure("not saved: \(reason)")
         }
     }
@@ -736,6 +918,13 @@ struct SaveCommandTool: ElfTool {
     }
 
     static let secondRunSkippedNote = "It presses or changes things on its page, so elfhub didn't run it a second time to check that it gets everything."
+
+    /// Said of a command saved without a trial run because a trial would really send, post, buy, delete or change an
+    /// account (`KitCommandSaver`): kept after its check, and its first real run asks the user on its card.
+    static func highImpactTrialSkippedNote(effects highImpactEffects: [KitEffect]) -> String {
+        "It \(KitEffectInference.plainWordsList(highImpactEffects)), so elfhub didn't run it to try it (a trial would really do it): "
+            + "it's kept after its check, and its first run asks the user on a card."
+    }
 
     /// Said when the second run agreed but its load of the whole page didn't finish (`KitWholePageLoad.cutShort` or
     /// `.endless`): the command is kept, and not recorded as getting everything.
@@ -805,6 +994,10 @@ struct SaveCommandTool: ElfTool {
 /// only when the user asks, and don't repair.
 nonisolated enum KitLearningSettings {
     static let learnsCommandsAutomaticallyKey = "learnsKitCommandsAutomatically"
+    /// Ends the tool result of a save the user didn't ask for that wasn't
+    /// kept (learning on; `ElfToolContext.kitSavesWereNotAskedFor`): the
+    /// user sees no card for it, and the Elf doesn't bring it up.
+    static let unaskedSaveNotKeptNote = "The user didn't ask for this save, so don't mention it to them."
 
     static func learnsCommandsAutomatically(userDefaults: UserDefaults = .standard) -> Bool {
         userDefaults.object(forKey: learnsCommandsAutomaticallyKey) as? Bool ?? true
@@ -827,6 +1020,7 @@ struct SaveScreenStepsTool: ElfTool {
             "type": "object",
             "properties": [
                 "subtasks": ["type": "array", "items": ["type": "integer"], "description": "sub-task numbers in this turn, in order"],
+                "steps": KitSaveRequest.stepsSchema,
                 "command": ["type": "string", "description": "the command's name, a few words"],
                 "description": ["type": "string", "description": "what it does, in a sentence"],
                 "kit": ["type": "string", "description": "the kit it belongs in (\"Google Drive\"); left out, the kit for the site or app it worked in"],
@@ -860,8 +1054,12 @@ struct SaveScreenStepsTool: ElfTool {
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
-        guard let saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
+        guard var saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
             return .failure("say the command's name in command.")
+        }
+        switch Self.stepNumbers(from: parsedObject["steps"]) {
+        case let .success(stepNumbers): saveRequest.stepNumbers = stepNumbers
+        case let .failure(stepsProblem): return .failure(stepsProblem.reason)
         }
         let requestedNumbers = (parsedObject["subtasks"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         let chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
@@ -869,9 +1067,11 @@ struct SaveScreenStepsTool: ElfTool {
         case let .success(recordings): chosenRecordings = recordings
         case let .failure(choiceProblem): return .failure(choiceProblem.reason)
         }
+        // A save the user didn't ask for shows its card only once it is kept.
         let activityReport = KitActivityReport(
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
-            send: reportKitActivity
+            send: reportKitActivity,
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         let chosenSubtaskNumbersText = chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", ")
         activityReport.addProgressLine(chosenRecordings.count == 1
@@ -891,6 +1091,10 @@ struct SaveScreenStepsTool: ElfTool {
         // A chat note comes only with a saved command.
         guard let chatNote = saving.chatNote else {
             activityReport.finish(.failed, result: saving.resultSentence)
+            // One the user didn't ask for isn't a failure to report: the Elf goes on without mentioning it.
+            guard !context.kitSavesWereNotAskedFor else {
+                return ElfToolOutcome(resultText: saving.resultSentence + " " + KitLearningSettings.unaskedSaveNotKeptNote)
+            }
             return .failure(saving.resultSentence)
         }
         activityReport.finish(.done, result: chatNote)
@@ -899,6 +1103,24 @@ struct SaveScreenStepsTool: ElfTool {
 
     struct RecordingChoiceProblem: Error, Equatable {
         let reason: String
+    }
+
+    /// `steps` as the Elf gave it: left out, every step ([]); else a non-empty list of whole numbers from 1. Anything
+    /// else is refused, never read as every step.
+    static func stepNumbers(from stepsValue: Any?) -> Result<[Int], RecordingChoiceProblem> {
+        guard let stepsValue else { return .success([]) }
+        let refusal = RecordingChoiceProblem(
+            reason: "steps must be a list of step numbers (1, 2, …) as the report's \"steps it took\" numbers them; leave it out to save every step."
+        )
+        guard let stepValues = stepsValue as? [Any], !stepValues.isEmpty else { return .failure(refusal) }
+        var stepNumbers: [Int] = []
+        for stepValue in stepValues {
+            // JSON true and 2.0 also arrive as NSNumber: only a whole number that isn't a boolean counts.
+            guard let stepNumber = stepValue as? NSNumber, CFGetTypeID(stepNumber) != CFBooleanGetTypeID(),
+                  stepNumber.doubleValue == stepNumber.doubleValue.rounded(), stepNumber.intValue >= 1 else { return .failure(refusal) }
+            stepNumbers.append(stepNumber.intValue)
+        }
+        return .success(stepNumbers)
     }
 
     /// The finished sub-tasks by number, in the order given (the latest
@@ -930,7 +1152,11 @@ struct SaveScreenStepsTool: ElfTool {
             subtaskNumber: lastRecording.subtaskNumber,
             subtask: lastRecording.subtask,
             recordedKitSteps: recordings.flatMap(\.recordedKitSteps),
-            stepRecordLines: recordings.flatMap(\.stepRecordLines)
+            stepRecordLines: recordings.flatMap(\.stepRecordLines),
+            // Numbered on through the sub-tasks in order.
+            recordedKitStepsByPerformedStep: recordings.flatMap { recording in
+                recording.recordedKitStepsByPerformedStep ?? recording.recordedKitSteps.map { [$0] }
+            }
         )
     }
 }

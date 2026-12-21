@@ -906,7 +906,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~1,160 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
+- **`ScreenAgentHandover.swift`** (~1,215 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
   task, context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`,
   what one request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline
   (each sub-task gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most
@@ -1370,7 +1370,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~2,660 lines of plain JS) — the Manifest V3 Chromium extension (1.13.0):
+- **`browser-extension/`** (outside the app target; ~2,660 lines of plain JS) — the Manifest V3 Chromium extension (1.14.0):
   `service_worker.js` (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, and the browser
   lane's numberedOutline / locate / fill (`answerBrowserLaneRequest`, `browserLaneAnswer`: focused window's active tab only, `expectedHost`
   required, the request's expiry mark passed to `runInTab`, the outline's role and name passed on, a fill's answer cut to its own
@@ -1411,21 +1411,31 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row; `showsOnlyConnectedBrowsersWithReload` for What's new's narrow row.
-- **`Kit.swift`** (~435 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+- **`Kit.swift`** (~570 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`
+  (a file's claim gives at most made-by-elf; the rest from KitLibrary's records), `KitFormat`, `KitEffect`, `KitInputValueType`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
-  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter.
-- **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
-  `readKit`, `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
+  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter; `reasonElfsDontChangeIt`
+  (built-in, official and Kit Spec kits).
+- **`KitSpecFormat.swift`** (~285 lines) — reading Kit Spec 0.1 kits (writing is `KitSpecWriting.swift`'s): `KitSpecFormat.kit` (kit.json and SKILL.md),
+  `command` (command.json with notes.md or brief.md; `format: file` inputs and unknown kinds left out), `inputs(fromInputSchema:)`,
+  `typedInputValues` (a spec command's integer, number and boolean inputs as their types for page code), the spec's file names.
+- **`KitSpecWriting.swift`** (~258 lines) — what an Elf's save writes into a Kit Spec kit: `KitDeclaredEffects` (a command's effects
+  from its kind and code, never asked of a model: typing fills, a control's name sends a message, publishes, deletes, buys or
+  submits), `KitSpecWriter` (command.json, kit.json with targets and the union of its commands' effects, SKILL.md listing the
+  commands with the body kept, the next patch version; pretty, sorted JSON).
+- **`KitLibrary.swift`** (~1,310 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
+  `readKit` (kit.json / command.json before KIT.md / COMMAND.md), `sourceFromRecords`, `recordMadeByElf` (.made-by-elf.json), `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
   counts in .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`),
   the check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
-  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
-  and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of the kit untouched),
+  (through a staging folder), `writeCommand`, `writeSpecCommand` (command.json, code, notes.md, kit.json and SKILL.md),
+  `filesToView` (View code: a spec command's command.json, code and notes), `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
+  and .audit.json copied back, description files the backup lacks removed, the backup kept until the end; replaced items wait hidden beside the kits; the rest of the kit untouched),
   `keepEarlierVersion` (.versions/); official kits' `.official.json` (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`,
   `installOfficialKit` (which writes the record) with `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and
   the deleted ones in .removed-official.json (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
-- **`KitStaticChecks.swift`** (~1,230 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
+- **`KitStaticChecks.swift`** (~1,335 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
   compiles it into the registry tool: `KitAuditFinding`, `KitContents` (a kit's text files, problems, fingerprint) and `KitStaticChecks`
   (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the screen-steps rule
   outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page code (.js) its own, over its
@@ -1434,11 +1444,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the review's instruction, request with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor`
   (`automaticFindings`: size first, then the static checks, off the main actor; then the model; one check per kit at a time;
   `KitAuditOutcome`).
-- **`KitRecording.swift`** (~825 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
-  action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
+- **`KitRecording.swift`** (~1,120 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+  action and its receipt; a pressed control as a click, a set field as click + ⌘A + type, a clipboard write and its paste as typing,
+  a menu item as a menu step; steps that only switch apps (⌘Tab, an app's Dock icon, Stage Manager, Mission Control) never), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
-  `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~935 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+  `KitShell` (quoting; a DOM id with its role and name), `KitCommandPlacement` (which kit; a request naming a kit Elfs don't change
+  goes to "<Name> — my commands").
+- **`KitCommandSaver.swift`** (~1,160 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
   and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
   (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
@@ -1449,21 +1461,31 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~305 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+- **`KitPackageLayout.swift`** (~50 lines) — Foundation only, because `scripts/kits/kit-registry.sh` compiles it (with
+  `ElfPackage.swift` and `ElfArchive.swift`) into the registry tool: a .kit's layout and limits (25 MB, 1,000 files, 20 MB in all, 5 MB
+  a file, visible paths inside kit/) and `validatedFiles`, the import's checks the tool's `check` uses too.
+- **`KitPackage.swift`** (~330 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` or Kit Spec's `kit-package`, version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
-- **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
-  counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
+- **`KitsSettingsView.swift`** (~710 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+  counts, each command's effects in plain words (`KitSettingsText.effectsLine`, high-impact first); turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
-- **`KitRegistry.swift`** (~460 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
-  (index.json), `KitRegistryProblem`, `KitRegistryLocation` (the elfhub-kits repo, its upload page), `KitRegistryDownloading` /
-  `LiveKitRegistryDownloader`, `KitRegistryClient` (index, download checked against the entry's size and SHA-256),
-  `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each added file's SHA-256), `KitOfficialInstallResult`,
-  `KitRegistryEntryStatus`, `KitVersionOrder`, `KitOfficialInstaller` (status, add or update through the merge).
-- **`KitOfficialMerge.swift`** (~180 lines) — how an update goes in without undoing the user's work: `KitOfficialMergePlan` and
+- **`KitRegistry.swift`** (~530 lines) — elfhub's official kit registry (unsigned): `KitRegistryProblem`, `KitRegistryLocation` (the
+  elfhub-kits repo, its upload page, a package's address relative to index.json), `KitRegistryDownloading` /
+  `LiveKitRegistryDownloader`, `KitRegistryClient` (index in either format, download checked against the entry's size and
+  SHA-256 and a Kit Spec entry's copied fields), `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each
+  added file's SHA-256), `KitOfficialInstallResult`, `KitRegistryEntryStatus`, `KitOfficialInstaller` (status, add or update
+  through the merge, either kit format).
+- **`KitRegistryIndexReading.swift`** (~500 lines) — Foundation only, because `scripts/kits/kit-registry.sh` also compiles it into
+  the registry tool: `KitRegistryEntry` / `KitRegistryIndex` (elfhub's own `com.elfhub.kit-registry`, read leniently),
+  `KitRegistryIndexFormat`, `KitRegistryCopiedFields`, `KitRegistryIndexReading` (either format one entry at a time, Kit Spec's
+  `kit-registry` checked against its schema; no `url`; a package path inside the registry named after its kit; a package's
+  disagreements with its entry's copied fields) and `KitVersionOrder` (semantic versions).
+- **`KitOfficialMerge.swift`** (~195 lines) — how an update goes in without undoing the user's work: `KitOfficialMergePlan` and
   `KitOfficialMerge` (pure: parts — a command's folder or a file —, the user's changed and added parts kept, the rest taking the new
-  version, new commands like the user's own left out by slug or name).
-- **`KitRegistryUpdater.swift`** (~190 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
+  version, new commands like the user's own left out by slug or name from COMMAND.md or command.json; in either format and across a
+  change from one to the other).
+- **`KitRegistryUpdater.swift`** (~280 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
   default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
   what to add or update, leaving out deleted and same-named kits; notes on what an update kept) and `KitRegistryUpdater` (the hourly
   look, the check).
@@ -1475,9 +1497,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
-- **`KitTool.swift`** (~860 lines) — `KitsForTurn` (the kits and the tool maker per turn; `allKitTools`), `KitToolOffer` and
+- **`KitEffectInference.swift`** (~1000 lines) — a kit command's effects as elfhub reads them: `KitEffect` words and
+  `isHighImpact` (publish, message, purchase, delete, account), `KitEffectInferenceRule`, `KitInferredEffect` (rule, evidence,
+  explanation), `KitCommandEffects` (declared ∪ inferred, `highImpact`), `KitEffectInference` (page code's control names and
+  controls' class, id and test-id words, screen steps' titles, menu items and ⌘⌫, shell rm/trash outside the scratch folder or
+  mktemp files, mail, git push, publish, curl DELETE, osascript, with continued lines and heredocs read as the shell does, agent
+  briefs' verbs in every form, chains' steps; what it can't see is said at the top).
+- **`KitCommandRunApproval.swift`** (~275 lines) — the approval card for a high-impact kit command's run: `KitCommandRunEffect`
+  (kind `kit-command-run`; kit, command, places, effects and exact inputs, a secret one masked; no Always allow, no verb),
+  `KitHighImpactApprovals` (gate and performer for the kit tool), `KitCommandRunPerformer` (the kit tool's attached run in a turn,
+  the command itself for a parked task's card; precondition: kit on, command there, trusted, files unchanged; stop by request).
+- **`KitTool.swift`** (~1000 lines) — `KitsForTurn` (the kits and the tool maker per turn; `allKitTools`), `KitToolOffer` and
   `KitToolAsker` (which kit tools a turn or task offers, decided once), `KitCommandRequest` (the user asked to save or fix a command),
-  `KitTool` (`kit`: run "kit/command" with
+  `KitTool` (`performAfterTheUsersYes`: a high-impact command asks on the approval card every run first; `kit`: run "kit/command" with
   inputs, or list a kit, either marking the turn web-influenced; `show_page` for one page-command run with its page in front, once the
   user said yes; turned-off kits hidden; a
   check before an unchecked kit's first use; action mode for screen-acting kinds and
@@ -1485,8 +1517,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
   `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~790 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
-  Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, page code to
+- **`KitCommandRunner.swift`** (~860 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
+  Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, a high-impact command
+  refused without the card's `KitHighImpactRunApproval` for these inputs and files (`reasonAHighImpactRunMayNotStart`), page code to
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason,
   stats, one action-log entry per run, `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` /
   `ProcessKitScriptLauncher` (the child process and its whole process group ended on Stop or timeout, output taken only as it arrives
@@ -1528,7 +1561,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
   (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
   the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,210 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+- **`KitScreenActionExecutor.swift`** (~1,310 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
   private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
@@ -1913,8 +1946,10 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   (`--check` writes nothing and exits 1 when it would change).
 - **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are
   rebuilt.
-- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`): `index` and `check` for the
-  official kit registry repo; `registry-template/` holds that repo's first files.
+- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`, `KitRegistryIndexReading`
+  and `KitPackageLayout` with `ElfPackage` and `ElfArchive`):
+  `--check` (a Kit Spec index against the schema's required fields) and `check` (and every package as elfhub verifies it) for the
+  official kit registry repo, `index` for a registry in elfhub's own 0.2.0 format; `registry-template/` holds that format's first files.
 - **`scripts/strings/`** — `update-string-catalog.swift`: syncs `elfhub/Localizable.xcstrings` from the `.stringsdata` the unit-test build
   writes, removes stale untranslated entries, comments uncommented literals and adds English plural variants (`--english-plurals`).
 - **`scripts/sparkle/`** — `make-appcast.swift`: writes the Sparkle `appcast.xml` for one release (run by `release.sh`).

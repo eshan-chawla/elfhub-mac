@@ -1097,6 +1097,7 @@ final class ElfTaskScheduler: ObservableObject {
             turnEffectLedger: turnEffectLedger
         )
         toolContext.usedResources = runningTask.usedResources
+        toolContext.isKitRepairRun = runningTask.kitRepairCommand != nil
         // A scheduled run edits its schedule's page, shared by all its runs.
         let resultPagePath = ElfHome.resultPagePath(for: runningTask)
         toolContext.resultPagePath = resultPagePath

@@ -17,6 +17,8 @@
 //    drag      --app <bundle id> <element> (--to-dom-id … | --to-role … --to-title … | --to-window-point x,y | --by dx,dy)
 //    keys      --app <bundle id> <combo>            cmd+shift+g, return
 //    type      --app <bundle id> <text>
+//    menu      --app <bundle id> <menu> <item> [<item in its submenu>…]
+//                                                 chooses an app's menu command by its path
 //    check     frontmost --app <bundle id>
 //    check     page-address --app <bundle id> --prefix <address> [--timeout <seconds>]
 //    check     browser-extension-connected --app <bundle id> [--timeout <seconds>]
@@ -46,6 +48,9 @@ nonisolated enum KitActStep: String, Codable, CaseIterable, Sendable {
     case drag
     case keys
     case type
+    /// An app's menu command by its path ("Format" "Font" "Bold"), chosen
+    /// through Accessibility (MenuBarPathResolver): no pointer, no keys.
+    case menu
     case check
     case progress
 }
@@ -156,6 +161,8 @@ nonisolated struct KitActRequest: Codable, Equatable, Sendable {
     /// …or this many points from where it started.
     var dragOffsetX: Double?
     var dragOffsetY: Double?
+    /// A menu step's titles, the menu's first: a menu and an item at least.
+    var menuPath: [String]?
 
     /// The longest a wait or check may take, whatever the script asks.
     static let maximumWaitInSeconds = 30.0
@@ -193,6 +200,7 @@ nonisolated enum KitActArguments {
       drag     --app <bundle id> <element> (--to-dom-id <id> | --to-role <AXRole> --to-title <name> | --to-window-point <x,y> | --by <dx,dy>)
       keys     --app <bundle id> <combo>
       type     --app <bundle id> <text>
+      menu     --app <bundle id> <menu> <item> [<item in its submenu>…]
       check    frontmost | page-address --prefix <address> | browser-extension-connected | browser-extension-user-scripts  --app <bundle id> [--timeout <seconds>]
       progress <text>
     <element>: --dom-id <id> | --role <AXRole> --title <name> [--near <x,y>] | --window-point <x,y> [--role <AXRole>] | --open-panel | --go-to-folder-field
@@ -307,6 +315,14 @@ nonisolated enum KitActArguments {
         case .openApp:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "open-app needs --app") }
             guard positionalArguments.isEmpty else { throw UsageError(message: "open-app takes only --app") }
+        case .menu:
+            guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "menu needs --app") }
+            guard request.locator == nil else { throw UsageError(message: "menu takes the menu's path, not an element") }
+            let menuTitles = positionalArguments.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard menuTitles.count >= 2, menuTitles.count <= MenuBarPathResolver.maximumPathLevels, !menuTitles.contains(where: \.isEmpty) else {
+                throw UsageError(message: "menu takes the menu and its item, each quoted (\"Edit\" \"Select All\"), at most \(MenuBarPathResolver.maximumPathLevels) titles")
+            }
+            request.menuPath = menuTitles
         case .openURL, .keys, .type:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "\(stepName) needs --app") }
             guard positionalArguments.count == 1 else { throw UsageError(message: "\(stepName) takes one value (quote it)") }

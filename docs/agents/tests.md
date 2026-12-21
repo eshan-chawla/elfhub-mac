@@ -1411,6 +1411,22 @@ other events, the visibility helper only in tabs
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
+- `KitSpecSavingTests` (Elf saves in Kit Spec: a new kit for an app or site written as kit.json, SKILL.md and command.json; each kept
+  save a patch version and SKILL.md's list; an Elf's own spec command replaced, a command.json or spec kit it didn't write left alone;
+  no KIT.md beside a kit.json; a format-1 Elf kit stays format 1; a put-back removing the description files it created; effects from
+  kind and code, a recorded Send click declaring message, its first run asking on the card; a site job never making the browser a
+  kit's app (format 1, a Kit Spec kit refusing it) and never placed by a browser a kit lists; a hidden name's effect declared, or a
+  format-1 save refused; SKILL.md's scalars double-quoted; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
+  Settings never showing two kits by one name; View code showing a spec command's files; save_command's input names and descriptions)
+- `KitSpecFormatTests` (Kit Spec 0.1 kits: the spec's minimal template and LinkedIn example read as kits and pass the automatic
+  checks; unknown and vendor fields ignored; a kit or command elfhub can't read left out; required inputs from the schema's list; typed
+  inputs for page code; chains and briefs; kit.json and command.json winning over KIT.md and COMMAND.md; a plain skill or broken kit.json
+  no kit; no file making a kit built-in or official, its source from elfhub's records; Elfs not saving into a spec kit; descriptions and
+  notes left to the review unless a script names them; only a spec screen command running `$KIT_ACT`, never using its path; a command's
+  effects among its kit's; a spec terminal command checked and run with `KIT_INPUT_*`; a spec kit as a `kit-package` .kit coming back
+  third-party with every file as it was; a spec manifest without createdBy read, one without a description or with a check refused).
+- `KitSpecFixtures` (no tests: the Kit Spec repo's templates/minimal-kit and examples/linkedin files, verbatim, and a writer that puts
+  them in a throwaway Kits folder)
 - `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
   source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
   never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
@@ -1422,7 +1438,8 @@ other events, the visibility helper only in tabs
   token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
   `AccessibilityElementMatchingTests`: DOM id only by id, role and title ignoring case and edge spaces, toggle values, which windows
   count as the open panel, the depth limit)
-- `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
+- `KitScreenActionExecutorTests` (a fake screen — a third-party kit's menu step never logging out, locking, shutting down, restarting
+  or sleeping the Mac; a browser's History, Bookmarks and Reopen menus refused —: page elements clicked with the real pointer at their centre, never AXPress; covered
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened, nor an address on this Mac or its network, file: or any other scheme but the built-in kit's two pages; Stop and
@@ -1437,6 +1454,24 @@ other events, the visibility helper only in tabs
   told around an element or the focus refused in a browser only; a drag by an offset judged by its drop point; `check page-address`
   reading the tab's own page; on a made-up tree, every web area among a node's parents up to the application and the 256-node cap; which
   AXURL values tell a page)
+- `KitEffectInferenceTests` (what `KitEffectInference` finds: page code pressing Send/Delete/Place order/Post/Deactivate account
+  and not code that only reads, "Order history" or a class name; scripts removing files outside the scratch folder, find -delete,
+  trash, curl -X DELETE, mail, git push, npm publish, gh comment, osascript send, and not scratch files, echo, comments or reads;
+  screen steps' titles, menu items, drag onto Trash and ⌘⌫, not typed words, Bold or ⌘A; agent briefs; declared ∪ inferred and
+  the high-impact subset for Kit Spec and format-1 commands; the rule and explanation recorded; the built-in Chrome kit and the
+  spec's example kits have none; Settings › Kits' effects line and tooltip; a control's class, id or test id split into words,
+  not a content class; an element clicked or submitted, directly or through a variable, named from its start (`.send`, not
+  `.feed-post`, `.send-code` or one only read); backslash continuations and heredocs (osascript, sh <<-END, not cat); mktemp, /tmp and $TMPDIR files
+  as scratch; brief verbs in every form, not "messages")
+- `KitHighImpactApprovalTests` (a high-impact kit command asks on the approval card: exact payload with hidden characters shown,
+  no Always allow (typed "always allow" is this once), allow runs exactly the shown inputs, one action-log entry without the
+  inputs, the next run asks again; a command without such effects runs with no card and its own entry; a secret input masked
+  on the card (by name and by Kit Spec format) yet run as given; "Don't allow" runs nothing and tells the Elf plainly; files
+  changed after the card refused even after a new passing check; the runner refuses without the approval or with other inputs or
+  files; a kit repair never runs one; a background task parks, is saved as carrying it out before it runs, and runs exactly the
+  parked inputs once allowed; a background run doesn't park a secret input; secret names word by word (pin only whole, pin-code
+  or pin_number); an approval for another command refused; the refusal says it wasn't run and not to retry it that way;
+  undeclared inputs neither on the card nor in a parked request; a run refused before it started logged as not performed)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
@@ -1500,7 +1535,8 @@ other events, the visibility helper only in tabs
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer;
   `aRepairThatWasNotQueuedIsAskedForAgainLater`: an automatic repair the start closure didn't queue isn't marked, so it's asked for
   again; `onlyAnAutomaticRepairIsHeldBackAtASpendLimit`: `KitRepairQueue.isHeldBackAtSpendLimit`, never one the user asked for)
-- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+- `KitPageCodeRunnerTests` (`aSaveNeverTrialRunsACommandThatSends`: a page command pressing Send kept after its check with no trial
+  run, its effects declared, its first run refused without the card's yes; `anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
   `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
   `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
@@ -1576,7 +1612,11 @@ other events, the visibility helper only in tabs
   read; which kit — the Elf's for its site or app, never a built-in, a new one by site or app, a named kit found by its slug or its
   name's slug before a new one; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
-  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
+  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to;
+  `steps` only on save_screen_steps and only as whole numbers from 1; a paste after a copy or cut, or of the user's own clipboard,
+  never repeated, and a chosen paste without its clipboard write refused; only app switching left out (⌘` and F3 kept, a Dock menu
+  item unrepeatable); a menu title holding typed text never literal; a row's, link's, cell's or text's name kept out beside its DOM
+  id while a control's is written, its effect still in the draft)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
   official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
   with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
@@ -1588,8 +1628,19 @@ other events, the visibility helper only in tabs
   off the deleted list, a command the user changed kept through two updates while the rest and a new command go in (and the kit
   then checked like any other); the merge's rules part by part
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
-  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
-  and official kits; the section's labels and report sentences)
+  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number, as semantic versions
+  (1.1.0 after 1.0, 1.0.0 as 1.0, pre-releases, build metadata); Elfs leaving built-in and official kits; the section's labels and
+  report sentences)
+- `KitSpecRegistryTests` (the registry in Kit Spec's format: a `kit-registry` index read with each package at its path inside the
+  registry, never a path out of it, another kit's file or a `url`; one bad entry left out alone in either format (a 0.2.0-format entry
+  without a description or commands still read); a newer format version or neither format refused; a package refused when its
+  kit.json disagrees with any field its entry copies (sets in any order agree; an entry with only the required fields; a 0.2.0-format
+  package listed as Kit Spec); a Kit Spec kit added as official exactly as published, only the index and its package asked for; its
+  update keeping a command the user changed; a 0.2.0-format official kit updated to Kit Spec only when its version goes up (1.0.0
+  doesn't, 1.1.0 does) with nothing of the old format left; a format change keeping and listing the user's changed KIT.md and
+  command while kit.json and the new commands load; an update a changed KIT.md wouldn't carry into held back by the downloaded
+  package's format (a Kit Spec package listed in a 0.2.0-format index too), said once per version and not downloaded again; the merge comparing command.json names and putting back a deleted kit.json;
+  Kit Spec's effects matching `KitEffect`)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, a script naming elfhub's own
   data (its data folder, also in Python or AppleScript, a `com.elfhub.` id, a kit's records) or climbing three `/..` out of its kit
   (from `$ELFHUB_COMMAND_FOLDER` or the script's folder by any common `dirname`) blocked (once a line, beside "writes outside the kit")

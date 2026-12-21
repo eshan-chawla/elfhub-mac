@@ -14,6 +14,55 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome["loadedMore"] as? Bool == false)
     }
 
+    @Test func pageCodeGetsTheSameFrozenObjectUnderKitSpecsNameKit() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            "return [kit === elfhub, Object.isFrozen(kit), kit.inputs.query, typeof kit.loadAll, typeof kit.waitFor];",
+            inputs: ["query": "Ada"]
+        )
+        #expect(outcome["ok"] as? Bool == true)
+        #expect(outcome["json"] as? String == #"[true,true,"Ada","function","function"]"#)
+    }
+
+    @Test func pageCodeThatDeclaresItsOwnKitStillRuns() throws {
+        // Written before Kit Spec named the object `kit`: its own name shadows it rather than clashing with it.
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode("const kit = { count: 2 }; return kit.count + elfhub.inputs.word.length;", inputs: ["word": "a"])
+        #expect(outcome["ok"] as? Bool == true)
+        #expect(outcome["json"] as? String == "3")
+    }
+
+    @Test func numberAndBooleanInputsReachPageCodeAsTheirTypes() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            "return [kit.inputs.limit + 1, kit.inputs.archived === true, typeof kit.inputs.name];",
+            inputs: ["limit": 5, "archived": true, "name": "42"]
+        )
+        #expect(outcome["json"] as? String == #"[6,true,"string"]"#)
+    }
+
+    @Test func aPageCommandRequestPassesTextNumbersAndBooleansAndNothingElse() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "no step is held")
+        try harness.runScript("""
+        globalThis.executedCode = null;
+        chrome.userScripts.execute = async (details) => {
+          executedCode = details.js[0].code;
+          return [{ result: { ok: true, json: "1", url: "https://www.linkedin.com/feed/" } }];
+        };
+        handleRequest(fakePort, { id: 12, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          code: "return 1;", inputs: { name: "Ada", limit: 5, archived: false, unboundedInput: Infinity, nestedInput: { a: 1 }, listInput: [1] } });
+        """)
+        try harness.runScript("")
+        let executedCode = try harness.readJSON("executedCode")
+        #expect(executedCode.contains(#"\"name\":\"Ada\""#), "\(executedCode.prefix(300))")
+        #expect(executedCode.contains(#"\"limit\":5"#))
+        #expect(executedCode.contains(#"\"archived\":false"#))
+        #expect(!executedCode.contains("unboundedInput"))
+        #expect(!executedCode.contains("nestedInput"))
+        #expect(!executedCode.contains("listInput"))
+    }
+
     @Test func aPageCodeErrorComesBackAsItsMessage() throws {
         let harness = try ExtensionJavaScriptHarness()
         let outcome = try harness.runWrappedPageCode("throw new Error(\"Connect button not found\");")
@@ -1317,7 +1366,7 @@ final class ExtensionJavaScriptHarness {
     /// Runs `code` as the extension would on the page and returns the outcome object it resolves to.
     func runWrappedPageCode(
         _ code: String,
-        inputs: [String: String] = [:],
+        inputs: [String: Any] = [:],
         timeoutMilliseconds: Int = 1000,
         expectedHost: String = "www.linkedin.com"
     ) throws -> [String: Any] {

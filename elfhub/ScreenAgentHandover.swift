@@ -210,6 +210,43 @@ final class ScreenWorkForTurn {
         let recordedKitSteps: [KitRecordedStep]
         /// The steps as the action log words them (typed text as a length).
         let stepRecordLines: [String]
+        /// `recordedKitSteps` per step of the report's list (one performed step can be several kit steps, or none),
+        /// so a save can name the steps that did the job; nil: one kit step each.
+        var recordedKitStepsByPerformedStep: [[KitRecordedStep]]? = nil
+
+        /// Only the steps with these numbers (from 1, as the report lists them), in the run's order, each once; a
+        /// number that isn't one of its steps is refused with the numbers there are.
+        func choosingSteps(_ stepNumbers: [Int]) -> Result<FinishedSubtaskRecording, SaveScreenStepsTool.RecordingChoiceProblem> {
+            let kitStepsByPerformedStep = recordedKitStepsByPerformedStep ?? recordedKitSteps.map { [$0] }
+            let stepCount = kitStepsByPerformedStep.count
+            guard !stepNumbers.isEmpty, stepNumbers.allSatisfy({ (1...max(1, stepCount)).contains($0) }), stepCount > 0 else {
+                return .failure(SaveScreenStepsTool.RecordingChoiceProblem(
+                    reason: "steps must be numbers from 1 to \(stepCount), as the report's \"steps it took\" lists them."
+                ))
+            }
+            let chosenIndexes = Set(stepNumbers.map { $0 - 1 }).sorted()
+            // A paste kept without the step that put its text on the clipboard would paste something else next time.
+            var latestClipboardChangeIndex: Int?
+            for (performedIndex, performedKitSteps) in kitStepsByPerformedStep.enumerated() {
+                for kitStep in performedKitSteps {
+                    if kitStep.pastes, chosenIndexes.contains(performedIndex),
+                       let clipboardChangeIndex = latestClipboardChangeIndex, !chosenIndexes.contains(clipboardChangeIndex) {
+                        return .failure(SaveScreenStepsTool.RecordingChoiceProblem(
+                            reason: "step \(performedIndex + 1) pastes what step \(clipboardChangeIndex + 1) put on the clipboard: keep step \(clipboardChangeIndex + 1) too, or leave both out."
+                        ))
+                    }
+                    if kitStep.changesTheClipboard { latestClipboardChangeIndex = performedIndex }
+                }
+            }
+            let chosenRecording = FinishedSubtaskRecording(
+                subtaskNumber: subtaskNumber,
+                subtask: subtask,
+                recordedKitSteps: chosenIndexes.flatMap { kitStepsByPerformedStep[$0] },
+                stepRecordLines: stepRecordLines.count == stepCount ? chosenIndexes.map { stepRecordLines[$0] } : stepRecordLines,
+                recordedKitStepsByPerformedStep: chosenIndexes.map { kitStepsByPerformedStep[$0] }
+            )
+            return .success(chosenRecording)
+        }
     }
     /// The Mac sleeping, the screen locking or the user switching away that
     /// ended a sub-task, so the Elf's history says why it stopped.
@@ -467,7 +504,8 @@ final class ScreenWorkForTurn {
                 subtaskNumber: reports.count,
                 subtask: subtask,
                 recordedKitSteps: runResult.recordedKitSteps,
-                stepRecordLines: runResult.performedStepRecordLines
+                stepRecordLines: runResult.performedStepRecordLines,
+                recordedKitStepsByPerformedStep: runResult.recordedKitStepsByPerformedStep
             )
             lastFinishedSubtaskRecording = finishedRecording
             finishedSubtaskRecordings.append(finishedRecording)
@@ -895,15 +933,20 @@ struct HandToScreenAgentTool: ElfTool {
             handoverOutcome.resultText += "\n\n" + (reasonSaveAsIsNotSaved ?? "Not saved as a kit command: kits aren't available here.")
             return handoverOutcome
         }
+        // A save the user didn't ask for shows its card only once it is kept.
         let activityReport = KitActivityReport(
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
-            send: reportKitActivity
+            send: reportKitActivity,
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest, mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin))
         try Task.checkCancellation()
         // A chat note comes only with a saved command.
         activityReport.finish(saving.chatNote == nil ? .failed : .done, result: saving.chatNote ?? saving.resultSentence)
         handoverOutcome.resultText += "\n\n" + saving.resultSentence
+        if saving.chatNote == nil, context.kitSavesWereNotAskedFor {
+            handoverOutcome.resultText += " " + KitLearningSettings.unaskedSaveNotKeptNote
+        }
         if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
         return handoverOutcome
     }
@@ -914,11 +957,19 @@ extension HandToScreenAgentTool {
     static let minimumStepsWorthSaving = 2
 
     /// With learning on, what the Elf reads after a job the screen agent
-    /// finished that wasn't saved: save it now, unless it's a one-off.
+    /// finished that wasn't saved: save it now, unless it's a one-off. None
+    /// for a job with a step a kit command can't repeat: the writer would
+    /// refuse it (`KitCommandWriter.screenCommand`), so the Elf isn't asked.
     static func learningReminder(learnsCommandsAutomatically: Bool, finishedRecording: ScreenWorkForTurn.FinishedSubtaskRecording?) -> String? {
         guard learnsCommandsAutomatically, let finishedRecording,
               finishedRecording.recordedKitSteps.count >= minimumStepsWorthSaving else { return nil }
-        return "Learning is on, so you save jobs without being asked: if this one could come back (other values are fine — another file, person or text), save it now with \(SaveScreenStepsTool.toolName) (subtasks [\(finishedRecording.subtaskNumber)], with the numbers of earlier sub-tasks of the same job before it), a short name, a description and its inputs. Skip it only for a one-off fragment."
+        // As the writer reads them: text put on the clipboard counts only when it was pasted.
+        let holdsAStepAKitCannotRepeat = KitCommandWriter.withClipboardPastesAsTyping(finishedRecording.recordedKitSteps).contains { recordedStep in
+            if case .unrepeatable = recordedStep { return true }
+            return false
+        }
+        guard !holdsAStepAKitCannotRepeat else { return nil }
+        return "Learning is on, so you save jobs without being asked: if this one could come back (other values are fine — another file, person or text), save it now with \(SaveScreenStepsTool.toolName) (subtasks [\(finishedRecording.subtaskNumber)], with the numbers of earlier sub-tasks of the same job before it), a short name, a description and its inputs; if the screen agent took detours (looking around, mistakes it undid, checks), add steps with only the numbers of the steps that did the job. Skip it only for a one-off fragment."
     }
 }
 

@@ -310,6 +310,47 @@ struct KitCommandRunnerTests {
         #expect(environment["ELFHUB_COMMAND_FOLDER"] == "/kits/x")
         // Only the command's own inputs reach the script.
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
+        #expect(environment["ELFHUB_URLENCODED_INPUT_STRAY"] == nil)
+        #expect(environment["KIT_INPUT_STRAY"] == nil)
+    }
+
+    @Test func theScriptAlsoGetsKitSpecsNamesForTheSameValues() {
+        let command = KitCommand(
+            slug: "x", name: "x", description: "", kind: .screen,
+            inputs: [KitCommandInput(name: "search-text", description: "")], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
+        let ticket = KitActSessionTicket(token: "secret", socketPath: "/tmp/kit-act.sock", actCommandPath: "/tmp/elfhub-act")
+        let screenEnvironment = KitCommandRunner.environment(
+            for: command, inputs: ["search-text": "a b"], sessionTicket: ticket, elfhubExtensionFolderPath: nil, commandFolderPath: "/kits/x"
+        )
+        #expect(screenEnvironment["KIT_INPUT_SEARCH_TEXT"] == "a b")
+        #expect(screenEnvironment["KIT_COMMAND_FOLDER"] == "/kits/x")
+        #expect(screenEnvironment["KIT_ACT"] == "/tmp/elfhub-act")
+        // Without a screen run's ticket there is no act wrapper under either name.
+        let terminalEnvironment = KitCommandRunner.environment(
+            for: command, inputs: ["search-text": "a b"], sessionTicket: nil, elfhubExtensionFolderPath: nil, commandFolderPath: "/kits/x"
+        )
+        #expect(terminalEnvironment["KIT_ACT"] == nil && terminalEnvironment["ELFHUB_ACT"] == nil)
+        #expect(terminalEnvironment["KIT_COMMAND_FOLDER"] == "/kits/x")
+        #expect(KitCommandInput(name: "search-text", description: "").kitSpecEnvironmentVariableName == "KIT_INPUT_SEARCH_TEXT")
+    }
+
+    @Test func eachInputAlsoComesPercentEncodedForAWebAddress() throws {
+        let command = KitCommand(
+            slug: "x", name: "x", description: "", kind: .screen,
+            inputs: [KitCommandInput(name: "search-text", description: ""), KitCommandInput(name: "page", description: "optional page")],
+            outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
+        let environment = KitCommandRunner.environment(
+            for: command, inputs: ["search-text": "50% off & more/ü?#+~._-Az9"], sessionTicket: nil,
+            elfhubExtensionFolderPath: nil, commandFolderPath: "/kits/x"
+        )
+        // Letters, digits and -._~ as they are; every other UTF-8 byte as %XX.
+        #expect(environment["ELFHUB_URLENCODED_INPUT_SEARCH_TEXT"] == "50%25%20off%20%26%20more%2F%C3%BC%3F%23%2B~._-Az9")
+        #expect(environment["ELFHUB_INPUT_SEARCH_TEXT"] == "50% off & more/ü?#+~._-Az9")
+        // An input left out has neither.
+        #expect(environment["ELFHUB_URLENCODED_INPUT_PAGE"] == nil)
+        #expect(KitCommandInput(name: "search-text", description: "").percentEncodedEnvironmentVariableName == "ELFHUB_URLENCODED_INPUT_SEARCH_TEXT")
     }
 
     @Test func loadExtensionTypesOnlyElfhubsOwnFolderIntoAKnownBrowser() async throws {

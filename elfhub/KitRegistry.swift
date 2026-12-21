@@ -5,17 +5,22 @@
 //  elfhub's official kits. They live in a GitHub repo of their own
 //  (eshan-chawla/elfhub-kits), which holds:
 //
-//    index.json         KitRegistryIndex: every kit with its version, size
-//                       and SHA-256
-//    kits/<slug>.kit    one .kit per kit (KitPackage), as elfhub exports it
+//    index.json         every kit with its version, size and SHA-256, in
+//                       Kit Spec's registry format (`kit-registry`) or
+//                       elfhub's own older one (`com.elfhub.kit-registry`):
+//                       KitRegistryIndexReading reads both
+//    packages/…         one .kit per kit version (Kit Spec), or
+//    kits/<slug>.kit    one .kit per kit (elfhub's own format)
 //
-//  elfhub's maintainer reviews every kit before it goes in the repo and
-//  writes the index with scripts/kits/kit-registry.sh. Being in that
+//  elfhub's maintainer reviews every kit before it goes in the repo, whose
+//  own build writes the index (scripts/kits/kit-registry.sh check runs
+//  elfhub's checks over it). Being in that
 //  repo, read over HTTPS from GitHub, is what makes a kit official: there's
 //  no signature, so whoever can change the repo decides what every elfhub
 //  adds (the maintainer chose this; architecture-decisions.md). A .kit is
-//  still checked against its entry's size and SHA-256 and every check a
-//  .kit file gets before anything is written.
+//  still checked against its entry's size and SHA-256, against every field
+//  a Kit Spec entry copies from it, and every check a .kit file gets before
+//  anything is written.
 //
 //  elfhub reads the registry once a day while "Keep official kits up to
 //  date" is on (KitRegistryUpdater, on by default), and when the user
@@ -24,34 +29,11 @@
 //  it as published. It keeps that trust while its files stay as they were
 //  added (KitOfficialRecord). An update never undoes what the user changed:
 //  their commands and files stay, and only new commands not like theirs
-//  are added (KitOfficialMerge). A .kit opened from a file is never
-//  official, whatever its KIT.md says (KitImporter).
+//  are added (KitOfficialMerge), in either kit format. A .kit opened from a
+//  file is never official, whatever its files say (KitImporter).
 //
 
 import Foundation
-
-/// One kit in the registry's index.json.
-nonisolated struct KitRegistryEntry: Codable, Equatable, Sendable {
-    var slug: String
-    var name: String
-    var description: String
-    var version: String
-    /// Its commands' slugs, to show before it's added.
-    var commands: [String]
-    /// Where its .kit is in the repo. It can only be "kits/<slug>.kit".
-    var file: String
-    var size: Int
-    var sha256: String
-}
-
-nonisolated struct KitRegistryIndex: Codable, Equatable, Sendable {
-    static let formatIdentifier = "com.elfhub.kit-registry"
-    static let currentFormatVersion = 1
-
-    var format: String
-    var formatVersion: Int
-    var kits: [KitRegistryEntry]
-}
 
 /// Why the registry couldn't be read, or a kit couldn't be added from it,
 /// in words for the user.
@@ -64,6 +46,9 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     case tooLarge
     case packageChanged
     case packageDoesNotMatchItsEntry
+    /// A Kit Spec kit whose kit.json (or command folders) say something
+    /// other than the fields its entry copies from them.
+    case packageDisagreesWithItsEntry
     case namesABuiltInKit
     case unreadablePackage(String)
     /// The entry's file can't be found from it at all (no valid path).
@@ -103,6 +88,11 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
                 localized: "That kit's file names a different kit or version than the registry lists, so it wasn't added. Try again later.",
                 comment: "Settings › Kits: an official kit's file names another kit or version."
             )
+        case .packageDisagreesWithItsEntry:
+            return String(
+                localized: "That kit's files describe it differently than the registry lists, so it wasn't added. Try again later.",
+                comment: "Settings › Kits: an official kit's kit.json disagrees with what the registry lists about it."
+            )
         case .namesABuiltInKit:
             return String(
                 localized: "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added.",
@@ -141,18 +131,30 @@ nonisolated struct KitRegistryLocation: Equatable, Sendable {
     /// request from it. Opened in the user's browser; elfhub sends nothing.
     static let submissionPageURL = URL(string: "https://github.com/eshan-chawla/elfhub-kits/upload/main/submissions")!
 
+    /// The registry's list, in either format (Kit Spec's registry.md names
+    /// it index.json, at the registry's top).
     var indexURL: URL {
         baseURL.appendingPathComponent("index.json", isDirectory: false)
     }
 
-    /// The .kit of an entry, or nil when its file isn't "kits/<slug>.kit".
-    /// So an index can never point elfhub anywhere else.
+    /// The .kit of an entry, or nil when its file isn't its own kit inside
+    /// the registry (KitRegistryIndexReading.isPackageFile): elfhub's own
+    /// format's "kits/<slug>.kit", or a Kit Spec entry's path relative to
+    /// index.json, named after its kit. So an index can never point elfhub
+    /// anywhere else.
     func packageURL(for registryEntry: KitRegistryEntry) -> URL? {
         guard KitCommandReference.isSlug(registryEntry.slug),
-              registryEntry.file == KitRegistryClient.expectedFile(forSlug: registryEntry.slug) else { return nil }
-        return baseURL
-            .appendingPathComponent("kits", isDirectory: true)
-            .appendingPathComponent(KitPackage.fileName(forKitSlug: registryEntry.slug), isDirectory: false)
+              KitRegistryIndexReading.isPackageFile(
+                  registryEntry.file, ofKitSlug: registryEntry.slug, version: registryEntry.version, indexFormat: registryEntry.indexFormat
+              ) else { return nil }
+        var packageURL = baseURL
+        let pathParts = registryEntry.file.split(separator: "/").map(String.init)
+        for (partIndex, pathPart) in pathParts.enumerated() {
+            packageURL.appendPathComponent(pathPart, isDirectory: partIndex < pathParts.count - 1)
+        }
+        // Checked parts only append inside the registry; this says so again.
+        guard packageURL.absoluteString.hasPrefix(baseURL.absoluteString) else { return nil }
+        return packageURL
     }
 }
 
@@ -239,24 +241,26 @@ nonisolated struct KitRegistryClient: Sendable {
         return try Self.entries(fromIndexData: indexData)
     }
 
-    /// The index's kits that elfhub could add, sorted by name. An entry with
-    /// a name that isn't a slug, a file other than "kits/<slug>.kit", a
-    /// size over the .kit limit or a SHA-256 that isn't one is left out, and
-    /// so is a second entry with the same slug. So is one named like a kit
+    /// The index's kits that elfhub could add, sorted by name, from an index
+    /// in either format (KitRegistryIndexReading, which already leaves out
+    /// one entry at a time whatever isn't complete or doesn't point at its
+    /// own kit inside the registry). Also left out: a name that isn't a
+    /// slug, a size over the .kit limit, a SHA-256 that isn't one, no
+    /// version, a second entry with the same slug, and one named like a kit
     /// that comes with elfhub ("chrome"): those are part of the app, set
     /// once and changed only by elfhub's own updates, never the registry.
     static func entries(fromIndexData indexData: Data) throws -> [KitRegistryEntry] {
-        guard let registryIndex = try? JSONDecoder().decode(KitRegistryIndex.self, from: indexData),
-              registryIndex.format == KitRegistryIndex.formatIdentifier else {
+        let listedEntries: [KitRegistryEntry]
+        do {
+            listedEntries = try KitRegistryIndexReading.readEntries(fromIndexData: indexData).entries
+        } catch KitRegistryIndexReadingFailure.newerFormatVersion {
+            throw KitRegistryProblem.madeByANewerElfhub
+        } catch {
             throw KitRegistryProblem.notAnIndex
         }
-        guard registryIndex.formatVersion <= KitRegistryIndex.currentFormatVersion else {
-            throw KitRegistryProblem.madeByANewerElfhub
-        }
         var slugsSeen: Set<String> = []
-        let usableEntries = registryIndex.kits.filter { registryEntry in
+        let usableEntries = listedEntries.filter { registryEntry in
             KitCommandReference.isSlug(registryEntry.slug)
-                && registryEntry.file == expectedFile(forSlug: registryEntry.slug)
                 && registryEntry.size > 0 && registryEntry.size <= KitPackage.maximumPackageBytes
                 && isSHA256Hex(registryEntry.sha256)
                 && !registryEntry.version.trimmingCharacters(in: .whitespaces).isEmpty
@@ -267,8 +271,9 @@ nonisolated struct KitRegistryClient: Sendable {
     }
 
     /// Downloads an entry's .kit and checks it before anything is written:
-    /// its size, its SHA-256, every check a .kit file gets, and that it
-    /// names the same kit and version.
+    /// its size, its SHA-256, every check a .kit file gets, that it names
+    /// the same kit and version, and, for a Kit Spec entry, that it is a
+    /// Kit Spec kit agreeing with every field the entry copies from it.
     func downloadVerifiedPackage(for registryEntry: KitRegistryEntry) async throws -> KitVerifiedRegistryPackage {
         guard let packageURL = location.packageURL(for: registryEntry) else { throw KitRegistryProblem.entryHasNoKitAddress }
         let packageData: Data
@@ -303,6 +308,13 @@ nonisolated struct KitRegistryClient: Sendable {
               validatedPackage.manifest.kit.version == registryEntry.version else {
             throw KitRegistryProblem.packageDoesNotMatchItsEntry
         }
+        if registryEntry.indexFormat == .kitSpec {
+            var kitFilesByPath: [String: Data] = [:]
+            for kitFile in validatedPackage.kitFiles { kitFilesByPath[kitFile.path] = kitFile.data }
+            guard KitRegistryIndexReading.fieldsThePackageDisagreesWith(entry: registryEntry, kitFiles: kitFilesByPath).isEmpty else {
+                throw KitRegistryProblem.packageDisagreesWithItsEntry
+            }
+        }
         return KitVerifiedRegistryPackage(registryEntry: registryEntry, packageSHA256: packageSHA256, validatedPackage: validatedPackage)
     }
 
@@ -316,6 +328,11 @@ nonisolated struct KitVerifiedRegistryPackage: Sendable {
     let registryEntry: KitRegistryEntry
     let packageSHA256: String
     let validatedPackage: KitValidatedPackage
+
+    /// A Kit Spec kit inside (a kit.json), whatever format the index that listed it is in.
+    var isKitSpecPackage: Bool {
+        validatedPackage.kitFiles.contains { $0.path == KitSpecFormat.kitFileName }
+    }
 }
 
 // MARK: - Official kits on this Mac
@@ -348,6 +365,9 @@ nonisolated struct KitOfficialInstallResult: Equatable, Sendable {
     let keptUserChanges: [String]
     /// The registry's new commands left out because the user has one like it.
     let leftOutAsSimilar: [String]
+    /// What the user changed that the new version's format doesn't read,
+    /// left out ("KIT.md"); the earlier folder, with it, went to the Trash.
+    var changesNotCarriedOver: [String] = []
 }
 
 /// How a registry kit stands on this Mac.
@@ -355,25 +375,6 @@ nonisolated enum KitRegistryEntryStatus: Equatable, Sendable {
     case notAdded
     case added(localSlug: String)
     case updateAvailable(localSlug: String, addedVersion: String)
-}
-
-nonisolated enum KitVersionOrder {
-    /// "1.10" is newer than "1.9", and "2" than "1.9.3". Parts that aren't
-    /// numbers are compared as text.
-    static func isVersion(_ candidateVersion: String, newerThan currentVersion: String) -> Bool {
-        let candidateParts = candidateVersion.trimmingCharacters(in: .whitespaces).split(separator: ".").map(String.init)
-        let currentParts = currentVersion.trimmingCharacters(in: .whitespaces).split(separator: ".").map(String.init)
-        for partIndex in 0..<max(candidateParts.count, currentParts.count) {
-            let candidatePart = partIndex < candidateParts.count ? candidateParts[partIndex] : "0"
-            let currentPart = partIndex < currentParts.count ? currentParts[partIndex] : "0"
-            if candidatePart == currentPart { continue }
-            if let candidateNumber = Int(candidatePart), let currentNumber = Int(currentPart) {
-                return candidateNumber > currentNumber
-            }
-            return candidatePart.compare(currentPart, options: .numeric) == .orderedDescending
-        }
-        return false
-    }
 }
 
 nonisolated enum KitOfficialInstaller {
@@ -386,13 +387,61 @@ nonisolated enum KitOfficialInstaller {
         return .added(localSlug: localSlug)
     }
 
+    /// What the user changed that an update to this package would leave
+    /// out because the new version's format doesn't read it: a format-1
+    /// kit's KIT.md the user changed, when the package is Kit Spec inside (a
+    /// kit.json, which describes the kit instead) — decided by the package
+    /// as downloaded, never by the index's format. The daily update leaves
+    /// such a kit for the user.
+    static func changesThatWontCarryOver(to verifiedPackage: KitVerifiedRegistryPackage, library: KitLibrary) -> [String] {
+        guard verifiedPackage.isKitSpecPackage else { return [] }
+        return changedKitMarkdownOfFormatOneKit(registrySlug: verifiedPackage.registryEntry.slug, library: library)
+    }
+
+    /// For Browse, before anything is downloaded: what may not carry over
+    /// into this entry — when its index is Kit Spec's, or the daily check
+    /// held this version back after reading its package.
+    static func changesThatMayNotCarryOver(to registryEntry: KitRegistryEntry, heldBackVersion: String?, library: KitLibrary) -> [String] {
+        guard registryEntry.indexFormat == .kitSpec || heldBackVersion == registryEntry.version else { return [] }
+        return changedKitMarkdownOfFormatOneKit(registrySlug: registryEntry.slug, library: library)
+    }
+
+    /// `changesThatMayNotCarryOver` for every entry with any, by registry
+    /// slug: what Browse's rows show, worked out once per list or change.
+    static func changesThatMayNotCarryOver(
+        to registryEntries: [KitRegistryEntry],
+        heldBackUpdateVersions: [String: String],
+        library: KitLibrary
+    ) -> [String: [String]] {
+        var changesByRegistrySlug: [String: [String]] = [:]
+        for registryEntry in registryEntries {
+            let changes = changesThatMayNotCarryOver(
+                to: registryEntry, heldBackVersion: heldBackUpdateVersions[registryEntry.slug], library: library
+            )
+            if !changes.isEmpty { changesByRegistrySlug[registryEntry.slug] = changes }
+        }
+        return changesByRegistrySlug
+    }
+
+    /// A format-1 official kit's KIT.md the user changed since it was added ([] when unchanged, or not format 1).
+    static func changedKitMarkdownOfFormatOneKit(registrySlug: String, library: KitLibrary) -> [String] {
+        guard let localSlug = library.slugOfOfficialKit(registrySlug: registrySlug),
+              let officialRecord = library.readOfficialRecord(forKitSlug: localSlug),
+              let localFiles = try? library.filesForOfficialMerge(ofKitSlug: localSlug),
+              localFiles[KitSpecFormat.kitFileName] == nil,
+              let localKitMarkdown = localFiles[Kit.fileName] else { return [] }
+        let kitMarkdownIsAsAdded = officialRecord.addedFileSHA256s[Kit.fileName] == ElfImportValidator.sha256Hex(localKitMarkdown)
+        return kitMarkdownIsAsAdded ? [] : [Kit.fileName]
+    }
+
     /// Adds a verified registry kit, or updates the one added before (its
     /// run counts stay), keeping every part the user changed or added
     /// (KitOfficialMerge). Adding it again takes it off the kits the user
     /// removed, so the daily update keeps it current again. It goes in under
     /// its registry name unless a kit that isn't this one already has it
-    /// ("linkedin-2"). Its KIT.md says official, and its record keeps the
-    /// registry's files as added. An update's earlier folder goes to
+    /// ("linkedin-2"). A format-1 kit's KIT.md says official; a Kit Spec
+    /// kit's files go in as published. Its record keeps the registry's files
+    /// as added. An update's earlier folder goes to
     /// `trashItem` (tests pass one that removes it, never the Trash).
     @discardableResult
     static func install(
@@ -409,28 +458,52 @@ nonisolated enum KitOfficialInstaller {
             throw KitRegistryProblem.namesABuiltInKit
         }
         let kitFiles = verifiedPackage.validatedPackage.kitFiles
-        guard let kitMarkdownData = kitFiles.first(where: { $0.path == Kit.fileName })?.data,
-              let packagedKitMarkdown = String(data: kitMarkdownData, encoding: .utf8) else {
-            throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
-        }
         let existingSlug = library.slugOfOfficialKit(registrySlug: registryEntry.slug)
         let installSlug = existingSlug ?? library.uniqueSlug(startingFrom: registryEntry.slug)
-        var kit = Kit.parse(slug: installSlug, kitMarkdown: packagedKitMarkdown, commands: [])
-        kit.source = .official
-        // The new version's files as they'd be installed on their own: its
-        // KIT.md marked official.
+        // The new version's files as they'd be installed on their own.
         var registryFiles: [String: Data] = [:]
-        for kitFile in kitFiles where kitFile.path != Kit.fileName { registryFiles[kitFile.path] = kitFile.data }
-        registryFiles[Kit.fileName] = Data(kit.markdown.utf8)
+        let isKitSpecPackage = verifiedPackage.isKitSpecPackage
+        if isKitSpecPackage {
+            // A Kit Spec kit goes in exactly as published: its source is
+            // elfhub's record (.official.json), never a line in its files.
+            guard let kitJSONData = kitFiles.first(where: { $0.path == KitSpecFormat.kitFileName })?.data,
+                  KitSpecFormat.kit(slug: installSlug, kitJSONData: kitJSONData, skillMarkdown: nil, commands: []) != nil else {
+                throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+            }
+            for kitFile in kitFiles { registryFiles[kitFile.path] = kitFile.data }
+        } else {
+            guard let kitMarkdownData = kitFiles.first(where: { $0.path == Kit.fileName })?.data,
+                  let packagedKitMarkdown = String(data: kitMarkdownData, encoding: .utf8) else {
+                throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+            }
+            var kit = Kit.parse(slug: installSlug, kitMarkdown: packagedKitMarkdown, commands: [])
+            kit.source = .official
+            // Its KIT.md marked official, as 0.2.0 wrote it.
+            for kitFile in kitFiles where kitFile.path != Kit.fileName { registryFiles[kitFile.path] = kitFile.data }
+            registryFiles[Kit.fileName] = Data(kit.markdown.utf8)
+        }
         let earlierRecord = existingSlug.flatMap { library.readOfficialRecord(forKitSlug: $0) }
+        // Part by part, so an update that changes the kit's format (KIT.md and
+        // COMMAND.md on this Mac, kit.json and command.json in the registry)
+        // removes every old-format part the user never changed and keeps,
+        // and lists, the ones they did; kit.json and command.json win over
+        // what is kept beside them (KitLibrary.readKit).
         let mergePlan = KitOfficialMerge.plan(
             registryFiles: registryFiles,
             localFiles: try existingSlug.map { try library.filesForOfficialMerge(ofKitSlug: $0) } ?? [:],
             addedFileSHA256s: earlierRecord?.addedFileSHA256s ?? [:]
         )
-        guard let mergedKitMarkdownData = mergePlan.files[Kit.fileName],
-              let mergedKitMarkdown = String(data: mergedKitMarkdownData, encoding: .utf8) else {
-            throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+        var mergedKitMarkdown: String?
+        if isKitSpecPackage {
+            guard mergePlan.files[KitSpecFormat.kitFileName] != nil else {
+                throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+            }
+        } else {
+            guard let mergedKitMarkdownData = mergePlan.files[Kit.fileName],
+                  let mergedKitMarkdownText = String(data: mergedKitMarkdownData, encoding: .utf8) else {
+                throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+            }
+            mergedKitMarkdown = mergedKitMarkdownText
         }
         try library.installOfficialKit(
             files: mergePlan.files.map { (path: $0.key, data: $0.value) },
@@ -453,7 +526,8 @@ nonisolated enum KitOfficialInstaller {
         return KitOfficialInstallResult(
             installedSlug: installSlug,
             keptUserChanges: mergePlan.keptUserChanges,
-            leftOutAsSimilar: mergePlan.leftOutAsSimilar
+            leftOutAsSimilar: mergePlan.leftOutAsSimilar,
+            changesNotCarriedOver: mergePlan.changesNotCarriedOver
         )
     }
 }

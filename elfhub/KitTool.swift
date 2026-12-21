@@ -75,7 +75,8 @@ struct KitsForTurn {
         hasAccessibilityPermission: @escaping () -> Bool,
         screenWork: ScreenWorkForTurn?,
         reportKitActivity: ((SavedKitActivity) -> Void)?,
-        requestRepair: ((KitRepairRequest) -> Bool)?
+        requestRepair: ((KitRepairRequest) -> Bool)?,
+        highImpactApprovals: KitHighImpactApprovals? = nil
     ) -> [ElfTool] {
         var kitTools: [ElfTool] = [
             KitTool(
@@ -88,7 +89,8 @@ struct KitsForTurn {
                 hasAccessibilityPermission: hasAccessibilityPermission,
                 screenWork: screenWork,
                 reportKitActivity: reportKitActivity,
-                requestRepair: requestRepair
+                requestRepair: requestRepair,
+                highImpactApprovals: highImpactApprovals
             ),
         ]
         if let commandSaver {
@@ -135,6 +137,12 @@ struct KitToolOffer: Equatable {
     var offersSavingTools: Bool
     /// Why save_as doesn't save when the saving tools aren't offered.
     var reasonSavingIsNotOffered: String? = nil
+    /// The saving tools go out because learning is on, in the user's turn,
+    /// and their message didn't ask to save, make or fix a command: a save
+    /// the Elf makes is its own, and one that isn't kept is quiet (no card,
+    /// and the Elf doesn't mention it). False for a kit repair, which
+    /// reports what it did as before.
+    var savesWereNotAskedFor = false
 
     static func decided(
         for asker: KitToolAsker,
@@ -145,20 +153,24 @@ struct KitToolOffer: Equatable {
     ) -> KitToolOffer {
         let offersSavingTools: Bool
         let reasonSavingIsNotOffered: String
+        let savesWereNotAskedFor: Bool
         switch asker {
         case let .user(message):
-            offersSavingTools = learnsCommandsAutomatically
-                || KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            let userAskedToSaveOrFixACommand = KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            offersSavingTools = learnsCommandsAutomatically || userAskedToSaveOrFixACommand
             reasonSavingIsNotOffered = Self.notAskedReason
+            savesWereNotAskedFor = learnsCommandsAutomatically && !userAskedToSaveOrFixACommand
         case let .backgroundTask(isKitRepair):
             offersSavingTools = isKitRepair
             reasonSavingIsNotOffered = Self.backgroundTaskReason
+            savesWereNotAskedFor = false
         }
         return KitToolOffer(
             offersKitTool: !kits.isEmpty,
             offersInspectPage: isActionModeEnabled && isExtensionConnected,
             offersSavingTools: offersSavingTools,
-            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered
+            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered,
+            savesWereNotAskedFor: savesWereNotAskedFor
         )
     }
 
@@ -248,6 +260,9 @@ struct KitTool: ElfTool {
     var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
     /// Holds a background repair until the request is answered (nil: none).
     var requestRepair: ((KitRepairRequest) -> Bool)? = nil
+    /// The approval card a command with a high-impact effect asks on every
+    /// run (nil: such a command can't run here).
+    var highImpactApprovals: KitHighImpactApprovals? = nil
 
     /// The most of a command's result the Elf gets back.
     static let maximumResultCharactersForModel = 20_000
@@ -264,6 +279,13 @@ struct KitTool: ElfTool {
         var outcome: KitCommandOutcome
         var toolOutcome: ElfToolOutcome
         var wasHandedToScreenAgent = false
+        /// The runner refused it before anything started: nothing happened.
+        var wasRefusedBeforeStarting = false
+    }
+
+    /// The run the kit tool attached to an approval card, kept once the card's performer carried it out.
+    private final class AllowedCommandRunBox {
+        var commandRun: CommandRun?
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -358,6 +380,7 @@ struct KitTool: ElfTool {
         inputs: [String: String],
         showsPageInFront: Bool = false,
         isInsideChain: Bool,
+        highImpactApproval: KitHighImpactRunApproval? = nil,
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) async throws -> CommandRun {
@@ -365,32 +388,46 @@ struct KitTool: ElfTool {
         // The runner refuses these too; asked here first because an agent
         // command never reaches the runner.
         if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
-            return Self.failedRun(reasonItMayNotStart)
+            return Self.refusedRun(reasonItMayNotStart)
+        }
+        // Publish, message, purchase, delete or account: the user's yes on the card first, every run.
+        if highImpactApproval == nil, command.kind != .chain {
+            let highImpactEffects = KitEffectInference.effects(of: command, in: kit, library: library).highImpact
+            if !highImpactEffects.isEmpty {
+                return try await performAfterTheUsersYes(
+                    command, of: kit, reference: commandReference, inputs: inputs, showsPageInFront: showsPageInFront,
+                    highImpactEffects: highImpactEffects, isInsideChain: isInsideChain, activityReport: activityReport, context: context
+                )
+            }
         }
 
         switch command.kind {
         case .chain:
             if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
-                return Self.failedRun(reasonItCantRun)
+                return Self.refusedRun(reasonItCantRun)
             }
             guard !isInsideChain else {
-                return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
+                return Self.refusedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
             if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
-                return Self.failedRun(reasonItCantRun)
+                return Self.refusedRun(reasonItCantRun)
             }
             // An agent command is a brief for the screen agent. Set before
             // it runs: a stopped or failed run may have done part of its work.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
             activityReport.markHandedToScreenAgent()
             var commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
+            // Nothing started (no screen agent here): nothing to count or log, as the runner does for a refused script.
+            if commandRun.wasRefusedBeforeStarting { return commandRun }
             runner.recordRunWithoutScript(
                 of: commandReference,
                 result: KitCommandResult(outcome: commandRun.outcome, summary: String(commandRun.toolOutcome.resultText.prefix(KitCommandResult.maximumSummaryCharacters))),
-                startedBy: runStarter
+                startedBy: runStarter,
+                // A run allowed on its card has the card's one action-log entry.
+                recordsActionLogEntry: highImpactApproval == nil
             )
             commandRun.wasHandedToScreenAgent = true
             return commandRun
@@ -403,6 +440,7 @@ struct KitTool: ElfTool {
                 inputs: inputs,
                 startedBy: runStarter,
                 showsPageInFront: showsPageInFront && command.kind == .page,
+                highImpactApproval: highImpactApproval,
                 onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
             )
             try Task.checkCancellation()
@@ -419,6 +457,9 @@ struct KitTool: ElfTool {
                     resultText += "\n\n" + KitCompletenessRules.outOfSightWarning
                     activityReport.addProgressLine("the page was out of sight, so the list may be incomplete")
                     context.turnEffectLedger.recordPageWasOutOfSight(forCommand: commandReference)
+                } else if command.kind == .page, result.mayBeIncomplete, highImpactApproval != nil {
+                    // A command that asks every run is never repaired: a repair would have to run it.
+                    resultText += "\n\n" + (result.listLoadingProblem.map { "This list may be incomplete: \($0)." } ?? KitCompletenessRules.incompleteWarning)
                 } else if command.kind == .page, result.mayBeIncomplete {
                     let incompleteness = result.listLoadingProblem ?? KitCompletenessRules.incompleteWarning
                     resultText += "\n\n" + (result.listLoadingProblem.map { "This list may be incomplete: \($0)." } ?? KitCompletenessRules.incompleteWarning)
@@ -438,7 +479,14 @@ struct KitTool: ElfTool {
                 // A run the runner refused never started: nothing to hand
                 // to the screen agent and nothing in its code to repair.
                 if result.wasRefusedBeforeStarting {
-                    return Self.failedRun(result.summary)
+                    return Self.refusedRun(result.summary)
+                }
+                // Allowed on its card for this run only: not handed to the screen agent (which would do it again
+                // another way) and never repaired (a repair would have to run it). It may have done part of it.
+                if highImpactApproval != nil {
+                    return Self.failedRun(
+                        "\(commandReference) didn't finish: \(Self.failureReasonForModel(result)) It may have done part of it: check before trying again."
+                    )
                 }
                 // What the script said is the script's words, not elfhub's.
                 let failureReason = Self.failureReasonForModel(result)
@@ -484,6 +532,94 @@ struct KitTool: ElfTool {
         }
     }
 
+    /// A command with a high-impact effect, after the user's yes on the
+    /// approval card for this run: the card shows the kit, the command, those
+    /// effects and the exact inputs, and offers no Always allow. In a turn the
+    /// card waits and this run is attached to it; a background run parks on it
+    /// and its answer runs the command (`KitCommandRunPerformer`).
+    private func performAfterTheUsersYes(
+        _ command: KitCommand,
+        of kit: Kit,
+        reference commandReference: KitCommandReference,
+        inputs: [String: String],
+        showsPageInFront: Bool,
+        highImpactEffects: [KitEffect],
+        isInsideChain: Bool,
+        activityReport: KitActivityReport,
+        context: ElfToolContext
+    ) async throws -> CommandRun {
+        let effectsWords = KitEffectInference.plainWordsList(highImpactEffects)
+        guard !context.isKitRepairRun else {
+            return Self.refusedRun("\(commandReference) \(effectsWords), and a kit repair never runs such a command.")
+        }
+        guard let highImpactApprovals else {
+            return Self.refusedRun("\(commandReference) \(effectsWords), so it asks the user on a card every run, and no card can show here.")
+        }
+        if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+            return Self.refusedRun(reasonItCantRun)
+        }
+        if case .task = context.origin {
+            // A parked card is answered later, after this run ended: only a script or page code can run then, alone,
+            // and a secret would be kept with the waiting task.
+            if command.kind == .agent || isInsideChain {
+                return Self.refusedRun(
+                    "\(commandReference) \(effectsWords), so it runs only while the user is here: tell them to run it from a chat."
+                )
+            }
+            if command.inputs.contains(where: { $0.isSecret && inputs[$0.name] != nil }) {
+                return Self.refusedRun(
+                    "\(commandReference) has a secret input, and a waiting card would keep it: it runs only while the user is here."
+                )
+            }
+        }
+        guard let kitFingerprint = try? library.contents(ofKitSlug: commandReference.kitSlug).fingerprint else {
+            return Self.refusedRun("the \(kit.name) kit's files couldn't be read, so \(commandReference) wasn't run.")
+        }
+        let payload = KitCommandRunEffect.payload(
+            command: command, of: kit, reference: commandReference, inputs: inputs,
+            highImpactEffects: highImpactEffects, kitFingerprint: kitFingerprint, showsPage: showsPageInFront && command.kind == .page
+        )
+        let approvalRequest: ElfEffectApprovalRequest
+        do {
+            approvalRequest = try ElfEffectApprovalRequest.make(KitCommandRunEffect.self, payload: payload, offersAlwaysAllow: false, context: context)
+        } catch {
+            return Self.refusedRun(error.localizedDescription)
+        }
+        let runApproval = KitCommandRunPerformer.runApproval(for: payload, commandReference: commandReference)
+        let allowedCommandRunBox = AllowedCommandRunBox()
+        // Carried out by the card's performer once allowed, after its precondition (the kit's files unchanged).
+        highImpactApprovals.performer.attach({
+            let allowedRun: CommandRun
+            do {
+                allowedRun = try await self.perform(
+                    command, of: kit, reference: commandReference, inputs: payload.inputValues, showsPageInFront: payload.showsPage,
+                    isInsideChain: isInsideChain, highImpactApproval: runApproval, activityReport: activityReport, context: context
+                )
+            } catch {
+                allowedRun = CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
+            }
+            allowedCommandRunBox.commandRun = allowedRun
+            return ElfEffectPerformanceResult(
+                happened: allowedRun.outcome == .done,
+                resultText: allowedRun.toolOutcome.resultText,
+                mayHaveHappened: allowedRun.outcome != .done && !allowedRun.wasRefusedBeforeStarting
+            )
+        }, toApprovalRequestIdentifier: approvalRequest.id)
+        defer { highImpactApprovals.performer.detachRun(fromApprovalRequestIdentifier: approvalRequest.id) }
+
+        activityReport.addProgressLine("asked on the card: it \(effectsWords)")
+        let cardOutcome = try await highImpactApprovals.gate.carryOut(approvalRequest, in: context)
+        try Task.checkCancellation()
+        if var allowedRun = allowedCommandRunBox.commandRun {
+            if allowedRun.outcome == .done {
+                allowedRun.toolOutcome.resultText = "the user allowed it on the card. " + allowedRun.toolOutcome.resultText
+            }
+            return allowedRun
+        }
+        // Not run: not allowed, parked for a background task, refused, or its kit changed since the card.
+        return CommandRun(outcome: .failed, toolOutcome: cardOutcome)
+    }
+
     /// A chain's commands in order, stopping at the first that doesn't
     /// finish. Each command's kit must be in use and checked, like the
     /// chain's own.
@@ -496,10 +632,10 @@ struct KitTool: ElfTool {
     ) async throws -> CommandRun {
         guard chainCommand.unreadableChainLines.isEmpty, !chainCommand.chainSteps.isEmpty else {
             let unreadableLine = chainCommand.unreadableChainLines.first.map { ": \"\($0)\" isn't \"kit/command name=value…\"" } ?? ""
-            return Self.failedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
+            return Self.refusedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
         }
         guard chainCommand.chainSteps.count <= KitChainStep.maximumStepCount else {
-            return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
+            return Self.refusedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
         }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
         var chatNotes: [String] = []
@@ -615,7 +751,7 @@ struct KitTool: ElfTool {
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) -> String? {
-        guard learnsCommandsAutomatically, !kit.source.isKeptAsPublished, let requestRepair else { return nil }
+        guard learnsCommandsAutomatically, kit.reasonElfsDontChangeIt == nil, let requestRepair else { return nil }
         var conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier
@@ -670,6 +806,13 @@ struct KitTool: ElfTool {
         CommandRun(outcome: .failed, toolOutcome: .failure(reason))
     }
 
+    /// Refused before anything started: the card's log entry and the Elf say it wasn't done, never that it may have been.
+    private static func refusedRun(_ reason: String) -> CommandRun {
+        var refusedRun = failedRun(reason)
+        refusedRun.wasRefusedBeforeStarting = true
+        return refusedRun
+    }
+
     /// The command's job, as a hand-over the screen agent can do by hand.
     /// It finished only when the agent reported it done.
     private func handOverToScreenAgent(
@@ -681,7 +824,7 @@ struct KitTool: ElfTool {
         context: ElfToolContext
     ) async throws -> CommandRun {
         guard let screenWork else {
-            return Self.failedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
+            return Self.refusedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
         }
         let reportCountBefore = screenWork.reports.count
         var handoverOutcome = try await screenWork.handOver(
@@ -834,7 +977,7 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said only when a tool that saves them is offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code or selectors unless they ask (Settings › Kits, View code). next time, call the command."
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on: never tell the user to ask): when a job could come back, maybe with other values, save it as a kit command that turn — hand it to the screen agent with save_as, or save_screen_steps after; save_command for shell or page code. skip one-offs. say it's saved only after the tool answered; never mention a save the user didn't ask for that wasn't kept. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits, View code). next time, call the command."
 
     /// With learning off: commands only when the user asks.
     nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."

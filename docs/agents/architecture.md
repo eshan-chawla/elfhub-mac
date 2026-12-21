@@ -2066,7 +2066,7 @@
   lets the mode start on speakers only when it is on.
 - **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
   `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
-  calendar event, a connector call, a command, a protected save) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
+  calendar event, a connector call, a command, a protected save, a high-impact kit command's run) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
   words built from the kind of change only — never the payload's text —, the card's text rendered from the payload by a pure function,
   `runsCommands`, and, where a narrow one exists, an Always allow pattern with its label and its own matcher), registers an
   `ElfEffectPerforming` for it with `CompanionManager.effectApprovalGate` (`register(_:)`), builds the request with
@@ -2775,8 +2775,9 @@
   time (a string joined inside brackets, a template literal in them, any bracket access called at once: `el["cl" + "ick"]()`,
   `el[name]()`) counts as changing the page. A kit that is neither built-in
   nor official (`KitActSession.kitMayLeaveTheSession`, from `KitCommandRunner.kitMayLeaveTheSession(trust:)`) may not press ⇧⌘Q,
-  ⌥⇧⌘Q or ⌃⌘Q or click Shut Down, Restart or Log Out (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's
-  click doesn't say its menu, so any menu item so titled counts). A checked kit's script that runs `shutdown`, or osascript,
+  ⌥⇧⌘Q or ⌃⌘Q or click or choose (a menu step) Shut Down, Restart, Sleep or Log Out
+  (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's click doesn't say its menu, so any menu item so titled
+  counts). A checked kit's script that runs `shutdown`, or osascript,
   launchctl or pmset with a word that leaves the session (shut down, restart, reboot, log out, sleep, bootout or their AppleScript
   events) on the same line, is blocked by `KitStaticChecks` ("shuts down, restarts, logs out or sleeps the Mac"). Known gaps: a
   Terminal command (`osascript`, `shutdown`) the screen agent types is the A2 terminal card's (after Reach merges); a title in a
@@ -3110,7 +3111,7 @@
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose hello version isn't the embedded manifest's (1.12.0) gets
     "Reload the extension in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a
     reload always loads the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
-- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
+- **Kits** (`Kit.swift`, `KitSpecFormat.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
   `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
   packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere Pro…), shared by every Elf; see
@@ -3122,7 +3123,41 @@
     brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs; a page command's `page:` is the
     address it opens first, `{input}` URL-encoded) with `run.sh` (terminal, screen) or `run.js` (page); `.stats.json` counts
     runs (proven after 3 successes); `.audit.json` holds its check; `.official.json` an official kit's record (`KitOfficialRecord`);
-    `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted. `KitLibrary`
+    `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted.
+  - **Kit Spec 0.1** (`KitSpecFormat.swift`): a kit may instead be written to Kit Spec 0.1 — `kit.json` (kitSpec 0.x, name, version,
+    `targets.sites` hosts matching the spec's pattern, `targets.apps` with platform macos, effects, publisher; unknown and vendor fields
+    ignored) with `SKILL.md` (description, body = notes), and per command `command.json` (name, description, kind, effects,
+    `inputSchema` — required inputs first, then the rest by name, a name that isn't a slug left out, integer / number / boolean typed —,
+    outputSchema, doneWhen, timeoutSeconds clamped to 1–300, page, steps for a chain) with `notes.md` (hints) or `brief.md` (an agent
+    kind's brief). Each description file is read only when exactly so named (`KitLibrary.exactlyNamedFileURL`: on a case-insensitive
+    volume `Kit.JSON` is no kit.json, as for the check and a .kit). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
+    fall back to KIT.md), a command.json that doesn't parse or has a `format: file` input leaves that command out. Nothing is rewritten:
+    a spec kit is read as it is and its trust is the same fingerprint over every file. Elfs save into a spec kit only when it is
+    their own (`.made-by-elf.json`; someone else's is `Kit.reasonElfsDontChangeIt`, placement passes it by), and only over a
+    command.json an Elf's kept save wrote (its SHA-256 in `KitCommandRunStats.elfWrittenCommandJSONSHA256`); never into a
+    format-1 kit's command folder holding a command.json, parsing or not, nor into a kit whose kit.json can't be read, nor a
+    command folder holding a COMMAND.md (`KitCommandSaver.describedByACommandJSONReason`, `unreadableKitJSONReason`,
+    `describedByACommandMarkdownReason`, before anything is written; an unasked save's refusal stays quiet), and a KIT.md is never
+    written beside a kit.json. **Elf saves in Kit Spec** (`KitSpecWriting.swift`): a new Elf kit for a site or app (one with
+    `targets`; a terminal-only kit, an http page command, or a screen command only on a site in a browser, stays format 1) is written as kit.json (kitSpec "0.1", version 1.0.0,
+    no publisher), SKILL.md (frontmatter scalars as YAML double-quoted strings; the commands listed with their effects, the body kept
+    on later saves) and per command command.json
+    with run.sh or run.js and notes.md; each kept save bumps the patch version. Effects are elfhub's (`KitDeclaredEffects`, never a
+    model's): page code reads and navigates, and fills and submits when it may change the page; a screen command navigates, fills
+    when it types, and a clicked control's or menu item's name sends a message (publishes for post, publish, share, tweet), deletes,
+    buys or submits (`ConsentPolicy.sensitiveEffect`); a terminal one reads, and reaches the network or local files as its check
+    found; and every effect `KitEffectInference` finds in the code is declared too (so a recorded Send click, its DOM id written
+    with its role and title, declares message); the kit's are the union of its commands'. A browser is never a kit's app or a command's
+    `app` (a site job's pages are its sites, as format 1 kept them; `KitCommandSaver.firstApplicationActedIn` skips browsers), placement
+    never matches a kit by a browser it lists, and a screen command only on a site isn't saved into a Kit Spec kit
+    (`siteScreenCommandInAKitSpecKitReason`: save a page command instead). Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
+    elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
+  - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
+    built-in kit's slug whose KIT.md is the one elfhub writes there and with no kit.json or command.json added (they'd be read instead;
+    launch still puts the shipped files back in such a folder, as in any changed built-in one, and leaves what was added); official while `.official.json` is there; Elf-made when
+    `.made-by-elf.json` is there (written by `KitCommandSaver` for a new kit) or an older Elf-made KIT.md says so (a label only:
+    it grants nothing a third-party kit lacks); anything else third-party. A KIT.md's `source: built-in` or `official`, or anything in
+    kit.json, makes no kit trusted. `KitLibrary`
     is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
     kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
     that isn't built-in; they can be turned off, not deleted. They're static: only an elfhub release changes them, never the official
@@ -3137,9 +3172,15 @@
     `||`) also read as one, from its first line, past blank and `#` lines. A `#` line that runs on is also read with the rest of its
     command, and so is a line after a `\` the shell may not run on (a space after it, a `#` starting a word before it, a blank or
     `#` line between, or anywhere after a `<<` in the script's bytes once each `\` at a line's end is taken out with that end, as a
-    here-document's delimiter can end in `\`), from that line on. Markdown is
-    scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by its name or `*.md`, any case;
-    the other files are read once for every name together).
+    here-document's delimiter can end in `\`), from that line on. Markdown and
+    JSON are scanned too unless they describe the kit — KIT.md, SKILL.md or a note beside them, a COMMAND.md, kit.json, or a command's
+    command.json, notes.md or brief.md — and no scanned file names them (by name, `*.md` or `*.json`, any case; every file scanned
+    as a script, Markdown and JSON too, is read once for every name together, again while a description a scanned file names is
+    scanned as a script, so run.sh naming notes.md naming brief.md scans all three). A command's kind for the
+    screen-steps rule comes from its command.json when it has one, else its COMMAND.md. A Kit Spec command declaring effects its
+    kit.json doesn't list is blocked; an effect the spec doesn't define is flagged for the review, which is told both layouts and fails
+    a kit whose declared effects understate what its code does (one that understated them would skip the card the high-impact
+    effects ask on every run, below).
     Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter (in
     backticks too; after its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`,
@@ -3166,7 +3207,7 @@
     a screen command (`$ELFHUB_ACT_SOCKET` at all, and `$ELFHUB_ACT` other than run as the command where a command starts, which
     the `&` or `|` of a redirect such as `>|` or `>&` isn't, so not
     `$(dirname "$ELFHUB_ACT")`, `${ELFHUB_ACT%/*}`, `> "$ELFHUB_ACT"` or `>|"$ELFHUB_ACT"`); or climbing three or more `/..` up from
-    `$ELFHUB_COMMAND_FOLDER` or the script's folder by `dirname` (of `$0`, `${0}`, `$BASH_SOURCE` or `${BASH_SOURCE[0]}`, in
+    `$ELFHUB_COMMAND_FOLDER` or `$KIT_COMMAND_FOLDER` (braces or not) or the script's folder by `dirname` (of `$0`, `${0}`, `$BASH_SOURCE` or `${BASH_SOURCE[0]}`, in
     `$( )` or backticks, after `--` or not), out of its kit (one or two, to a sibling command or its KIT.md, stay allowed; a
     Markdown description naming the folder is left to the review; a first filter, like every rule); worth a
     look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
@@ -3188,11 +3229,13 @@
     refuses any script of a kit that isn't trusted, and `KitTool` asks the same of an agent command's brief and of a chain, right
     before each starts, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
-    (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
-    its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
+    (`com.elfhub.kit` for a format-1 kit, Kit Spec's `kit-package` for a spec kit, version 1, every entry's size and SHA-256;
+    `createdBy` optional when read) and the kit's visible files under `kit/` — never hidden ones, so never its run counts, check or
+    records. A package needs kit/KIT.md or kit/kit.json. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
     5 MB a file) and layout (no path part starting with "."), shows `KitImportPreviewSheet`, then `KitImporter.install` writes it through
-    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), KIT.md rewritten as
-    `source: third-party`, and checks it straight away.
+    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), a format-1 kit's KIT.md
+    rewritten as `source: third-party` (a spec kit's files go in exactly as they came; it is third-party by having no record), and
+    checks it straight away.
   - **Elfs making commands** (`KitRecording.swift`, `KitCommandSaver.swift`): every step the screen agent performs is also kept as a
     `KitRecordedStep` (in `ComputerUseSession.recordedKitSteps`, from the receipt's `kitTarget`: app, DOM id — now read into
     `AccessibilityElementFacts.domIdentifier` —, role and `nameForKitMatching`, host, and its centre's spot in its window from
@@ -3226,22 +3269,48 @@
     steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app forward and waits until it's
     in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or `--by dx,dy`) by DOM id, else
     role and title (plus `--near X,Y`, where the control was, so the same one of several with that name is found again; a drop target
-    has none), else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in another app brings it forward
+    has none; a DOM id keeps its role and title beside it only for a control whose name is a label — buttons, menu items, checkboxes,
+    radio buttons, tabs, pop-ups (`KitRecordedTarget.controlRolesNamedByTheirLabels`) — so the script says what it is for its
+    effects, while a row's, link's, cell's or text's name (a contact, a thread) is never written; what such a name says it does is in
+    `KitCommandDraft.effectsOfRecordedSteps`, declared by a Kit Spec command, and a format-1 save holding a high-impact one it can't
+    declare is refused, `unstatedHighImpactEffectReason`), else
+    `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`, `menu --app <bundle> 'Format' 'Font' 'Bold'` (2–6 titles;
+    a title equal to an input's value becomes that input, and one equal to or holding (3+ characters) other typed text or an input's
+    value makes the recording unrepeatable, `withMenuTitlesHoldingTypedTextUnrepeatable`); a pressed control (Accessibility's press) becomes a click by its role and
+    name, a set field a click, ⌘A and typing its text, a clipboard write followed by a paste (⌘V or a Paste menu item) typing that
+    text (`withClipboardPastesAsTyping`; one never pasted can't be repeated, and a paste after a copy or cut, or of what was on the
+    clipboard before, can't be repeated either: never stale text, never a raw ⌘V), and steps whose only effect is switching apps
+    are left out (⌘Tab, ⇧⌘Tab, ⌃↑ for Mission Control, an app's Dock icon by its `AXApplicationDockItem` subrole, Stage Manager's
+    strips, Mission Control); ⌘`, F3 and other keys stay steps, and a Dock menu's item or another Dock item (the Trash, a folder)
+    makes the recording unrepeatable, saying so; a browser_fill or browser_scroll_to (an element known only by the
+    outline's number) can't be repeated, since the receipt holds no stable locator. save_screen_steps takes `steps`, the
+    numbers of the report's "steps it took" (numbered across joined sub-tasks) that did the job, so detours are left out (only
+    save_screen_steps: save_as is given before the report exists; anything but a list of whole numbers from 1 is a plain tool error,
+    never "all steps"; a paste kept without the clipboard write it pasted is refused); a step in another app brings it forward
     first, a page step on a site the command didn't open checks `page-address` first; a typed value equal to an input's becomes that
     input, any other becomes a new input (`text-1`, "what to type into “Subject”"), so typed text is never written; an address keeps
-    its host and path; a path segment or query value that is an input's value becomes that input, every other query item and the
-    fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
+    its host and path; a path segment or query value that is an input's value becomes that input (a query value is compared with a
+    form's + read as a space, as Google, Bing and DuckDuckGo write a search, and as written; a path's + stays a plus), every other
+    query item and the fragment are left out (`addressTemplate`); in the script an input's value goes into the address as
+    `${ELFHUB_URLENCODED_INPUT_<NAME>}`, the copy `KitCommandRunner.environment` sets percent-encoded for every run
+    (`KitCommandInput.percentEncodedForAWebAddress`: letters, digits and -._~ stay, every other UTF-8 byte is %XX; its own prefix,
+    so no input's name can spell another's copy), so its &, #, +, / or spaces stay one query value or one path segment and the
+    script holds no encoding code for the check to question (`addressExpression`; written
+    `${ELFHUB_URLENCODED_INPUT_<NAME>-$ELFHUB_INPUT_<NAME>}`, so elfhub 0.2.0, which sets no encoded copy, gets the plain value
+    rather than none); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
     an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
-    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
-    launch). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served, from
+    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in or official kits or someone else's
+    spec kit: a request naming one ("Chrome") goes to the Elfs' own "Chrome — my commands" unless they already have a kit by that
+    name. Settings › Kits never shows two kits by one name (a later one gets its folder's name after it, `KitSettingsText.shownNames`),
+    and View code shows a spec command's own files (command.json, code, notes; `KitLibrary.filesToView`). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served, from
     before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up its
     command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md only when
     the command adds a site or app, so an imported kit keeps its own; save_command, which passes `keepsEarlierDetails`, first carries
     over what the command it replaces had and the new one leaves out, `KitCommandSaver.carryingOverDetails`: its name, timeout, each
     named input's description, and its outputs, done-when, description and hints when the new ones are empty or
     `SaveCommandTool.defaultBody`, for a command of the same kind only and never its code), checks the whole kit and runs a
-    save_command's trial; it is kept only when the kit's trust allows running for its files after the check and again after the trial
+    save_command's trial (never for a high-impact command, below); it is kept only when the kit's trust allows running for its files after the check and again after the trial
     run (`library.trust`, not the check's verdict: a pass for files the user changed meanwhile is `filesChangedDuringCheckReason`, a
     trial that wrote into the kit `trialChangedFilesReason`; a failing verdict is still said as the check's reason). A save that isn't
     kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a new kit is
@@ -3260,15 +3329,24 @@
     `kitMakingOnRequestHint`, 600 characters or fewer each); `save_command` is refused on the last round like `kit`. **Learning**
     (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off, read once per turn
     into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come back without being asked
-    (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a reminder to save it
-    (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to save only when the
-    user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`, offered with the
+    (`kitMakingHint`), a hand-over that finished (2 steps or more, none of them `.unrepeatable`, which the writer would refuse)
+    without save_as ends its result with a reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded
+    commands are repaired; off, the prompt says to save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs.
+    A save the user didn't ask for (learning on and the turn's message didn't ask to save, make or fix a command:
+    `KitToolOffer.savesWereNotAskedFor`, carried on `ElfToolContext.kitSavesWereNotAskedFor` by `CompanionTurnPipeline.turnToolContext`;
+    never in a background run) that isn't kept is quiet: its kit activity card is held back (`KitActivityReport` with
+    `holdsBackUntilShown`) and shows only once it is saved, or for save_command once its trial run starts (something then really ran,
+    so the card stays and says how it ended); the tool result is not a failure and ends with
+    `KitLearningSettings.unaskedSaveNotKeptNote` (don't mention it). The restore when the check fails is unchanged. A save the user
+    asked for shows its card from the start and reports a failure as before. `kitMakingHint` also says to announce a save only after
+    the tool answered and never to mention an unasked one that wasn't kept. `save_screen_steps` (`SaveScreenStepsTool`, offered with the
     hand-over when the saving tools are) saves steps after the fact: the finished sub-tasks of the turn it names
     (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
     (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
   - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
-    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now (not built-in or official kits), Export…,
+    command's kind and runs, and its effects in plain words (`KitSettingsText.effectsLine`: "Asks you each run: it sends messages."
+    in the warning color first, then the rest; a tooltip says what its files declare and what elfhub found, rule by rule); a switch to turn it off (Elfs stop seeing it), Check now (not built-in or official kits), Export…,
     Publish… (the user's own and imported kits: a confirmation that everything in it becomes public, the .kit saved, then
     `KitRegistryLocation.submissionPageURL` opened in the browser), Show in Finder, Delete… (to the Trash; not built-in kits); Import a
     kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
@@ -3277,12 +3355,26 @@
     from `raw.githubusercontent.com/eshan-chawla/elfhub-kits/main/` (`KitRegistryLocation`) once a day while "Keep official kits up to
     date" is on (`KitRegistryUpdateSettings`, on by default) and when the user presses Browse (or Check again), Add or Update;
     `CompanionManager.kitRegistryClient` and `kitRegistryUpdater` are nil in the unit-test host. Kits aren't signed: whatever is on the
-    repo's main branch is official. `KitRegistryClient.fetchIndex` reads `index.json` (`KitRegistryIndex`, `com.elfhub.kit-registry`
-    version 1, at most 1 MB) and keeps only entries with a slug, the file `kits/<slug>.kit`, a size within the .kit limit, a SHA-256, a
-    version, and no earlier entry with the same slug. `downloadVerifiedPackage` downloads that file (`LiveKitRegistryDownloader`: HTTPS
+    repo's main branch is official. `KitRegistryClient.fetchIndex` reads `index.json` (at most 1 MB) in either format
+    (`KitRegistryIndexReading`, Foundation only and compiled into the registry tool too): Kit Spec's `kit-registry` (what the
+    repo holds since 0.3.0; Kit Spec's registry.md names the file) or elfhub's own `com.elfhub.kit-registry` (0.2.0's), both
+    version 1 (a newer version: `madeByANewerElfhub`), decoded one entry at a time so an incomplete entry drops only itself
+    (a 0.2.0-format entry without a description or commands still reads). A Kit Spec entry needs the schema's slug, name,
+    version (MAJOR.MINOR[.PATCH]), size, lowercase SHA-256 and exactly one of `file` and `url`; an entry giving `url` is left
+    out (an index may only point inside its own repo), and `file` must be a plain relative path of at most four parts naming
+    `<slug>.kit` or `<slug>-<version>.kit` (the repo's `packages/<slug>-<version>.kit`); its copied fields (description,
+    kitSpec, publisher, sites, apps, effects, commands, categories) are kept as listed (`KitRegistryCopiedFields`). A
+    0.2.0-format entry's file must be `kits/<slug>.kit`. Then entries need a slug, a size within the .kit limit, a SHA-256, a
+    version and no earlier entry with the same slug. `downloadVerifiedPackage` downloads the file
+    (`KitRegistryLocation.packageURL(for:)`, relative to `index.json`; `LiveKitRegistryDownloader`: HTTPS
     GET, ephemeral session, no cookies or cache, stopped past the limit) and checks, before anything is written: its size and SHA-256
-    against the entry, every .kit check (`KitPackage.validate`), and that its manifest names the same slug and version.
-    `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug or, when another kit has it, a
+    against the entry, every .kit check (`KitPackage.validate`), that its manifest names the same slug and version and, for a
+    Kit Spec entry, that it holds a kit.json agreeing with every field the entry gives
+    (`KitRegistryIndexReading.fieldsThePackageDisagreesWith`: name, version, description when kit.json has one, kitSpec and
+    the publisher's given fields exactly; sites, apps, effects and categories as sets; commands with the command folders
+    holding a command.json), else `packageDisagreesWithItsEntry`.
+    `KitOfficialInstaller.install` adds it (a format-1 kit with KIT.md's source set to official, a Kit Spec kit's files exactly as
+    published; the source is `.official.json`'s either way), under the registry slug or, when another kit has it, a
     free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged with its `.official.json`,
     swapped in one step (`swapInStagedKitFolder`: `replaceItemAt`, or the two moves it stands for if that fails with both folders as
     they were; if it stops part way, the earlier folder is moved from where it was left back to the kit's place if that's empty, else
@@ -3294,10 +3386,26 @@
     part is one command's folder or one other file): a part left as added takes the new version (or goes, if the new version dropped
     it); a part the user changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next
     update compares it with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is
-    added unless it's a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's
+    added unless it's a command like one of the user's own (the same slug or name from COMMAND.md or command.json, compared as
+    words), which is left out; the kit keeps the file describing it in the new version's format (kit.json, else KIT.md), the
+    registry's if the user deleted theirs. An update that changes the format (0.2.0's KIT.md/COMMAND.md kit to Kit Spec)
+    works part by part the same way: every old-format part the user never changed goes (a command left as added takes the
+    new command.json folder whole), and a command folder they changed stays and is listed (it loads as their COMMAND.md
+    command beside the new ones). A KIT.md they changed is never "kept": kit.json would describe the kit and KIT.md would sit
+    unread, costing the kit its trust. So the daily update skips such an update, decided by the package as downloaded (a kit.json
+    in it, `KitVerifiedRegistryPackage.isKitSpecPackage`, never the index's format; `KitOfficialInstaller.changesThatWontCarryOver`;
+    the kit stays exactly as it is, still official, and the report says why, `KitRegistryUpdatePlanning.heldBackNote`, once per
+    version: the version is remembered (`KitRegistryUpdateSettings.heldBackUpdateVersionsKey`) and not downloaded again while the
+    user's KIT.md still differs; a newer version, or the user's own Update, ends it), Browse
+    shows the Update with a note that those changes won't carry into the new format (`OfficialKitsText.changesNotCarriedOverNote`,
+    when the index is Kit Spec's or that version was held back: `changesThatMayNotCarryOver`, worked out for the list off the main
+    thread when it loads or the kits change, never in a row's body),
+    and on the user's own Update KIT.md is left out (`KitOfficialMergePlan.changesNotCarriedOver`; the earlier folder, with it,
+    goes to the Trash as every update's does, which the note says). The record's
     fingerprint is the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check
     other kits get before it runs; Settings says what was kept or left out (`KitOfficialInstallResult`,
-    `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: numeric parts) or Added.
+    `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: semantic versions, a
+    missing part 0 so `1.0.0` is `1.0` and `1.1.0` is newer, a pre-release before its release, build metadata ignored) or Added.
     The daily update (`KitRegistryUpdater`, started in `CompanionManager.start`: 30 s after launch, then a look every hour whether a
     day has passed; turning the switch on looks at once; Update now checks at once, switch on or off) reads the index and, by
     `KitRegistryUpdatePlanning.plannedChanges`, adds every kit not added yet unless the user deleted it (`KitLibrary.moveKitToTrash`
@@ -3305,9 +3413,13 @@
     one with a newer version (merged as above). A check counts whether or not GitHub answered, so the registry is asked at most once a
     day; Settings shows when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
-    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
-    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/`
-    holds the repo's first files.
+    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks`, `KitRegistryIndexReading` and `KitPackageLayout` with
+    `ElfPackage` and `ElfArchive` into `kit-registry.swift`)
+    checks a Kit Spec `index.json` against the schema's required fields (`--check`) and every listed package as elfhub
+    verifies it, with the blocking rules and a .kit's own limits (`check`; `KitPackageLayout.validatedFiles`, the import's code:
+    1,000 files, 20 MB in all, 5 MB a file, no hidden path part, no file squeezed past 100 to 1); the elfhub-kits repo's own build writes that index. `index` still writes a
+    0.2.0-format `index.json` byte for byte as before and refuses a Kit Spec registry; `scripts/kits/registry-template/` holds
+    that format's first files.
   - **Which kit tools a turn offers** (`KitToolOffer`, from `KitsForTurn.offer(for:)` with a `KitToolAsker`): decided once when a turn
     or a background run begins and kept for all its rounds (a tool added or dropped between rounds would change the cached prefix of a
     request that only grows). `kit`: at least one kit in use. `inspect_page`: action mode on and the extension connected
@@ -3322,6 +3434,50 @@
     out of sight. `remember` and `forget` need notes on as well as the main Elf's foreground turn. `CompanionTurnPipeline.kitTools`
     applies the offer for a turn and for `ElfTaskScheduler`; `KitsForTurn.allKitTools` builds the candidates. A plain turn's tool
     definitions fit half their size at 83d3d6c (`KitToolOfferTests.plainTurnToolSizesAt83d3d6c`).
+  - **High-impact effects ask every run** (`KitEffectInference.swift`, `KitCommandRunApproval.swift`): a command's effects are
+    what a Kit Spec command.json declares together with what elfhub reads in its code itself (`KitEffectInference.effects`, each
+    finding with its rule and evidence): page code that may change its page (`KitPageCodeRules`) and names a control by a
+    high-impact word (a compared text, an aria-label/title/value/name/alt in a selector, a regular expression's words, or the words
+    of a control's class, id or test id — `.msg-form__send-button`, `#delete-btn`, `[data-testid="tweetButton"]`, kebab, snake, BEM
+    and camel case split — only on a button, role=button or type=submit, or a token saying button/btn/cta/submit/action, or on an
+    element the code clicks or submits (.click(), .submit(), .requestSubmit(), a dispatched click or submit event) in the same
+    expression as its querySelector/closest/find/waitFor or through a variable assigned that selection in the same script, and
+    then only a name that starts with its job: `.send`, `#remove`, `form.post-form`, not `.feed-post`; send words
+    from `WebCommitmentConsent` → message, its pay/buy/order/book/donate/transfer → purchase, post/publish/share/comment → publish,
+    delete/remove/trash → delete, deactivating or closing an account and changing its password or email → account); a screen
+    command's `elfhub act` click, drag target or menu item named so, or ⌘⌫; a terminal script's (backslash-continued lines joined,
+    a heredoc read as the input of the command that opened it, or as commands for `sh <<EOF`; a `<<` in quotes or a comment
+    left alone) rm, rmdir, unlink, srm, shred or trash (also through xargs, find -exec and find -delete) on a path outside its
+    scratch folder (anything but a plain relative path, $TMPDIR, /tmp, /private/tmp or a variable set from mktemp, never with
+    ".."), mail/mailx/sendmail, git push, npm/yarn/pnpm publish, gh … create/comment/delete, curl -X DELETE, an osascript saying
+    send or delete; an agent command's brief and description by the same verbs in every form (sends, sent, posted, bought…,
+    never the nouns "messages" or "emails"); a chain has its steps' effects. It can't see selectors or texts built at run time,
+    a Return that sends, controls found by a DOM id alone (`--dom-id`) or a point, or programs
+    reached through a variable or function — a declared effect covers those (the check's review fails a Kit Spec kit whose
+    declared effects understate its code), so a format-1 kit is only as high-impact as its code plainly shows. publish,
+    message, purchase, delete and account (`KitEffect.isHighImpact`) make a command ask on the approval card every run
+    (`KitCommandRunEffect`, kind `kit-command-run`: plain words "Run a kit command that <effects>"; the card shows the kit, the
+    command, its sites or apps, those effects and every input exactly as it runs, hidden characters as code points and a secret
+    input — Kit Spec format password/secret, or named, word by word, password, passcode, secret, token, API key, OTP or one-time
+    code, or PIN as the whole name, pin-code or pin_number — as "●●●● (hidden)"; only the inputs the command declares, so another
+    is never shown or kept with a parked card (it never reaches the script either); no
+    Always allow and no spoken verb, so only a click or an exact typed answer). The `kit` tool asks before it runs one
+    (`performAfterTheUsersYes`): in a turn the card waits and its own run is attached to it
+    (`KitCommandRunPerformer.attach`, as connectors do), so an allowed run goes through the tool's usual path — never handed to
+    the screen agent or repaired after a failure, which would do it again —, and "Don't allow" tells the Elf plainly it wasn't
+    done; a background task parks on the card (saved as carrying it out before it runs, like any kind) and its answer runs the
+    command in the performer through the runner; an agent command, a chain's step or a secret input runs only while the user is
+    here (a parked card would end the run or keep the secret on disk), and a kit repair (`ElfToolContext.isKitRepairRun`) never
+    runs one. A run the tool refuses before it starts (action mode or Accessibility changed, the kit can't run now, no screen
+    agent) is marked as never started, so the card's log entry and the Elf say it wasn't done. The performer's precondition —
+    the kit not turned off, the command there, its trust allowing it and its fingerprint the card's — holds before it runs, and
+    `KitCommandRunner.run` refuses a high-impact command without the card's `KitHighImpactRunApproval` (that command, those
+    inputs, those files), for every caller (chains, the saver's trial runs, repairs, "Set up for me"), saying only that it
+    wasn't run and trying again the same way won't run it; a save never trial-runs one (a trial that sends or deletes is a real
+    effect): `KitCommandSaver` keeps it after its check without a trial (`highImpactEffects(of:)`), the tool's result says so
+    (`SaveCommandTool.highImpactTrialSkippedNote`), and its first real run asks on the card; built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
+    one action-log entry (kind and length, never the inputs), so the runner doesn't log an approved run again. Stopping a task
+    stops its parked command's run (`stop(requestIdentifier:)`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character
     index: `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures
@@ -3432,8 +3588,10 @@
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
     waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is
-    the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and for screen steps `ELFHUB_ACT` (the wrapper),
-    `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
+    the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input given (and `ELFHUB_URLENCODED_INPUT_<NAME>`, the same
+    value percent-encoded for a web address), and for screen steps `ELFHUB_ACT` (the wrapper),
+    `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; for every kit also Kit Spec's names for the same values (`KIT_INPUT_<NAME>`,
+    `KIT_COMMAND_FOLDER`, and `KIT_ACT` beside `ELFHUB_ACT`); `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
     shipped; the timeout, Stop (`KitRunStopSignal`) or the task being cancelled ends it and everything it started (each process it started,
     found by parent first, and its process group: SIGTERM, then SIGKILL to the group a second later); output is taken only as it arrives,
     never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too; the first and last 32 KB of
@@ -3442,7 +3600,11 @@
     kit command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen command
     without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
-    `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
+    `LiveKitPageCodeChannel`, none in the unit-test host): the code gets `elfhub` (and, from extension 1.14.0, the same frozen
+    object as `kit`, in a function of its own so code declaring its own `kit` still runs); a Kit Spec command needs 1.14.0 (an older
+    extension gets the reload words, nothing sent) and gets its integer, number and boolean inputs as JSON numbers and booleans
+    (`KitSpecFormat.typedInputValues`; the extension keeps only text, finite numbers and booleans); the kit must list `sites` (a Kit Spec command's `site`, one of them,
+    narrows them to it for every host check of its run); a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With a
     `page:` and one connection from an extension at 1.8.0 or later (a connection that hasn't said its version yet — as right after
     elfhub starts — gets 2 s to send its hello), the extension opens the page itself ("openTab") in a tab of its own, never taking
@@ -3539,7 +3701,11 @@
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right,
     --keys], hover, drag, keys, type, check frontmost / page-address / browser-extension-connected / browser-extension-user-scripts,
-    progress; elements by `--dom-id`, `--role`/`--title` (with `--near x,y`: of several controls with one role and name, the one within
+    progress, menu (an app's menu command by its path of 2–6 titles, `--app` required, no element; chosen through
+    `MenuBarCommandPerformer` only while that app's menu bar is in front, after the hard lines; a browser's menus refused as for the
+    screen agent; a third-party kit's item that logs out, locks, shuts down, restarts or sleeps the Mac refused, and the static check
+    blocks such a menu or keys line in any kit; Paste under a password field or Secure Event Input refused; its app level click when
+    the item only changes the view, else full); elements by `--dom-id`, `--role`/`--title` (with `--near x,y`: of several controls with one role and name, the one within
     24 points of `--near`, else none; without it the first), `--open-panel`, `--go-to-folder-field`) to `KitActServer`
     (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act). It accepts only this user's process
     running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch, never in the unit-test host.

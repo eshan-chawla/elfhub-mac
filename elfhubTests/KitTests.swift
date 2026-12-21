@@ -184,7 +184,7 @@ struct KitTests {
         try Self.write("echo third\n", to: "notes/commands/third/run.sh", in: library)
         try Self.write("{\"before\": false}\n", to: "notes/.audit.json", in: library)
 
-        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitDescriptionFiles: true)
         #expect(text("notes/commands/save/run.sh") == "echo one\n")
         #expect(text("notes/commands/save/extra.txt") == nil)
         #expect(text("notes/KIT.md") == "---\nname: Notes\n---\n")
@@ -204,7 +204,7 @@ struct KitTests {
         let backupURL = try library.backUpCommand(slug: "fresh", inKitSlug: "notes", into: stagingDirectory)
         try Self.write("echo fresh\n", to: "notes/commands/fresh/run.sh", in: library)
         try Self.write("---\nname: Edited by the user meanwhile\n---\n", to: "notes/KIT.md", in: library)
-        try library.restoreCommand(slug: "fresh", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: false)
+        try library.restoreCommand(slug: "fresh", inKitSlug: "notes", fromBackup: backupURL, restoringKitDescriptionFiles: false)
         #expect(!exists("notes/commands/fresh") && exists("notes/commands/other/run.sh"))
         #expect(try String(contentsOf: library.directory.appendingPathComponent("notes/KIT.md"), encoding: .utf8).contains("Edited by the user"))
 
@@ -213,9 +213,9 @@ struct KitTests {
         try Self.write("---\nname: Brand new\n---\n", to: "brand-new/KIT.md", in: library)
         try Self.write("echo first\n", to: "brand-new/commands/first/run.sh", in: library)
         try Self.write("echo second\n", to: "brand-new/commands/second/run.sh", in: library)
-        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitDescriptionFiles: true)
         #expect(exists("brand-new/commands/second/run.sh") && exists("brand-new/KIT.md"))
-        try library.restoreCommand(slug: "second", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        try library.restoreCommand(slug: "second", inKitSlug: "brand-new", fromBackup: nil, restoringKitDescriptionFiles: true)
         #expect(!exists("brand-new"))
     }
 
@@ -233,7 +233,7 @@ struct KitTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
         #expect(throws: (any Error).self) {
-            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: false)
+            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitDescriptionFiles: false)
         }
         #expect(try String(contentsOf: library.directory.appendingPathComponent("notes/commands/save/run.sh"), encoding: .utf8) == "echo two\n")
         let libraryEntryNames = try FileManager.default.contentsOfDirectory(atPath: library.directory.path)
@@ -258,13 +258,13 @@ struct KitTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
         #expect(throws: (any Error).self) {
-            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+            try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitDescriptionFiles: true)
         }
         #expect(text("notes/commands/save/run.sh") == "echo one\n")
         #expect(text("notes/.audit.json") == "audit two\n")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path)
-        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitMarkdown: true)
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: backupURL, restoringKitDescriptionFiles: true)
         #expect(text("notes/commands/save/run.sh") == "echo one\n")
         #expect(text("notes/.audit.json") == "audit one\n")
         #expect(!FileManager.default.fileExists(atPath: backupURL.path))
@@ -278,7 +278,7 @@ struct KitTests {
         try Self.write("echo first\n", to: "brand-new/commands/first/run.sh", in: library)
         try Self.write("my notes\n", to: "brand-new/README.md", in: library)
         try Self.write("{}\n", to: "brand-new/.stats.json", in: library)
-        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitMarkdown: true)
+        try library.restoreCommand(slug: "first", inKitSlug: "brand-new", fromBackup: nil, restoringKitDescriptionFiles: true)
         #expect(!exists("brand-new/commands/first"))
         #expect(exists("brand-new/README.md") && exists("brand-new/KIT.md"))
     }
@@ -294,7 +294,7 @@ struct KitTests {
         let wholeKitBackupURL = try #require(try library.backUpKit(slug: "notes", into: stagingDirectory))
         try Self.write("echo two\n", to: "notes/commands/save/run.sh", in: library)
         try Self.write("echo other two\n", to: "notes/commands/other/run.sh", in: library)
-        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: wholeKitBackupURL, restoringKitMarkdown: false)
+        try library.restoreCommand(slug: "save", inKitSlug: "notes", fromBackup: wholeKitBackupURL, restoringKitDescriptionFiles: false)
         #expect(text("notes/commands/save/run.sh") == "echo one\n")
         #expect(text("notes/commands/other/run.sh") == "echo other two\n")
     }
@@ -308,7 +308,9 @@ struct KitTests {
         #expect(command.inputs.map(\.isOptional) == [true])
         let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
         #expect(kit.applicationBundleIdentifiers.contains("com.brave.Browser"))
-        #expect(kit.source == .builtIn)
+        // Its KIT.md's `source: built-in` alone makes nothing built-in: KitLibrary's records do (see KitSpecFormatTests).
+        #expect(Kit.markdownSaysBuiltIn(BuiltInKits.chromeKitMarkdown))
+        #expect(kit.source == .thirdParty)
         // The page's controls by DOM id, never by English title; the picker
         // confirmed with Return, never by its button's name.
         let script = BuiltInKits.chromeLoadExtensionScript

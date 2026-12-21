@@ -107,6 +107,11 @@ struct AppAccessLevelTests {
         #expect(try level(["keys", "--app", Self.chrome, "cmd+l"]) == .full)
         #expect(try level(["type", "--app", Self.chrome, "hello"]) == .full)
         #expect(try level(["drag", "--app", Self.chrome, "--dom-id", "a", "--by", "10,0"]) == .full)
+        // A menu step needs what choosing that item needs: View, Window and Help items that only change the view at
+        // click, everything else (and a paste or reload there) at full.
+        #expect(try level(["menu", "--app", Self.chrome, "View", "Show Sidebar"]) == .click)
+        #expect(try level(["menu", "--app", Self.chrome, "View", "Reload This Page"]) == .full)
+        #expect(try level(["menu", "--app", Self.chrome, "Edit", "Select All"]) == .full)
     }
 
     // MARK: - The app judged
@@ -354,6 +359,15 @@ struct AppAccessLevelTests {
         let refusedTyping = try await perform(["type", "--app", Self.notes, "hello"])
         #expect(!refusedTyping.ok)
         #expect(fakeScreen.actions == ["press"])
+
+        // A menu step: an item that only changes the view at click, any other only at full.
+        #expect(try await perform(["menu", "--app", Self.notes, "View", "Show Folders"]).ok)
+        let refusedMenu = try await perform(["menu", "--app", Self.notes, "Edit", "Select All"])
+        #expect(refusedMenu.error == AppAccessLevelPolicy.refusalText(applicationName: Self.notes, level: .click))
+        #expect(fakeScreen.actions == ["press", "menu"])
+        fakeScreen.levels[Self.notes] = .full
+        #expect(try await perform(["menu", "--app", Self.notes, "Edit", "Select All"]).ok)
+        #expect(fakeScreen.actions == ["press", "menu", "menu"])
     }
 
     // MARK: - The Dictate key
@@ -435,4 +449,14 @@ private final class AppLevelFakeKitScreen: KitScreenControlling {
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool { false }
     func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool { false }
     func pause(seconds: Double) async {}
+    func menuItemFacts(path: [String], inApplication bundleIdentifier: String) async -> AccessibilityElementFacts? {
+        AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil, role: ConsentPolicy.menuItemRole, subrole: nil, title: path.last,
+            isSecureTextField: false, isDefaultButton: false, owningApplicationBundleIdentifier: bundleIdentifier
+        )
+    }
+    func chooseMenuItem(path: [String], inApplication bundleIdentifier: String) async -> Bool {
+        actions.append("menu")
+        return true
+    }
 }

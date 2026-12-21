@@ -319,6 +319,7 @@ final class CompanionTurnPipeline {
         chatHasReadOutsideContent: Bool,
         userMessageQuotesOutsideText: Bool = false,
         userWordsMayAuthorizeScreenEffects: Bool = true,
+        kitSavesWereNotAskedFor: Bool = false,
         turnEffectLedger: ElfTurnEffectLedger
     ) -> ElfToolContext {
         let toolContext = ElfToolContext(
@@ -350,6 +351,7 @@ final class CompanionTurnPipeline {
             turnEffectLedger: turnEffectLedger
         )
         toolContext.userWordsMayAuthorizeScreenEffects = userWordsMayAuthorizeScreenEffects
+        toolContext.kitSavesWereNotAskedFor = kitSavesWereNotAskedFor
         return toolContext
     }
 
@@ -1202,6 +1204,7 @@ final class CompanionTurnPipeline {
                 chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 userMessageQuotesOutsideText: quotesOutsideText,
                 userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
+                kitSavesWereNotAskedFor: kitToolOffer?.savesWereNotAskedFor ?? false,
                 turnEffectLedger: turnEffectLedger
             )
         }

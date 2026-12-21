@@ -33,7 +33,9 @@ elfhub checks that address again before using the result), through `chrome.userS
 page: brings its last item into view and presses the list's own "Show more" (a `moreButton` selector too only when the element is a "Show more", "Load more" or "View more"
 button, not a link) until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
-at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
+at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). From 1.14.0 the
+same frozen object is also named `kit`, as Kit Spec's page runtime calls it (code that declares its own `kit` still runs), and a
+Kit Spec command's number and boolean inputs arrive as numbers and booleans; any other input is text. A result or an error
 that holds what a password, one-time-code or card field holds (or a field the page masks, by the page map's own rule) is dropped;
 every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows
 (bullets alone aren't kept as a value).

@@ -32,7 +32,9 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var defaultBrowser: String?
     var tabAddress = "https://www.linkedin.com/feed/"
     var userScriptsAllowed = true
-    var extensionVersion: String? = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
+    // The newest the runner asks for: an Elf's new kit for a site is in Kit Spec's format, whose page code needs the
+    // extension that sets kit.inputs. Tests of an older extension say its version.
+    var extensionVersion: String? = KitPageCodeRules.minimumExtensionVersionForKitObject
     var answersForFocusedWindow = true
     var privateHosts: Set<String> = []
     var blockedBundleIdentifiers: Set<String> = []
@@ -320,6 +322,36 @@ struct KitPageCodeRunnerTests {
         #expect(channel.broughtToFront.isEmpty)
     }
 
+    @Test func aKitSpecPageCommandNeedsTheExtensionThatNamesItsObjectKit() async throws {
+        var specCommand = Self.pageCommand()
+        specCommand.format = .kitSpec(version: "0.1")
+        specCommand.inputs = [
+            KitCommandInput(name: "query", description: "who", isRequiredBySchema: true),
+            KitCommandInput(name: "limit", description: "how many", isRequiredBySchema: false, valueType: .integer),
+        ]
+        // An extension before 1.14.0 would fail on the code's first `kit.`: nothing is sent, and the user is told to reload.
+        let olderChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        olderChannel.extensionVersion = "1.13.0"
+        let refused = await Self.run(olderChannel, command: specCommand, inputs: ["query": "Ada", "limit": "5"])
+        #expect(refused.outcome == .failed)
+        #expect(refused.summary == KitPageCodeRules.outdatedExtensionReason(browserName: "Google Chrome", version: "1.13.0"))
+        #expect(olderChannel.sentFields.isEmpty)
+
+        // A format-1 command still runs on that extension.
+        let formatOneChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        formatOneChannel.extensionVersion = "1.13.0"
+        #expect(await Self.run(formatOneChannel, inputs: ["query": "Ada"]).outcome == .done)
+
+        // On 1.14.0 it runs, its integer input sent as a number.
+        let currentChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        currentChannel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForKitObject
+        let result = await Self.run(currentChannel, command: specCommand, inputs: ["query": "Ada", "limit": "5"])
+        #expect(result.outcome == .done)
+        let sentInputs = try #require(currentChannel.sentFields.first?["inputs"] as? [String: Any])
+        #expect(sentInputs["query"] as? String == "Ada")
+        #expect(sentInputs["limit"] as? Int == 5)
+    }
+
     @Test func aTabOnAnotherSiteAPrivateSiteOrAKitWithoutSitesGetsNoCode() async {
         let otherSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
         otherSiteChannel.tabAddress = "https://mail.example.com/inbox"
@@ -339,6 +371,40 @@ struct KitPageCodeRunnerTests {
         for refusedChannel in [otherSiteChannel, privateChannel, noSitesChannel] {
             #expect(refusedChannel.sentFields.isEmpty)
         }
+    }
+
+    @Test func aKitSpecCommandsSiteNarrowsWhereItsCodeRuns() async {
+        var twoSiteKit = Self.linkedInKit
+        twoSiteKit.websiteHosts = ["www.linkedin.com", "news.example.com"]
+        var linkedInOnlyCommand = Self.pageCommand()
+        linkedInOnlyCommand.siteHost = "www.linkedin.com"
+
+        // A tab on the kit's other site gets no code.
+        let otherSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        otherSiteChannel.tabAddress = "https://news.example.com/today"
+        let otherSiteResult = await Self.run(otherSiteChannel, command: linkedInOnlyCommand, kit: twoSiteKit)
+        #expect(otherSiteResult.outcome == .failed)
+        #expect(otherSiteResult.summary.contains("news.example.com"), "\(otherSiteResult.summary)")
+        #expect(otherSiteChannel.sentFields.isEmpty)
+        // Nor is a page address there opened.
+        var addressOnOtherSite = linkedInOnlyCommand
+        addressOnOtherSite.pageAddress = "https://news.example.com/?q={query}"
+        let addressChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        #expect(await Self.run(addressChannel, command: addressOnOtherSite, kit: twoSiteKit).outcome == .failed)
+        #expect(addressChannel.openedAddresses.isEmpty)
+        #expect(addressChannel.sentFields.isEmpty)
+
+        // Its own site runs.
+        let ownSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        #expect(await Self.run(ownSiteChannel, command: linkedInOnlyCommand, kit: twoSiteKit).outcome == .done)
+
+        // A site that isn't one of the kit's runs nowhere.
+        var offKitCommand = linkedInOnlyCommand
+        offKitCommand.siteHost = "www.example.net"
+        let offKitChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        offKitChannel.tabAddress = "https://www.example.net/"
+        #expect(await Self.run(offKitChannel, command: offKitCommand, kit: twoSiteKit).outcome == .failed)
+        #expect(offKitChannel.sentFields.isEmpty)
     }
 
     @Test func aPrivateBrowserNoBrowserOrAWindowTheExtensionCantSeeGetsNoCode() async {
@@ -904,6 +970,44 @@ struct KitPageCodeRunnerTests {
         #expect(await runner.run(pressing, inputs: [:], startedBy: .elf(name: "Juniper")).outcome == .done)
     }
 
+    @Test func theSpecsExampleKitsPassTheCheckAndRunTheirPageCode() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-spec-runs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        try KitSpecFixtures.write(KitSpecFixtures.minimalKitFiles, asKitSlug: "minimal-kit", into: library.directory)
+        try KitSpecFixtures.write(KitSpecFixtures.linkedInExampleFiles, asKitSlug: "linkedin", into: library.directory)
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"reads only"}"# }
+        })
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForKitObject
+        channel.answer = .success(["resultJSON": #"{"count":0,"items":[]}"#])
+        let runner = KitCommandRunner(
+            library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true },
+            pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in }
+        )
+
+        let runs = [
+            (kitSlug: "minimal-kit", commandSlug: "read-example", host: "example.com", files: KitSpecFixtures.minimalKitFiles),
+            (kitSlug: "linkedin", commandSlug: "list-pending-invitations", host: "www.linkedin.com", files: KitSpecFixtures.linkedInExampleFiles),
+        ]
+        for specRun in runs {
+            guard case let .recorded(auditRecord) = await auditor.check(kitSlug: specRun.kitSlug) else {
+                Issue.record("\(specRun.kitSlug) wasn't checked")
+                continue
+            }
+            #expect(auditRecord.verdict == .passed, "\(specRun.kitSlug): \(auditRecord.findings)")
+            #expect(library.trust(forKitSlug: specRun.kitSlug) == .passedCheck(auditRecord))
+            let reference = try #require(KitCommandReference("\(specRun.kitSlug)/\(specRun.commandSlug)"))
+            let result = await runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
+            #expect(result.outcome == .done, "\(specRun.kitSlug): \(result.summary)")
+            let sentFields = try #require(channel.sentFields.last)
+            #expect(sentFields["code"] as? String == specRun.files["commands/\(specRun.commandSlug)/run.js"])
+            #expect(sentFields["expectedHost"] as? String == specRun.host)
+        }
+    }
+
     @Test func savingRunsPageCodeASecondTimeOnlyWhenItCannotChangeThePage() async throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: rootURL) }
@@ -944,6 +1048,46 @@ struct KitPageCodeRunnerTests {
         #expect(!SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .page, pageCode: "form.submit();"))
         #expect(SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .page, pageCode: "const { items } = await elfhub.loadAll('li'); return items.length;"))
         #expect(!SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .terminal, pageCode: "echo hi"))
+    }
+
+    /// A trial run of a command that sends is a real message: a save keeps it after the check without running it,
+    /// with its effects declared, and its first real run asks the user on its card.
+    @Test func aSaveNeverTrialRunsACommandThatSends() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "\"sent\""])
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+
+        let saving = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"send reply","description":"sends the typed reply","kind":"page","site":"www.linkedin.com",
+         "script":"document.querySelector('button[aria-label=\"Send\"]').click(); return 'sent';"}
+        """#, context: toolContext)
+        #expect(!saving.isFailure, "\(saving.resultText)")
+        #expect(channel.sentFields.isEmpty)
+        #expect(saving.resultText.contains(SaveCommandTool.highImpactTrialSkippedNote(effects: [.message])))
+        #expect(!saving.resultText.contains("its first run worked"))
+        let reference = try #require(KitCommandReference("linkedin/send-reply"))
+        // Kept, with its effects declared where the kit says what it does.
+        let (kit, command) = try #require(library.command(reference))
+        #expect(kit.format.isKitSpec)
+        #expect(command.effects.contains(.message))
+        #expect(kit.effects.contains(.message))
+        #expect(library.trust(forKitSlug: "linkedin").allowsRunning)
+        // Its first real run asks: without the user's yes on the card the runner doesn't run it.
+        let firstRun = await runner.run(reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(firstRun.wasRefusedBeforeStarting)
+        #expect(firstRun.summary.contains("runs only after the user allows it on its card"))
+        #expect(channel.sentFields.isEmpty)
     }
 
     @Test func aSaveRecordsItsListAsCompleteOnlyWhenTheWholePageFinishedLoading() async throws {
@@ -1609,6 +1753,8 @@ struct KitPageCodeRunnerTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
+        // An extension older than the visibility helper.
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 32, loadedWhileHidden: false)]
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var progressLines: [String] = []

@@ -165,6 +165,10 @@ enum AppAccessLevelPolicy {
             return .click
         case .drag, .keys, .type:
             return .full
+        // As the screen agent's choose_menu_item: a View, Window or Help item that only changes the view at click.
+        case .menu:
+            guard let menuPath = request.menuPath else { return .full }
+            return menuItemOnlyChangesTheView(menuPath) ? .click : .full
         }
     }
 

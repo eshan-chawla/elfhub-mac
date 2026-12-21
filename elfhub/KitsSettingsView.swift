@@ -18,6 +18,28 @@ import UniformTypeIdentifiers
 
 /// What Settings › Kits says about a kit, apart from the view.
 enum KitSettingsText {
+    /// Each kit's name as the list shows it, by slug: a name another kit shown before it already has (an Elfs' kit
+    /// beside elfhub's own Chrome, made before saves got their own name) gets its folder's name after it, so no two
+    /// rows read the same. Built-in and official kits keep theirs.
+    static func shownNames(of kits: [Kit]) -> [String: String] {
+        let kitsInShowingOrder = kits.sorted { firstKit, secondKit in
+            let firstIsElfhubs = firstKit.source == .builtIn || firstKit.source == .official
+            let secondIsElfhubs = secondKit.source == .builtIn || secondKit.source == .official
+            if firstIsElfhubs != secondIsElfhubs { return firstIsElfhubs }
+            return firstKit.slug < secondKit.slug
+        }
+        var shownNameBySlug: [String: String] = [:]
+        var namesShown: Set<String> = []
+        for kit in kitsInShowingOrder {
+            let comparedName = kit.name.lowercased()
+            let shownName = namesShown.contains(comparedName) ? "\(kit.name) (\(kit.slug))" : kit.name
+            namesShown.insert(comparedName)
+            namesShown.insert(shownName.lowercased())
+            shownNameBySlug[kit.slug] = shownName
+        }
+        return shownNameBySlug
+    }
+
     static func sourceLabel(_ kitSource: KitSource) -> String {
         switch kitSource {
         case .builtIn: return String(localized: "Comes with elfhub", comment: "Settings › Kits: where a kit came from (built in).")
@@ -108,13 +130,60 @@ enum KitSettingsText {
             ? " · " + String(localized: "proven", comment: "Settings › Kits: a command that has worked reliably.")
             : "")
     }
+
+    /// A command's effects in plain words, the ones that ask every run
+    /// first; nil when it declares none and elfhub found none.
+    static func effectsLine(_ commandEffects: KitCommandEffects) -> String? {
+        let highImpactEffects = commandEffects.highImpact
+        let otherEffects = commandEffects.all.filter { !$0.isHighImpact }
+        let otherEffectsText = ListFormatter.localizedString(byJoining: otherEffects.map(\.shownWords))
+        guard !highImpactEffects.isEmpty else {
+            guard !otherEffects.isEmpty else { return nil }
+            return String(localized: "It \(otherEffectsText).", comment: "Settings › Kits: a command's effects; a list like “reads and opens pages”.")
+        }
+        let highImpactEffectsText = ListFormatter.localizedString(byJoining: highImpactEffects.map(\.shownWords))
+        let asksLine = String(
+            localized: "Asks you each run: it \(highImpactEffectsText).",
+            comment: "Settings › Kits: a command that asks on the approval card every run; a list like “sends messages and deletes things”."
+        )
+        guard !otherEffects.isEmpty else { return asksLine }
+        return asksLine + " " + String(
+            localized: "It also \(otherEffectsText).",
+            comment: "Settings › Kits: a command's other effects after the ones that ask; a list like “reads and opens pages”."
+        )
+    }
+
+    /// Where the effects come from, for the line's tooltip: what its files
+    /// say, and what elfhub found in its code and why.
+    static func effectsHelpText(_ commandEffects: KitCommandEffects) -> String? {
+        var helpLines: [String] = []
+        if !commandEffects.declared.isEmpty {
+            let declaredEffectsText = ListFormatter.localizedString(byJoining: commandEffects.declared.map(\.shownWords))
+            helpLines.append(String(
+                localized: "Its files say it \(declaredEffectsText).",
+                comment: "Settings › Kits: tooltip, the effects a kit's files declare; a list like “reads and opens pages”."
+            ))
+        }
+        if !commandEffects.inferred.isEmpty {
+            let explanationsText = commandEffects.inferred.map(\.shownExplanation).joined(separator: "; ")
+            helpLines.append(String(
+                localized: "elfhub found: \(explanationsText).",
+                comment: "Settings › Kits: tooltip, why elfhub counts effects a kit's files may not say; reasons like “its page code presses “Send””."
+            ))
+        }
+        return helpLines.isEmpty ? nil : helpLines.joined(separator: "\n")
+    }
 }
 
 /// One kit as the page shows it, read fresh from the library.
 private struct KitSettingsEntry: Identifiable {
     let kit: Kit
+    /// Its name as the list shows it (`KitSettingsText.shownNames`).
+    let shownName: String
     let trust: KitTrust
     let runStatsByCommandSlug: [String: KitCommandRunStats]
+    /// Each command's effects, declared and found in its code (KitEffectInference).
+    let effectsByCommandSlug: [String: KitCommandEffects]
     let elfChanges: [KitElfChange]
     let isTurnedOn: Bool
     let isBuiltIn: Bool
@@ -138,8 +207,9 @@ private struct KitSettingsEntry: Identifiable {
 private struct KitCommandCodeViewing: Identifiable {
     let id = UUID()
     let title: String
-    let fileName: String
-    let text: String
+    /// The command's own files as they are on disk (`KitLibrary.filesToView`): a Kit Spec command's command.json, code
+    /// and notes, or a format-1 command's code or COMMAND.md.
+    let files: [KitLibrary.CommandFileToView]
 }
 
 struct KitsSettingsContent: View {
@@ -186,11 +256,11 @@ struct KitsSettingsContent: View {
         SettingsSection(
             title: String(localized: "Your kits", comment: "Settings › Kits: section title."),
             caption: String(
-                localized: "Commands run without asking; screen ones need action mode. None type passwords.",
+                localized: "Commands that send, post, buy or delete ask each run; others don't.",
                 comment: "Settings › Kits: caption of Your kits."
             ),
             info: String(
-                localized: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
+                localized: "Shared by every Elf. Elfs run a kit's commands without asking each time, except ones that post publicly, send messages, spend money, delete things or change account settings: those ask you on a card every run, showing exactly what they'll use, and never offer Always allow. elfhub reads each command's code for these as well as what its kit says. Ones that act on your screen need action mode on, and none ever types a password.",
                 comment: "Settings › Kits: info of Your kits."
             ),
             trailingAccessory: AnyView(
@@ -280,22 +350,29 @@ struct KitsSettingsContent: View {
 
     private func viewCode(of command: KitCommand, in kit: Kit) {
         guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return }
-        let code = command.kind.codeFileName == nil ? nil : kitLibrary.readScript(of: commandReference)
+        let filesOnDisk = kitLibrary.filesToView(of: commandReference)
+        let shownKitName = kitEntries.first { $0.kit.slug == kit.slug }?.shownName ?? kit.name
         viewedCommandCode = KitCommandCodeViewing(
-            title: "\(kit.name) › \(command.name)",
-            fileName: code == nil ? KitCommand.fileName : (command.kind.codeFileName ?? KitCommand.scriptFileName),
-            text: code ?? command.markdown
+            title: "\(shownKitName) › \(command.name)",
+            files: filesOnDisk.isEmpty ? [KitLibrary.CommandFileToView(fileName: KitCommand.fileName, text: command.markdown)] : filesOnDisk
         )
     }
 
     private func reloadKits() {
         let turnedOffKitSlugs = kitLibrary.turnedOffKitSlugs()
         let builtInKitSlugs = Set(BuiltInKits.all.map(\.slug))
-        kitEntries = kitLibrary.readKits().map { kit in
+        let kits = kitLibrary.readKits()
+        let shownNameBySlug = KitSettingsText.shownNames(of: kits)
+        kitEntries = kits.map { kit in
             KitSettingsEntry(
                 kit: kit,
+                shownName: shownNameBySlug[kit.slug] ?? kit.name,
                 trust: kitLibrary.trust(forKitSlug: kit.slug),
                 runStatsByCommandSlug: kitLibrary.runStats(forKitSlug: kit.slug),
+                effectsByCommandSlug: Dictionary(
+                    kit.commands.map { command in (command.slug, KitEffectInference.effects(of: command, in: kit, library: kitLibrary)) },
+                    uniquingKeysWith: { first, _ in first }
+                ),
                 elfChanges: kitLibrary.elfChanges(forKitSlug: kit.slug),
                 isTurnedOn: !turnedOffKitSlugs.contains(kit.slug),
                 isBuiltIn: builtInKitSlugs.contains(kit.slug)
@@ -425,7 +502,7 @@ private struct KitSettingsRow: View {
         let checkStatus = KitSettingsText.checkStatus(trust: kitEntry.trust, isChecking: isChecking)
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                Text(kit.name)
+                Text(kitEntry.shownName)
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .foregroundColor(DS.Colors.textPrimary)
                 DSStatusBadge(text: checkStatus.badge, tone: checkStatus.tone)
@@ -494,24 +571,35 @@ private struct KitSettingsRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(kit.commands, id: \.slug) { command in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(command.signatureForIndex)
-                            .font(DS.Typography.mono(size: 11))
-                            .foregroundColor(DS.Colors.textPrimary)
-                        Text("\(command.kind.displayName) · \(KitSettingsText.runCountText(kitEntry.runStatsByCommandSlug[command.slug]))")
-                            .font(DS.Typography.interface(size: 11))
-                            .foregroundColor(DS.Colors.textTertiary)
-                        Button(command.kind.codeFileName == nil
-                               ? String(localized: "View", comment: "Settings › Kits: button that shows a command without code.")
-                               : String(localized: "View code", comment: "Settings › Kits: button that shows a command's code.")) {
-                            onViewCode(command)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(command.signatureForIndex)
+                                .font(DS.Typography.mono(size: 11))
+                                .foregroundColor(DS.Colors.textPrimary)
+                            Text("\(command.kind.displayName) · \(KitSettingsText.runCountText(kitEntry.runStatsByCommandSlug[command.slug]))")
+                                .font(DS.Typography.interface(size: 11))
+                                .foregroundColor(DS.Colors.textTertiary)
+                            Button(command.kind.codeFileName == nil
+                                   ? String(localized: "View", comment: "Settings › Kits: button that shows a command without code.")
+                                   : String(localized: "View code", comment: "Settings › Kits: button that shows a command's code.")) {
+                                onViewCode(command)
+                            }
+                                .buttonStyle(.link)
+                                .font(DS.Typography.interface(size: 11))
+                                .help("See \(command.name) as it is now")
+                                .pointerCursor()
                         }
-                            .buttonStyle(.link)
-                            .font(DS.Typography.interface(size: 11))
-                            .help("See \(command.name) as it is now")
-                            .pointerCursor()
+                        .help(command.description)
+                        if let commandEffects = kitEntry.effectsByCommandSlug[command.slug],
+                           let effectsLine = KitSettingsText.effectsLine(commandEffects) {
+                            // The ones that ask every run in the warning color, so they stand out from the rest.
+                            Text(effectsLine)
+                                .font(DS.Typography.interface(size: 11))
+                                .foregroundColor(commandEffects.highImpact.isEmpty ? DS.Colors.textTertiary : DS.Colors.warning)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .help(KitSettingsText.effectsHelpText(commandEffects) ?? "")
+                        }
                     }
-                    .help(command.description)
                 }
                 if kit.commands.isEmpty {
                     Text("No commands yet. Elfs save commands here as they work or when you ask.")
@@ -614,30 +702,36 @@ private struct KitCommandCodeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(codeViewing.title)
-                    .font(DS.Typography.interface(size: 14, weight: .semibold))
-                    .foregroundColor(DS.Colors.textPrimary)
-                Text(codeViewing.fileName)
-                    .font(DS.Typography.mono(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
+            Text(codeViewing.title)
+                .font(DS.Typography.interface(size: 14, weight: .semibold))
+                .foregroundColor(DS.Colors.textPrimary)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(codeViewing.files, id: \.fileName) { commandFile in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: commandFile.fileName)
+                                .font(DS.Typography.mono(size: 11))
+                                .foregroundColor(DS.Colors.textTertiary)
+                            ScrollView(.horizontal) {
+                                Text(verbatim: commandFile.text)
+                                    .font(DS.Typography.mono(size: 12))
+                                    .foregroundColor(DS.Colors.textPrimary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .padding(12)
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                                    .fill(DS.Colors.contrastTint.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                                    .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+                            )
+                        }
+                    }
+                }
             }
-            ScrollView([.vertical, .horizontal]) {
-                Text(verbatim: codeViewing.text)
-                    .font(DS.Typography.mono(size: 12))
-                    .foregroundColor(DS.Colors.textPrimary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(12)
-            }
-            .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                    .fill(DS.Colors.contrastTint.opacity(0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                    .stroke(DS.Colors.borderSubtle, lineWidth: 1)
-            )
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
