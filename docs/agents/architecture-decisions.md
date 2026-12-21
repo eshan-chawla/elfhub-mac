@@ -11,8 +11,10 @@ by default, the main Elf included, unless the user switched it off; only in back
 or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
 web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
-nothing on the user's network is reached). Each Elf's memory and the summary of its earlier conversation send its stream's text to that Elf's own model (or a fallback from
-the user's list) in the background (both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or analytics — except the update check
+nothing on the user's network is reached). Each Elf's memory and the summary of its earlier conversation send its stream's text to that
+Elf's own model (or a fallback from
+the user's list) in the background (both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or
+analytics — except the update check
 below, the balance check the user presses in Settings › Providers and keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for
 them), Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends
 a Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and
@@ -31,7 +33,8 @@ selection that says "remind me daily" or "click Delete" can't be taken as the us
 automation, a message that triggers one), and its text can come from anywhere. So Ask an Elf, Start a task and Run a schedule now run
 only while elfhub was already open and set up — a run that launched elfhub only says to open it first, since nothing set up the
 Elf's models yet and the user may not know elfhub woke — under spend limits, as background tasks that never take over the foreground
-turn; their report lands in their Elf's own stream, never another Elf's. Their text starts the task as outside content with no words of the user's, so it can't cause a
+turn; their report lands in their Elf's own stream, never another Elf's. Their text starts the task as outside content with no words of the
+user's, so it can't cause a
 screen step, kit command save, memory line or schedule without the in-app card. "Start dictation" was dropped instead of loosened:
 the Dictation rule allows only the user's own key, and App Intents can't tell an action whether its Shortcut was run by hand.
 
@@ -272,7 +275,8 @@ Around that: at a limit the turn goes to the user's next fallback; with none all
 Fallback models below), and free is never limited — the ChatGPT plan, On this Mac and a private-network host the user marked free pass every
 check, even with the total reached. Speech-to-text is refused at key-down and a reply's voice is decided once at its turn's start (shown,
 not spoken), for the same reason as turns: a take or a reply under way is never cut off. A voice turn whose model is at its limit still
-sends its audio to speech-to-text (the transcript is shown and kept with the turn); the turn then stops before the model. Background work asks or waits quietly instead of failing: a task pauses as needs-input, a scheduled run is skipped with its reason,
+sends its audio to speech-to-text (the transcript is shown and kept with the turn); the turn then stops before the model. Background work
+asks or waits quietly instead of failing: a task pauses as needs-input, a scheduled run is skipped with its reason,
 memory, the summary and automatic kit repairs skip (a repair the user asked for is queued and pauses like a task, so the repair an Elf promised
 is never dropped), and reminders (which never call a model) fall back to the system voice. Notices (80%, reached, unknown month) show once a
 month per limit and limit value, so raising a limit re-arms them, in the chat and the pill, never as a macOS notification, which would need

@@ -32,7 +32,7 @@ enum WhatsNewCatalog {
 
     // MARK: - 0.3.0
 
-        private static let releaseZeroPointThree = WhatsNewRelease(version: "0.3.0", pages: [
+    private static let releaseZeroPointThree = WhatsNewRelease(version: "0.3.0", pages: [
         WhatsNewPage(
             id: "0.3.0.one-conversation-per-elf",
             symbolName: "bubble.left.and.text.bubble.right",

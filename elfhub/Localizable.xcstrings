@@ -8236,23 +8236,6 @@
         }
       }
     },
-    "Also answers to: %@" : {
-      "comment" : "Elf import preview: the Elf's other names.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "También responde a: %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "इन नामों से भी जवाब देता है: %@"
-          }
-        }
-      }
-    },
     "Also for models on this Mac or your network" : {
       "comment" : "Settings › Models: toggle under a cloud fallback.",
       "localizations" : {
@@ -13683,7 +13666,7 @@
       }
     },
     "Couldn't add that Elf" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Shown by ElfSwitcher in ElfSwitcherViews.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -27156,19 +27139,19 @@
         }
       }
     },
-    "Not its notes about the person who made it: your Elfs share your main Elf's notes about you" : {
+    "Not its notes about the person who made it: it starts with no notes about you and keeps its own" : {
       "comment" : "Elf import preview: the .elf's user.md is left out.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin sus notas sobre quien lo creó: tus Elfs comparten las notas de tu Elf principal sobre ti"
+            "value" : "Sin sus notas sobre quien lo creó: empieza sin notas sobre ti y guarda las suyas"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "इसे बनाने वाले व्यक्ति के बारे में इसके नोट्स नहीं: आपके Elfs आपके बारे में मुख्य Elf के नोट्स साझा करते हैं"
+            "value" : "इसे बनाने वाले व्यक्ति के बारे में इसके नोट्स नहीं: यह आपके बारे में बिना नोट्स के शुरू होता है और अपने नोट्स खुद रखता है"
           }
         }
       }
@@ -27395,7 +27378,7 @@
       }
     },
     "Not updated: %@" : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
+      "comment" : "Shown by ElfMemoryKeeperStatus in ElfProfileSheet.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -27945,7 +27928,7 @@
       }
     },
     "OK" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Shown by ElfSwitcher in ElfSwitcherViews.swift, MainAppView.swift and ModelLayerComponents.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -29935,6 +29918,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "दूसरे नाम जिन पर यह जवाब देता है, कॉमा से अलग (वैकल्पिक)"
+          }
+        }
+      }
+    },
+    "Other names: %@" : {
+      "comment" : "Elf import preview: the Elf's other names, as kept in its profile.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros nombres: %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दूसरे नाम: %@"
           }
         }
       }
@@ -35303,7 +35303,7 @@
       }
     },
     "Settings…" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Shown by OpenSettingsMenuItem in elfhubApp.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -43407,7 +43407,7 @@
       }
     },
     "Turn on" : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
+      "comment" : "Shown by ElfMemoryKeeperStatus in ElfProfileSheet.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {

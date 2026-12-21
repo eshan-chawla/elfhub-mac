@@ -76,7 +76,7 @@ struct SettingsTextLengthTests {
         "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset.",
         "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
         "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once.",
-                // Elf streams: every Elf answers for itself now, so the report row, the memory row and the folders line say so
+        // Elf streams: every Elf answers for itself now, so the report row, the memory row and the folders line say so
         // (the main Elf no longer speaks for the others, and an Elf's settings are in its profile, not a page).
         "When the Elf you're talking to finishes a task (or has a question) and you're not busy, it says so. Another Elf's report waits in its own conversation, with a badge and a notification. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
         "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
@@ -91,7 +91,7 @@ struct SettingsTextLengthTests {
         "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
         "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
         "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
-                "Half an hour after a conversation goes quiet, each Elf sends that part to its own model once to update its notes about you (\u{FFFC}), so later turns know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed in the Elf's profile, with Undo.",
+        "Half an hour after a conversation goes quiet, each Elf sends that part to its own model once to update its notes about you (\u{FFFC}), so later turns know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed in the Elf's profile, with Undo.",
         "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
         "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
         "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default.",

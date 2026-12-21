@@ -16,7 +16,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
 - **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat; new chat and a chat, still read but
-  only bringing the window forward; an Elf; a Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
+  only bringing the window forward; an Elf; a Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed
+  grammar, no query, fragment, user, port or
   percent escape, one path part, ≤ 512 characters), `linkURL(for:)` (writes a destination's link), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
   window forward, show a section, select an Elf when switching is allowed). It never sends, runs or changes anything.
 - **`AskElfhubService.swift`** (~150 lines) — Services › Ask elfhub: `ServicesQuote` (the composer text a selection becomes, `> ` lines
@@ -195,7 +196,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending consent card; under More: steps per task, speak updates,
   show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits (`KitsSettingsContent`,
   KitsSettingsView.swift); Controls — input mode, keys, live captions, task reports; Privacy and permissions — macOS permissions, chats
-  (incl. "Summarize earlier conversation" and Delete all chats) and memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces
+  (incl. "Summarize earlier conversation" and Delete all chats) and memory, screenshots (personal numbers, private websites, blocked apps),
+  action log, run traces
   (`RunTraceStorageSettingsSection`: Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete
   buttons are red-labelled and set apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets
   `usesSettingsListStyle`; one `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components;
@@ -1128,7 +1130,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
   tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks. Sessions: `continueTask` (a
   finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the words typed into Continue… in the
-  profile's Background work, the user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
+  profile's Background work, the user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while
+  its run is still closing),
   `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
   A run whose tool parked an effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and
   `answerEffectApproval` carries out exactly the parked request when the user answers on the card, saving the task first with the card
@@ -1145,7 +1148,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on its
   change events; "Undo last change"; a unique id per drawn section).
 - **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
-  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the task row's answer field) and `ChatTaskResultPageCard`
+  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page),
+  `ElfResultPageQuestionView` (the parked question with the task row's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, a "Working on it in the background" line with Stop while it hasn't finished,
   question, page).
 - **`ElfEffectApproval.swift`** (~790 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's

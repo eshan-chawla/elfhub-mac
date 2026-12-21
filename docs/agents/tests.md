@@ -28,7 +28,8 @@ One entry per test file, with what it covers.
   its full second from its bytes, ADTS told from MP3, non-audio left out; the folder beside the reply in its stream;
   "Save chats" off writes nothing and replays from memory; clearing the history deletes its lessons and lets go of held ones, and
   forgetting a stream kept only in memory forgets its; removing one leaves nothing on disk; a deleted reply's lesson isn't kept and
-  says so; the total cap; a message saved before lessons still reads; only the lesson's own file names decoded or read; replay whole before playing, marks drawn as their sentences are said with the kept clips, a sentence waiting for its
+  says so; the total cap; a message saved before lessons still reads; only the lesson's own file names decoded or read; replay whole before
+  playing, marks drawn as their sentences are said with the kept clips, a sentence waiting for its
   clip to finish (an early clip waiting for the stored time, a clip that can't start or never says so not holding it), the next clip
   prepared ahead, clips played with their file type, pause, stop, silent replay by timing, Reduce Motion whole at the sentence's
   start, a new run identifier per play from the start, a mark whose words weren't said whole at once, a repeated sentence its own
@@ -767,7 +768,8 @@ One entry per test file, with what it covers.
   call marks needs sign-in; imported Elfs off and a switched-off Elf's approved call doesn't run; non-object arguments refused; the
   R6 review fixes: a server's error words fenced and marking the turn, version lists cut to five safe names, a timed-out or stopped
   call "may have happened" and logged uncertain, enum values kept only when few short and plain, descriptions cut at 1,000, the
-  24,000-character budget and its left-out note, on for every Elf the user made and off for an imported one, Always allow pinned to the tool's fingerprint and dropped
+  24,000-character budget and its left-out note, on for every Elf the user made and off for an imported one, Always allow pinned to the
+  tool's fingerprint and dropped
   at a Refresh that changed it, an unreadable Connectors.json kept aside and never written over (copied once, a failed copy not claimed, Start over deleting the
   lost servers' Keychain items), a tool's title in its fingerprint, an Always allow without a fingerprint needing review, a loaded
   http address turned off, the
@@ -1135,7 +1137,8 @@ One entry per test file, with what it covers.
 - `ChatAttachmentStoreTests` (a saved stream's files kept beside their question by name and back after a relaunch, an unsaved one's only
   in memory, deleting a question or clearing the history deletes them, older and unreadable attachment lists, the history names files
   but never carries their content, delivery notes; a pending image's thumbnail made once at intake, chips asking the disk once per
-  file, a kept image's thumbnail made off the main thread, forgetting a stream's files forgets their thumbnails; "Try again" with a file no longer kept sends nothing, says so and never overwrites the
+  file, a kept image's thumbnail made off the main thread, forgetting a stream's files forgets their thumbnails; "Try again" with a file no
+  longer kept sends nothing, says so and never overwrites the
   composer's words; delivery notes decided for a turn kept when it fails or is stopped; a reply card names an attachment only as
   `attachment:` and its exact name, only one of its own stream's (another stream's never), never by a path or folder, a shared name shows as text, a kept-in-
   memory picture resolves from memory, a runnable one only shows in Finder,

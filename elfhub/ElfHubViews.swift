@@ -1888,13 +1888,13 @@ struct ElfImportPreviewSheet: View {
                 ))
                 if importPreview.includesProfile {
                     previewLine(String(
-                        localized: "Not its notes about the person who made it: your Elfs share your main Elf's notes about you",
+                        localized: "Not its notes about the person who made it: it starts with no notes about you and keeps its own",
                         comment: "Elf import preview: the .elf's user.md is left out."
                     ))
                 }
                 if !importPreview.configuration.identity.aliases.isEmpty {
                     let aliasList = importPreview.configuration.identity.aliases.prefix(ElfNameRules.maximumAliasCount).joined(separator: ", ")
-                    previewLine(String(localized: "Also answers to: \(aliasList)", comment: "Elf import preview: the Elf's other names."))
+                    previewLine(String(localized: "Other names: \(aliasList)", comment: "Elf import preview: the Elf's other names, as kept in its profile."))
                 }
                 previewLine(String(
                     localized: "The web and folder access start off; you choose them in its profile",

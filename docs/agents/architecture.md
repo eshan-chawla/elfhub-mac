@@ -40,11 +40,13 @@
   every visit; never a row that can show a warning or a setup step). (6) Warnings, button titles, editor panels, sheets, tooltips,
   onboarding and the Elf profile's cards (`ElfHubViews.swift`) are exempt. (7) Custom rows show their detail through `SettingsRowDetail`.
   `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
-  onboarding and the Elf profile's `ElfHubViews.swift`) for the whole app, strictly: any over-long text fails, with no per-file allowance left; it also fails if a
+  onboarding and the Elf profile's `ElfHubViews.swift`) for the whole app, strictly: any over-long text fails, with no per-file allowance
+  left; it also fails if a
   counted component or label is renamed or no longer found (every key of `limitsByComponentAndLabel` must have a scanned text), and
   `explanationsThatMustSurvive` pins every long explanation word for word. Privacy and permissions follows it too: each disclosure row (chat
   history, screenshots, the conversation summary, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
-  on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (the memory row is shared with onboarding, which shows the same short line and ⓘ).
+  on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (the memory row is shared with
+  onboarding, which shows the same short line and ⓘ).
   General and Tools and capabilities follow it: Tour and Onboarding sit under General's More; Tools' Acting on your screen shows the
   chosen
   "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
@@ -105,7 +107,8 @@
   Dictate take changed it; the text stays in memory), and a background task ("In the background, find three facts about otters."; done
   when a task from the tour's stream reports). The chat demos happen in the tour's own stream (`ElfStreamLibrary.temporaryStore()`,
   in memory only, never an Elf's, never listed or searched; the real `TextChatView` under the card; a tour turn's `recall_conversation`
-  searches only it, `RecallConversationTool.streamToSearch`). The introduction says the demos use a few tokens through the user's services and spend limits and that
+  searches only it, `RecallConversationTool.streamToSearch`). The introduction says the demos use a few tokens through the user's services
+  and spend limits and that
   the tour can be left at any step. Its stream opens only while no reply streams: else the introduction says "Finish or stop the
   reply first." A demo whose feature isn't set up (`GuidedTourSetupFacts`: asking about the screen
   needs a model that sees and Screen Recording — a model without tools points with tags; the step needs a model with tools, a model that
@@ -139,7 +142,8 @@
   row). Settings › General and Support reopen a release from page 1; such a walk, paused, stays the row though its release was seen,
   until a newer release waits. The test host uses a
   throwaway suite, and a 0.0.0 build with the published bundle id writes no records. What's new never sends anything: Try it only puts
-  its (English) example in the composer of the stream on screen (after any words typed there), unsent; other buttons open a Settings page, an elfhub link or the tour, and setup steps
+  its (English) example in the composer of the stream on screen (after any words typed there), unsent; other buttons open a Settings page,
+  an elfhub link or the tour, and setup steps
   (the app language, reloading the browser extension) sit inline on their page. Previews (Developer mode) record neither seen nor progress.
 - **Release checklist: What's new**: every release from 0.3.0 (`WhatsNewCatalog.firstVersionWithWhatsNew`) either adds a
   `WhatsNewRelease` to `WhatsNewCatalog.releases` (newest last; about seven pages drawn from its release notes, at most
@@ -350,7 +354,8 @@
   watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't change
   isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a cancel,
   silently, except that "Update memory now" pressed at a limit shows "Not updated: …" with the reason on the memory card
-  (`updateNowStopReason`, cleared by the next press). The conversation summary (`ElfStreamSummarizer`) returns quietly and leaves the summary as it was. A kit check returns
+  (`updateNowStopReason`, cleared by the next press). The conversation summary (`ElfStreamSummarizer`) returns quietly and leaves the
+  summary as it was. A kit check returns
   `.couldNotCheck` with the error's `shortReason` as a sentence (`KitAuditor`). An automatic kit repair (learning on) isn't asked for when
   the repairing Elf's worker setup is stopped (`KitRepairQueue.isHeldBackAtSpendLimit`, asked by the kit tools' `requestRepair` closure
   and again by `CompanionManager.startKitRepair`): no activity line or sentence promises it, the gate's reached notice is the only word,
@@ -494,7 +499,8 @@
   for it, `LanguageModelTurnRouting.activeConfiguration`), and `selection(primary:requirement:excludingConfigurationIdentifiers:)` runs
   `LanguageModelFallbackChain.select` with the store's readiness, cooldowns and quiet spend-limit checks.
   `configurationForNextTurn(preferredConfigurationIdentifier:requirement:)` is its answering model, used by turns, memory, the conversation
-  summary (`languageModelProviderForConversationSummary`, the Elf's own model first), kit checks and Dictate cleanup. Background work picks once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
+  summary (`languageModelProviderForConversationSummary`, the Elf's own model first), kit checks and Dictate cleanup. Background work picks
+  once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
   `.callsTools` pick when it answers with tools, else the main one's), and never moves mid-run; its screen agent is picked afresh for each
   sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`).
   **The screen agent** of a turn is picked the same way, afresh as each sub-task is prepared (`makeScreenWorkForTurn`'s
@@ -826,7 +832,8 @@
 - **The elf (home folder, soul, profile, skills, config)**: the agent is an *elf* (`Elf…` types). Each elf has a home folder,
   `~/Library/Application Support/elfhub/Elfs/<id>/` (the unit-test host's `CompanionManager` gets a throwaway one,
   `elfsDirectoryForThisProcess`, so test runs never create, move or change the real Elfs — and the chat store and action log default to
-  throwaway folders there too, `CompanionManager.isRunningUnitTests`, since a throwaway roster would otherwise touch the real Elfs; 0.0.1 called it `Elves/`; `ElfsFolderMigration` moves that folder whole to `Elfs/` once, from
+  throwaway folders there too, `CompanionManager.isRunningUnitTests`, since a throwaway roster would otherwise touch the real Elfs; 0.0.1
+  called it `Elves/`; `ElfsFolderMigration` moves that folder whole to `Elfs/` once, from
   `ElfManager.init`, before the roster is first read — if both exist, `Elfs/` is kept and `Elves/` left untouched; nothing stores
   absolute paths into it, so Undo, tasks and streams keep working) (the main elf is always `main`, shared by every build like streams are;
   more Elfs live side by side, each in its own folder named from its name, `ElfManager` keeps the roster, `ElfEditor` edits one elf),
@@ -841,7 +848,8 @@
   launch with Elf profiles, `MainElfNotesCopy.copyMainElfNotesOnce` (UserDefaults `sideElfsGotMainMemoryCopy`, set once every step
   worked) copies the main Elf's notes without the keeper's source comments, through `ElfChangeLog`, to each other Elf that has no
   user.md and isn't imported, and marks an unmarked Elf whose saved web switch is off as imported (every import was saved with it off),
-  so an Elf made here with its web off is held to the stricter rules), `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`,
+  so an Elf made here with its web off is held to the stricter rules), `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes
+  layout: YAML frontmatter `name`,
   `description`, other keys kept verbatim, then a markdown body — working knowledge; Hermes skill folders can be dropped in; the
   phase-1 single-file `skills/*.md` are moved into folders once per elf by `migrateLegacySkillFilesIfNeeded`, marked done in
   `.elfhub/legacy-skills-migrated`), `files/` (its own files), `access.json` (this Mac's folder grants, never exported) and `.elfhub/`
@@ -944,7 +952,8 @@
   (`ElfTaskSessionMessage.usersOwnWords`, never shown to a model), journals `followUpAdded`, clears `result`, `failureReason`,
   `pendingQuestion` and any screen grant, sets `reportedToUser` false, gives a fresh 80,000-output-token allowance from
   `outputTokensAtLastContinuation` (lifetime totals stay; Details reads "1,200 of 80,000 output tokens since the last follow-up
-  (31,200 in all)"), replaces the main Elf's context when new context is given, records the follow-up's conversation as where it reports (`originConversationIdentifier`, kept when
+  (31,200 in all)"), replaces the main Elf's context when new context is given, records the follow-up's conversation as where it reports
+  (`originConversationIdentifier`, kept when
   continued without one; the report itself always lands in its Elf's stream), and starts what has room. Where the task came from never changes (`origin`,
   `wasAssignedByMainElf`), and a schedule's continued run starts even when that schedule was paused since (it has started before).
   A run's `userUtterance` is `ElfTaskScheduler.wordsThatCountAsTheUsersOwn(in:)`: the instruction and each follow-up's
@@ -984,14 +993,16 @@
   needed the user's yes still does." Steering never changes `wordsThatCountAsTheUsersOwn` (so no host, skill or schedule unlocks),
   `screenGrantedAt`, `usedResources`, the tools offered or a parked question; a background run's screen consent judges no user words
   (`ScreenWorkForTurn(userWords: "")`), so no card or yes is skipped. `ElfStatusBlock.update(recentlyEndedTasks:)` lists the
-  answering Elf's own sessions (never another Elf's) that `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not repairs, newest 10; one not yet told is listed
+  answering Elf's own sessions (never another Elf's) that `recentlyEndedSessions(among:now:)` picks (finished in the last 24 hours, not
+  repairs, newest 10; one not yet told is listed
   too, beside its news line, which carries "(task 3f2a9c1e)" as well) as
   "- task 3f2a9c1e · Juniper · "title"": a title whose instruction was marked (`outsideContentInTitle`; a file from before sessions:
   the task's mark) is shown in «» with a note only in the stream it came from (`currentConversationIdentifier`, the turn's stream, passed
   through the pipeline's `elfStatusProvider`), whose session is marked already; anywhere else it's "- task 3f2a9c1e · Juniper" with no
   title. Every other line follows the same rule (`ElfStatusBlock.titleShown(for:inConversation:)`): still working, asking, finished and
   couldn't finish name such a task "task 3f2a9c1e" outside its stream, and continue_task's chat note says "Juniper carries on with task
-  3f2a9c1e" unless the turn is in the stream the session came from. A title never sets `carriesElfWrittenText` or adds marks to the turn: only news does. Every foreground prompt adds
+  3f2a9c1e" unless the turn is in the stream the session came from. A title never sets `carriesElfWrittenText` or adds marks to the turn:
+  only news does. Every foreground prompt adds
   `ElfPromptAssembler.followUpRule` ("a follow-up to earlier work (a session listed in [elfhub status]) → continue_task with its id;
   new work → start_background_task."; not for tag models, which have no continue tag).
   `start_background_task` always starts a new session. Sessions age from `lastActivityAt`:
@@ -1073,7 +1084,8 @@
   (`instructionAddsAnAddressRefusal`). The refusal asks the model to have the user say it in their own words ("research hotels in
   Porto"), never to offer. An Elf on a model without tools hands off with
   `[BACKGROUND_TASK:what to do]` (`…WithTaskTags`, `ElfPromptContext.handsOffWithTaskTags`: only when the user asks outright, since
-  its notes are in its prompt, `handOffTagOnlyWhenAskedOutright`; the retired `[ASSIGN_TASK]` is still taken out of a reply); a refused tag adds one line to the reply (`CompanionTurnPipeline.runElfTags`,
+  its notes are in its prompt, `handOffTagOnlyWhenAskedOutright`; the retired `[ASSIGN_TASK]` is still taken out of a reply); a refused tag
+  adds one line to the reply (`CompanionTurnPipeline.runElfTags`,
   `ElfToolTags.lineWhenAHandOffIsRefused`, each refusal for the model said in plain words for the user). Neither tool's result goes
   back to the model, so a hand-off takes one round (the round cap is unchanged). Every hand-off (`start_background_task`) takes
   `CompanionManager
@@ -1086,7 +1098,8 @@
   (`webOrFoldersRuleForWorkers`). Page watches read pages for the
   schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
   user.md: the file tools refuse it for a `.task` origin with "user.md is kept by you in conversation with the user; write what you
-  found under files/ and mention it in your summary." (`ElfFileTools.userNotesRefusalForBackgroundSessions`) Elfs with the web on use `ElfWebTools` in background sessions and, for folders the user
+  found under files/ and mention it in your summary." (`ElfFileTools.userNotesRefusalForBackgroundSessions`) Elfs with the web on use
+  `ElfWebTools` in background sessions and, for folders the user
   granted, `ElfFolderTools` Outside text in tool results (fetch_page (its title inside, one line of at most 200 characters:
   `UntrustedContentFence.singleLineTitle`, also used by inspect_page), web_search, kit output, inspect_page (with its title and
   address), read_file except `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random
@@ -1121,8 +1134,10 @@
   checked against freshly read notes; the session counts as folded only once every window answered. A session is dated by its last
   message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again.
   The model replies with JSON of lines to add and remove, each with a quote (`MainElfMemoryProposal`); code keeps a change only under these
-  rules (`MainElfMemoryChangeValidator`): the quote has at least three words or twelve characters (punctuation doesn't count); it appears in order, as whole words, in one of the user's own messages of that session, never the Elf's, and never one from the session's first
-  turn that read outside content on (`MainElfMemoryChat.messageIdentifiersFromOutsideContentOn`: still read as context, never quoted); a message over 2,000 characters backs no quote (it
+  rules (`MainElfMemoryChangeValidator`): the quote has at least three words or twelve characters (punctuation doesn't count); it appears in
+  order, as whole words, in one of the user's own messages of that session, never the Elf's, and never one from the session's first
+  turn that read outside content on (`MainElfMemoryChat.messageIdentifiersFromOutsideContentOn`: still read as context, never quoted); a
+  message over 2,000 characters backs no quote (it
   is pasted material); an addition's fact shares a word with that message, ignoring everyday words such as "is" and "this" (words of four or
   more characters match when one starts the other; removals are exempt); and neither the fact nor the quote holds a key, token, password or
   PIN with its value, card, health or insurance number, any other run of seven or more digits (dates and year ranges aside), email or phone
@@ -1167,7 +1182,8 @@
   only and only with notes on, never a task): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note",
   "keep in mind"…) in the user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three
   words or twelve characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no
-  word with the message, and, when this turn read a page, a file, the screen or a recalled marked turn, or an earlier turn of the session did, keeps only a fact whose
+  word with the message, and, when this turn read a page, a file, the screen or a recalled marked turn, or an earlier turn of the session
+  did, keeps only a fact whose
   every word (bar articles, "and", "it", "its", prepositions and forms of be, have and do, so negations and pronouns must be the user's) is
   the user's message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes one
   sourced line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about`
@@ -1257,9 +1273,11 @@
   loaded window's copy), and every later turn of that session gets `ElfToolContext.chatHasReadOutsideContent`
   (`CompanionTurnPipeline.turnToolContext`, read through `currentSessionHasReadOutsideContent`, which counts a mark not yet written, a
   stream it can't name or a store it can't read as marked), since what was read stays in the history the model sees. A new session
-  (30 quiet minutes, a relaunch) starts unmarked, and only clean turns carry across (Streams). Only the schedule tool and `remember` read that field: it never goes into
+  (30 quiet minutes, a relaunch) starts unmarked, and only clean turns carry across (Streams). Only the schedule tool and `remember` read
+  that field: it never goes into
   `influencedBy`, so `start_background_task` takes a "yes" to an offer and the change log marks a write as steered only when that turn read
-  something. After outside content, and always for an Elf imported from a .elf file (`wasImportedFromElfFile`: its soul and skills are someone else's text in each of
+  something. After outside content, and always for an Elf imported from a .elf file (`wasImportedFromElfFile`: its soul and skills are
+  someone else's text in each of
   its prompts), create needs an outright word (remind, reminder, schedule, daily, weekly, weekdays, everyday, nightly, a plural weekday
   like "mondays", or every/each followed by day, morning, afternoon, evening, night, week, weekday or a weekday; for a watch, watch
   wording with the address or file name too) — a time alone ("I need it for Monday") never does — and pause/resume/delete/run_now need
@@ -1305,7 +1323,8 @@
   empty page reports its summary as before. What a run didn't carry out (an effect refused on its card, or one that may have
   happened) is kept apart in `ElfTask.notCarriedOutNote` as well as added to the summary, and said after the page's wording ("…
   On its page: changed prices. Not done, as you chose: …"). The page shows on the Scheduled card ("Page", `ElfScheduleRow`, once it has run), under
-  each scheduled run's report in the stream (`ChatTaskResultPageCard`) and in the run's row in the profile's Background work. `ElfScheduleStore.delete` removes the
+  each scheduled run's report in the stream (`ChatTaskResultPageCard`) and in the run's row in the profile's Background work.
+  `ElfScheduleStore.delete` removes the
   page and its whole history; a write or Undo needs the schedule's record (`ElfHome.resultPageOwnerExists`), so a run still working
   after a delete can't write it back. A run's own task page is never made, and deleting a run leaves its schedule's page.
   **The Morning brief** (W6, `ElfMorningBrief.swift`): the main Elf's Scheduled card (its profile's Schedules) has "Morning brief…" beside Add…, which opens
@@ -1391,12 +1410,14 @@
   background task it asks for starts only as after any outside content (no code hands it off), and the pipeline's `runTurn(quotesOutsideText:)`
   gives the model the whole message but judges only the user's own words (`ServicesQuote.usersOwnWords`: every line starting with
   `>` left out) — the screen agent's consent words, the kit offer, skill saving and the tools' `userUtterance`
-  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.sharedText`), and a waiting action is never answered by such a message (Send shows Stop while a reply runs: `canSendDraft`). The memory keeper
+  (`turnToolContext(userMessageQuotesOutsideText:)`, whose `influencedBy` gets `.sharedText`), and a waiting action is never answered by
+  such a message (Send shows Stop while a reply runs: `canSendDraft`). The memory keeper
   leaves the quoted lines out of messages saved with `quotesOutsideText` (`MainElfMemoryPlanner.usersOwnMessages`); the user's own
   Markdown quotes in other messages count. Addresses in the quote aren't ones the user gave, so
   fetch_page doesn't open them unless the user writes them.
 - **Shortcuts** (`ElfhubAppIntents.swift`, `ElfhubShortcutActions.swift`): three App Intents in the app target — **Ask an Elf** (an
-  optional Elf — "Leave empty for the Elf you have selected in elfhub." —, else the selected Elf, the main one if it is gone, and text; returns the answer), **Start a task** (an optional Elf and an instruction; returns that it
+  optional Elf — "Leave empty for the Elf you have selected in elfhub." —, else the selected Elf, the main one if it is gone, and text;
+  returns the answer), **Start a task** (an optional Elf and an instruction; returns that it
   started) and **Run a schedule now** (a schedule; `ElfScheduleRunner.runNow`, as the schedule runs on time) — with Elf and schedule
   pickers (`ShortcutElfEntity`, `ShortcutScheduleEntity` and their `EntityQuery`s). The intents only pass their values to
   `CompanionManager.shortcutActions`. They need no Info.plist key or entitlement (Xcode extracts `Metadata.appintents` at build time),
@@ -1420,7 +1441,8 @@
   comes through `request_screen` and the user's yes with no consent words. Its run reports in that Elf's own stream (the Elf it named,
   else the selected one; the selection never changes): `TextChatViewModel.conversationIdentifierForShortcutRun` and
   `recordShortcutRunStarted` add a "… is working on" bubble and mark the session (`.sharedText`); the usual task report follows there
-  (`appendTaskReport(_:for:)`, which marks the session with the task's marks and `.sharedText`), never in another Elf's stream. Ask an Elf polls the task (every 0.25 s, up to 20 s: Apple documents around 30 s for an
+  (`appendTaskReport(_:for:)`, which marks the session with the task's marks and `.sharedText`), never in another Elf's stream. Ask an Elf
+  polls the task (every 0.25 s, up to 20 s: Apple documents around 30 s for an
   action, `IntentCancellationReason.timeout`, and Siri may stop sooner; a cancelled Shortcut stops the wait at once) and returns its
   summary, failure, question ("Answer in elfhub.") or, past the wait, where the answer will appear. Run a schedule now refuses a paused
   schedule ("“X” is paused.") and leaves paused ones out of its picker (a Shortcut already set to one still finds it, to say so);
@@ -1487,8 +1509,10 @@
   (`TextChatViewModel.reveal`); Esc or clearing the field closes it. **Deleting**: a message (with its attachments and lesson), Clear
   history in the profile (all, or older than a day, a week or a month, `ElfStreamStore.clearHistory(olderThan:)`, `ElfHistoryClearing`;
   refused while a reply runs, the live session and its mark kept), Delete all chats in Settings (`ElfStreamLibrary.clearEveryStream`,
-  `TextChatViewModel.clearEveryElfsHistory`: every Streams folder, also of Elfs off the roster and whatever Save chats is set to; its
-  button disabled while a reply runs) and deleting an Elf (`removeStream(ofDeletedElfWithIdentifier:)`, the store closed first; a late
+  `TextChatViewModel.clearEveryElfsHistory`: every stream emptied whatever Save chats is set to — a store open this launch cleared
+  through itself (rows, search index, summary, attachment and lesson folders), then every folder under Streams whose stream isn't
+  open on its file (an Elf off the roster, every Elf while Save chats is off, a newer elfhub's file) removed whole; its button
+  disabled while a reply runs) and deleting an Elf (`removeStream(ofDeletedElfWithIdentifier:)`, the store closed first; a late
   report never recreates it). **Elfs as profiles**: every Elf has exactly one stream; a turn writes into the stream of the Elf that
   answers (`beginExchange`); unselected Elfs keep running and their reports land in their own stream.
   Typed and spoken turns are recorded through the same
@@ -1534,7 +1558,8 @@
   the playback ran out, `.stopped` from `StreamingSpeechPlayer.stop()` — push-to-talk, Esc, hands-free speech, the voice switched off —
   or the next utterance starting). `CompanionManager` puts it
   on `TurnResult.replySpeechRecording`. `TextChatViewModel.completeExchange` holds both (`ReplyLessonMaterial`) in memory for the
-  last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the reply, clearing the history or leaving the tour lets them go; nothing is held after a relaunch.
+  last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the reply, clearing the history or leaving the tour lets them
+  go; nothing is held after a relaunch.
   The automatic keep and the button both wait for the reply's voice to end (`ReplyLessonOffer.waitingForSpeech`;
   `ReplySpeechRecording.addFinishedHandler`); the automatic keep only for `.saidThrough` and never after `wasStoppedByUser`, while the
   button still keeps a stopped reply. Each lesson stores a title — the user's own words that led to the reply (a Services
@@ -1599,7 +1624,8 @@
   Bringing lessons back (`SavedLessonIndex.swift`): before a turn, `CompanionTurnPipeline.lessonsOfferedForTurn` gives the user's own
   foreground turns (any Elf, hands-free sentences included, a model that calls tools; never a background task, scheduled or
   Shortcut run) the lessons of the answering Elf's own stream (`TextChatViewModel.lessonCatalog(forSpeakingElfIdentifier:)`, read from
-  its store's `messagesWithKeptLessons()`, so a lesson outside the loaded page counts; a deleted reply's are gone). Code picks at most 3 whose title shares a meaningful word or an
+  its store's `messagesWithKeptLessons()`, so a lesson outside the loaded page counts; a deleted reply's are gone). Code picks at most 3
+  whose title shares a meaningful word or an
   inflection with the user's own words (`SavedLessonIndex.matchingEntries`: everyday and "show me again" words ignored; lessons on
   the app in front first, then the newest) and adds after the user's words a section (`promptSection`) listing id, title, app and
   date only, fenced as content, with when to use them — never a sentence or the screenshot; no section when none match. The
@@ -2129,7 +2155,8 @@
   and ends the run; the scheduler parks the task (`pendingEffectApproval`, the existing needs-input path, before any `finish_task` of the
   same round) and posts "<Elf> needs your OK" with a fixed body, never the plain words or payload
   (`ElfNotificationPolicy.notification(forApprovalCardOf:)`); it waits with no time limit, across relaunches. A parked card is answered
-  only by its buttons (on the task's row in the profile's Background work or in its Elf's stream): `ElfTaskScheduler.answerEffectApproval` saves the task with the
+  only by its buttons (on the task's row in the profile's Background work or in its Elf's stream): `ElfTaskScheduler.answerEffectApproval`
+  saves the task with the
   card gone and `effectBeingCarriedOut` set before the performer runs (so concurrent answers run it once), carries out exactly the parked
   request, then queues the task with the result as its answer; a relaunch that finds the marker asks the user to check, since it may have
   happened, and never offers the card again; a stop meanwhile says it may have happened, then records what came of it. Don't allow runs
@@ -2238,7 +2265,8 @@
   bytes and the redirect delegate stay off the main actor). `ConnectorTools.tools(services:gate:elf:)` makes one `ConnectorToolCallTool` per listed tool
   of each server whose address passes the rule (`ConnectorServer.addressProblem`), for an Elf whose switch is on
   (`isConnectorsEnabled(elfWasImportedFromElfFile:)`: nil = on for every Elf the user made, off for an imported one,
-  `wasImportedFromElfFile`; the profile's "Can use your connectors"), in server order within 24,000 characters a turn (`toolsWithinTheBudget`; the last tool kept says "N more tools from
+  `wasImportedFromElfFile`; the profile's "Can use your connectors"), in server order within 24,000 characters a turn
+  (`toolsWithinTheBudget`; the last tool kept says "N more tools from
   <server> left out"), named `<server>__<tool>` (`ConnectorToolNaming`: `[A-Za-z0-9_-]`, ≤ 64, a letter first, a clash suffixed with
   `shortHash` of the server's id, then of the id and tool name), its name, title and description (≤ 1,000 characters) inside
   `UntrustedContentFence`, and only the provider's schema from `ConnectorSchemaForModel.sanitized` (an enum kept only with ≤ 20 values

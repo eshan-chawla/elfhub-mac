@@ -658,7 +658,7 @@ final class GuidedTutorialController: ObservableObject {
         isActive = false
     }
 
-        /// Close tour, after the last demo: nothing is cancelled (tasks the tour
+    /// Close tour, after the last demo: nothing is cancelled (tasks the tour
     /// started keep running), the stream from before comes back, the tour's
     /// throwaway stream is discarded, and the progress is forgotten.
     func finishTour() {
