@@ -14,7 +14,11 @@
 //   - page code that may press or change its page (KitPageCodeRules) and
 //     names a control by a high-impact word: a text it compares, an
 //     aria-label, title, value, name or alt in a selector, a regular
-//     expression's words. Send words (WebCommitmentConsent's, several
+//     expression's words, or the words of a control's class, id or test id
+//     (`.msg-form__send-button`, `#delete-btn`, `[data-testid="tweetButton"]`:
+//     kebab, snake, BEM and camel case split; only on a button, role=button
+//     or type=submit, or a token that says button, btn, cta, submit or
+//     action, so `div.post-card` names no job). Send words (WebCommitmentConsent's, several
 //     languages) are message; pay, buy, order, book, donate and transfer
 //     are purchase; post, publish, share, comment are publish; delete,
 //     remove, trash are delete; deactivating or closing an account and
@@ -295,6 +299,12 @@ nonisolated enum KitEffectInference {
                 inferredEffects.append(KitInferredEffect(effect: effect, rule: .pageCodePressesAControlNamedForIt, evidence: controlText))
             }
         }
+        // A control named for its job in its class, id or test id: `.msg-form__send-button`, `#delete-btn`.
+        for selectorToken in controlSelectorTokens(inPageCode: pageCode) {
+            for effect in highImpactEffects(namedBySelectorToken: selectorToken) {
+                inferredEffects.append(KitInferredEffect(effect: effect, rule: .pageCodePressesAControlNamedForIt, evidence: selectorToken))
+            }
+        }
         return inferredEffects
     }
 
@@ -311,6 +321,74 @@ nonisolated enum KitEffectInference {
         }
         controlTexts += regularExpressionWords(inCode: pageCode)
         return controlTexts
+    }
+
+    /// Words in a class or id that say the element is a control.
+    private static let controlWordsInSelectors: Set<String> = ["button", "btn", "cta", "submit", "action"]
+    /// Elements that are controls whatever their class says.
+    private static let controlElementNames: Set<String> = ["button"]
+
+    private static let selectorClassOrIdExpression = try! NSRegularExpression(pattern: #"[.#]((?:[A-Za-z0-9_-]|\\.)+)"#)
+    private static let selectorTestIdExpression = try! NSRegularExpression(
+        pattern: #"\[\s*(?:data-testid|data-test-id|data-test|data-qa|data-cy|id|class)\s*[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))"#,
+        options: [.caseInsensitive]
+    )
+    private static let selectorControlRoleExpression = try! NSRegularExpression(
+        pattern: #"\[\s*(?:role\s*=\s*["']?button|type\s*=\s*["']?submit)"#,
+        options: [.caseInsensitive]
+    )
+
+    /// The class, id and test-id tokens of each selector part that is a
+    /// control: the element is a button (or role=button, type=submit), or the
+    /// token itself says button, btn, cta, submit or action. A class about
+    /// content on something else (`div.post-card`) names no job.
+    static func controlSelectorTokens(inPageCode pageCode: String) -> [String] {
+        var selectorTokens: [String] = []
+        for literalText in stringLiterals(inCode: pageCode) where looksLikeASelector(literalText) {
+            let selectorParts = literalText.components(separatedBy: CharacterSet(charactersIn: " >+~,\n\t"))
+            for selectorPart in selectorParts where !selectorPart.isEmpty {
+                let partRange = NSRange(selectorPart.startIndex..., in: selectorPart)
+                let elementName = String(selectorPart.prefix { $0.isLetter || $0.isNumber || $0 == "-" }).lowercased()
+                let partIsAControl = controlElementNames.contains(elementName)
+                    || selectorControlRoleExpression.firstMatch(in: selectorPart, range: partRange) != nil
+                var partTokens: [String] = selectorClassOrIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
+                    Range(tokenMatch.range(at: 1), in: selectorPart).map { String(selectorPart[$0]) }
+                }
+                partTokens += selectorTestIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
+                    for groupIndex in 1...3 {
+                        if let valueRange = Range(tokenMatch.range(at: groupIndex), in: selectorPart) { return String(selectorPart[valueRange]) }
+                    }
+                    return nil
+                }
+                for partToken in partTokens {
+                    let tokenSaysItIsAControl = !Set(identifierWords(partToken)).isDisjoint(with: controlWordsInSelectors)
+                    if partIsAControl || tokenSaysItIsAControl { selectorTokens.append(partToken) }
+                }
+            }
+        }
+        return selectorTokens
+    }
+
+    /// An identifier's words, lowercased: kebab, snake, BEM (`__`, `--`) and
+    /// camel case split ("placeOrderButton" → place, order, button).
+    static func identifierWords(_ identifier: String) -> [String] {
+        let camelCaseSplit = identifier.replacingOccurrences(of: #"([a-z0-9])([A-Z])"#, with: "$1 $2", options: .regularExpression)
+        return camelCaseSplit
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map { $0.lowercased() }
+    }
+
+    /// The effects a control's class, id or test id names: its words without
+    /// the control words, read as a name (the first trailing run of them
+    /// that names an effect, so "msg form send" reads as "send", while
+    /// "order history" stays an order's history).
+    static func highImpactEffects(namedBySelectorToken selectorToken: String) -> [KitEffect] {
+        let jobWords = identifierWords(selectorToken).filter { !controlWordsInSelectors.contains($0) }
+        for firstWordIndex in jobWords.indices {
+            let effects = highImpactEffects(namedBy: jobWords[firstWordIndex...].joined(separator: " "))
+            if !effects.isEmpty { return effects }
+        }
+        return []
     }
 
     private static let stringLiteralExpression = try! NSRegularExpression(

@@ -81,6 +81,20 @@ struct KitEffectInferenceTests {
         #expect(inferredEffect.explanation == "its page code presses “Send”")
     }
 
+    @Test func aSelectorNamingTheControlByClassIdOrTestIdIsReadWordByWord() {
+        // BEM, kebab, snake and camel case split into words: a control named for its job.
+        #expect(Self.inferred(.page, code: "kit.find('.msg-form__send-button').click();") == [.message])
+        #expect(Self.inferred(.page, code: "document.querySelector('#delete-btn').click();") == [.delete])
+        #expect(Self.inferred(.page, code: #"kit.find('[data-testid="tweetButton"]').click();"#) == [.publish])
+        #expect(Self.inferred(.page, code: "kit.find('button.placeOrderButton').click();") == [.purchase])
+        #expect(Self.inferred(.page, code: "kit.find('.comment_box--post_btn').click();") == [.publish])
+        // The element itself is a button: its class or id names the job even without "button" in it.
+        #expect(Self.inferred(.page, code: "kit.find('button#remove').click();") == [.delete])
+        // Classes about content, on something that isn't a control, name no job.
+        #expect(Self.inferred(.page, code: "kit.find('div.post-card .feed-post').click();").isEmpty)
+        #expect(Self.inferred(.page, code: "kit.find('.order-history-button').click();").isEmpty)
+    }
+
     // MARK: Terminal
 
     @Test func aScriptThatRemovesFilesOutsideItsScratchFolderDeletes() {
