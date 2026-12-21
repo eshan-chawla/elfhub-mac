@@ -157,7 +157,7 @@ One entry per test file, with what it covers.
 - `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
   draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step (the
-  welcome on its blue, also at the window's smallest size), the main Elf's page, a side Elf's Work view, the Elf settings sheet, the main
+  welcome on its blue, also at the window's smallest size), the main Elf's and a side Elf's profile (on Background work), the main
   window's pages (`MainAppView(…, showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the About window's content (`about`), the
   notepad (a numbered note, and numbered steps beside a chat reply's) and the status pill (its states, and on white, blue, orange and dark
   grounds), the "Screen agent" card folded and open (with Replay), a run trace's replay on a click step and a drag step and Settings' list
@@ -205,7 +205,8 @@ One entry per test file, with what it covers.
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
-  memory sections, source comments hidden and shown on hover with or without the keeper's record, older tasks weren't handed out by main)
+  memory sections, source comments hidden and shown on hover with or without the keeper's record (`ElfMemorySection.hoverText`), older
+  tasks weren't handed out by main)
 - `ErrorReportingTests` (which errors are offered and only once, the setting, the user's stored keys by value and JSON secrets, key and
   token shapes, header and field values, names, emails, home folders, addresses, phone and personal numbers, useful text left alone
   including the real 400, elfhub-only demangled frames, the issue's sections and title, nothing personal in it, the new-issue link and
@@ -1198,6 +1199,12 @@ One entry per test file, with what it covers.
   opens empty, debounces typing into one search of the last words, shows at most 50 hits in order, closes on Esc or a cleared field
   with no late search landing, closes after a chosen hit and says why a refused one stays, searches only Elfs on the roster newest first;
   day and session dividers)
+- `ElfProfileSheetTests` (the profile's sections are all there in their order, Background work among them; Clear history offers all, or
+  older than a day, a week or a month, with each choice's cutoff; a clear is refused while a reply runs and says why, and one older than
+  a week keeps newer messages; the main Elf's profile uses its own memory keeper)
+- `ElfSwitcherTests` (every Elf listed, main first, the selected one ticked, a badge that is only a count; a switch refused while a reply
+  runs says why and goes through once it ends; the window opens on the remembered Elf's stream; the main window never forces the main
+  Elf's stream)
 - `SelectedElfStoreTests` (the main Elf first, a pick remembered across launches, a remembered Elf that's gone falls back to main, no
   switch while work runs, the main Elf selected when the selected Elf is deleted or gone and not for an empty roster read)
 - `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;
@@ -1220,7 +1227,7 @@ One entry per test file, with what it covers.
   the sidebar footer's Continue What's new and Developer rows (`SidebarFooterRowVisibility`); the manager's start undoing a preview a
   quit left running; the tour's Reset progress, never while it runs)
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
-  pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
+  pages included, the Back row naming where it returns (the chat or the tour), page subtitles of at most
   80 characters with their longer text behind `subtitleInfo`)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the
   header drag, the window opening at the screen's top right and growing downward, the view asking for exactly its card, with no room

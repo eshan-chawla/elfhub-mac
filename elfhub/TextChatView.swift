@@ -183,15 +183,6 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var spendLimitNotice: SpendLimitNotice?
     /// Where the spend-limit banner's buttons lead (CompanionManager opens the Settings page).
     var onSpendLimitNoticeAction: ((SpendLimitNotice.Action) -> Void)?
-    /// Set when text was put in the composer of a side Elf's stream on screen (a Services quote, What's new's example):
-    /// the main window opens that Elf's page, where its stream is.
-    @Published var elfThreadToShowForTypedMessage: String?
-
-    /// Whether the chat on screen is a side elf's own ongoing chat.
-    var isShowingElfThread: Bool {
-        activeConversation.elfIdentifier != nil
-    }
-
     /// The switch notice for the chat on screen, if it belongs to that chat.
     var visibleLanguageModelSwitchNotice: LanguageModelSwitchNotice? {
         guard let languageModelSwitchChatNotice,
@@ -729,8 +720,7 @@ final class TextChatViewModel: ObservableObject {
     /// unsent, in the composer of the stream on screen (the selected Elf's),
     /// under anything the user had typed — the quoted text the composer
     /// holds never passes the cap, however often Services is used. Returns
-    /// where the main window shows the composer: the chat, or the open side
-    /// Elf's page.
+    /// where the main window shows the composer: the chat.
     @discardableResult
     func placeServicesQuoteInComposer(selectedText: String) -> MainAppSection {
         let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -772,8 +762,9 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// The main window's page with this composer: a side Elf's chat lives on its page.
+    /// The chat section shows the composer of the stream on screen, whichever Elf's it is.
     private var sectionShowingTheComposer: MainAppSection {
-        activeConversation.elfIdentifier.map { MainAppSection.elf($0) } ?? .chat
+        .chat
     }
 
     /// A message as it is sent: the whole text goes to the model and into

@@ -2,12 +2,11 @@
 //  ElfHubViews.swift
 //  elfhub
 //
-//  The Elfs hub: the sidebar's main Elf row and Elfs section (each side Elf
-//  folding out into Chat and Work, "+" to make a new Elf or add a starter
-//  one), each Elf's page, and the cards of its settings — who it is (name,
-//  what it's for, other names, avatar color), how it answers, its soul.md,
-//  its notes about the user (user.md), its skills, its home folder,
-//  exporting it as a `.elf` file, and deleting it.
+//  The cards of an Elf's profile (ElfProfileSheet.swift lays them out) and
+//  the New Elf sheet: who it is (name, what it's for, other names, avatar
+//  color), how it answers, what it can use, its soul.md and notes about the
+//  user (user.md), its skills, its folders, its background work, its
+//  changes, its home folder, exporting it as a `.elf` file, and deleting it.
 //
 
 import AppKit
@@ -15,295 +14,6 @@ import AVFoundation
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
-
-// MARK: - Sidebar section
-
-/// The main Elf at the top of the sidebar: its avatar, name and a "Main"
-/// tag. Clicking it opens your most recent chat with it; the overview button
-/// (shown on hover, or right-click) opens its page — your other Elfs, the
-/// work it handed out, its memory and files. The badge counts work it handed
-/// out that's still going.
-struct MainElfSidebarRow: View {
-    @ObservedObject var elfManager: ElfManager
-    @ObservedObject var elfTaskScheduler: ElfTaskScheduler
-    let isSelected: Bool
-    let onOpenChat: () -> Void
-    let onOpenOverview: () -> Void
-
-    @State private var isHovered = false
-    @State private var isOverviewButtonHovered = false
-
-    private var handedOutTaskCount: Int {
-        elfTaskScheduler.tasks.filter { $0.wasAssignedByMainElf && !$0.status.isFinished }.count
-    }
-
-    /// The "Main" tag's tint: stronger on the selected row, so it holds its shape on the soft blue.
-    static func mainTagTint(isSelected: Bool) -> Color {
-        DS.Colors.contrastTint.opacity(isSelected ? 0.22 : 0.1)
-    }
-
-    var body: some View {
-        SidebarRowButton(isSelected: isSelected, action: onOpenChat) { rowState in
-            HStack(spacing: 8) {
-                ElfAvatar(elf: elfManager.mainElf, size: 22)
-                Text(elfManager.mainElf.configuration.identity.name)
-                    .font(DS.Typography.interface(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                // The tag follows the row's label color: the muted one drops
-                // under 4.5 to 1 on the tag's tint over the hovered or selected fill.
-                Text("Main")
-                    .font(DS.Typography.interface(size: 10, weight: .medium))
-                    .foregroundColor(rowState.labelColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Self.mainTagTint(isSelected: isSelected)))
-                Spacer()
-                if handedOutTaskCount > 0 {
-                    SidebarTaskCountBadge(taskCount: handedOutTaskCount, isOnSelectedRow: isSelected)
-                }
-                // Room for the overview button laid over the row.
-                Color.clear.frame(width: 22, height: 1)
-            }
-        }
-        .overlay(alignment: .trailing) {
-            Button(action: onOpenOverview) {
-                Image(systemName: "square.grid.2x2")
-                    .font(DS.Typography.interface(size: 11, weight: .medium))
-                    .foregroundColor(isOverviewButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                            .fill(isOverviewButtonHovered ? DS.Colors.contrastTint.opacity(0.14) : Color.clear)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isOverviewButtonHovered = $0 }
-            .pointerCursor()
-            .help("Overview: your Elfs, handed-out work, memory and files")
-            .accessibilityLabel("Overview: your Elfs, handed-out work, memory and files")
-            .padding(.trailing, 6)
-            .opacity(isHovered || isSelected ? 1 : 0)
-        }
-        .onHover { isHovered = $0 }
-        .help("Your recent chat with your main Elf")
-        .padding(.horizontal, 10)
-    }
-}
-
-/// How many tasks are going: the sidebar's text color on a faint tint of its own,
-/// a little stronger on the selected row so it holds its shape on the soft blue.
-struct SidebarTaskCountBadge: View {
-    let taskCount: Int
-    let isOnSelectedRow: Bool
-
-    var body: some View {
-        Text("\(taskCount)")
-            .font(DS.Typography.interface(size: 10, weight: .semibold))
-            .foregroundColor(DS.Colors.sidebarText)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(DS.Colors.contrastTint.opacity(isOnSelectedRow ? 0.14 : 0.1)))
-            .help(String(localized: "\(taskCount) tasks in the background", comment: "Sidebar: tooltip of an Elf's background task count."))
-    }
-}
-
-/// Your Elfs at the top of the sidebar: the main Elf always on top (it
-/// never folds away, so it's clear who you're talking to), then "Other
-/// Elfs" — a header with their count that folds open the rest, each opening
-/// its page (Chat and Work are the page's tabs), with a "+" menu to add
-/// one. The list scrolls past about six Elfs.
-struct ElfsSidebarSection: View {
-    @ObservedObject var elfManager: ElfManager
-    /// For importing a .elf from the "+" menu.
-    let companionManager: CompanionManager
-    @ObservedObject var elfTaskScheduler: ElfTaskScheduler
-    /// The side Elf whose page is showing, if any.
-    let selectedElfIdentifier: String?
-    /// Whether the main Elf's row is the selected one (its chat or overview).
-    let isMainElfSelected: Bool
-    let onOpenElf: (_ elfIdentifier: String, _ elfPageTab: ElfPageTab) -> Void
-    /// Opens your most recent chat with the main Elf.
-    let onOpenMainElfChat: () -> Void
-    let onOpenSettings: (_ elfIdentifier: String) -> Void
-
-    @AppStorage("elfsSidebarSectionIsExpanded") private var isExpanded = true
-    @State private var isShowingNewElfSheet = false
-    @State private var addStarterElfErrorMessage: String?
-    @State private var isSectionHeaderHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let elfListMaximumHeight: CGFloat = 220
-
-    private var sideElfs: [Elf] {
-        elfManager.elfs.filter { $0.id != ElfManager.mainElfIdentifier }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // The main Elf is always on top and never folds away: it's the
-            // one you talk to unless you pick another, and the one in charge.
-            MainElfSidebarRow(
-                elfManager: elfManager,
-                elfTaskScheduler: elfTaskScheduler,
-                isSelected: isMainElfSelected,
-                onOpenChat: onOpenMainElfChat,
-                onOpenOverview: { onOpenElf(ElfManager.mainElfIdentifier, .chat) }
-            )
-            .contextMenu {
-                Button("Open recent chat", action: onOpenMainElfChat)
-                Button("Open overview") { onOpenElf(ElfManager.mainElfIdentifier, .chat) }
-                Divider()
-                Button("Settings…") { onOpenSettings(ElfManager.mainElfIdentifier) }
-            }
-            .padding(.bottom, 6)
-
-            // Your other Elfs, folded under their own header.
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) { isExpanded.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(DS.Typography.interface(size: 10, weight: .semibold))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .frame(width: 10)
-                        Text("Elfs")
-                            .dsLabelStyle()
-                        if !sideElfs.isEmpty {
-                            Text("\(sideElfs.count)")
-                                .font(DS.Typography.interface(size: 10, weight: .semibold))
-                                .foregroundColor(DS.Colors.sidebarTextMuted)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(DS.Colors.contrastTint.opacity(0.08)))
-                        }
-                        Spacer()
-                    }
-                    .foregroundColor(isSectionHeaderHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { isSectionHeaderHovered = $0 }
-                .pointerCursor()
-                .help(
-                    isExpanded
-                        ? String(localized: "Hide your other Elfs", comment: "Sidebar: tooltip of the open Elfs section header.")
-                        : String(localized: "Show your other Elfs", comment: "Sidebar: tooltip of the closed Elfs section header.")
-                )
-
-                Menu {
-                    Button("New Elf…") { isShowingNewElfSheet = true }
-                    Button("Import .elf…") { ElfImportPicker.chooseAndPreview(companionManager: companionManager) }
-                    let availableStarterTemplates = elfManager.availableStarterTemplates
-                    if !availableStarterTemplates.isEmpty {
-                        Divider()
-                        ForEach(availableStarterTemplates) { starterTemplate in
-                            Button("Add \(starterTemplate.identity.name)") {
-                                addStarterElf(starterTemplate)
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(DS.Typography.interface(size: 11, weight: .semibold))
-                        .foregroundColor(DS.Colors.sidebarTextMuted)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .pointerCursor()
-                .help("Add an Elf")
-                .accessibilityLabel("Add an Elf")
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 4)
-
-            if isExpanded {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(sideElfs) { sideElf in
-                            SideElfSidebarRow(
-                                elf: sideElf,
-                                activeTaskCount: elfTaskScheduler.tasks.filter { elfTask in
-                                    elfTask.elfIdentifier == sideElf.id && !elfTask.status.isFinished
-                                }.count,
-                                isSelected: sideElf.id == selectedElfIdentifier,
-                                onOpen: { elfPageTab in onOpenElf(sideElf.id, elfPageTab) },
-                                onOpenSettings: { onOpenSettings(sideElf.id) }
-                            )
-                        }
-                    }
-                }
-                .frame(maxHeight: Self.elfListMaximumHeight)
-                .fixedSize(horizontal: false, vertical: true)
-                if sideElfs.isEmpty {
-                    Text("Elfs are AI agents. Add one with + for longer work your main Elf can hand off.")
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.sidebarTextMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 2)
-                }
-            }
-        }
-        .sheet(isPresented: $isShowingNewElfSheet) {
-            NewElfSheet(elfManager: elfManager, onCreated: { createdElf in onOpenElf(createdElf.id, .chat) })
-        }
-        .alert(
-            "Couldn't add that Elf",
-            isPresented: Binding(
-                get: { addStarterElfErrorMessage != nil },
-                set: { isPresented in if !isPresented { addStarterElfErrorMessage = nil } }
-            )
-        ) {
-            Button("OK") { addStarterElfErrorMessage = nil }
-        } message: {
-            Text(addStarterElfErrorMessage ?? "")
-        }
-    }
-
-    private func addStarterElf(_ starterTemplate: ElfStarterTemplate) {
-        do {
-            let createdElf = try elfManager.createElf(fromStarterTemplate: starterTemplate)
-            onOpenElf(createdElf.id, .chat)
-        } catch {
-            addStarterElfErrorMessage = error.localizedDescription
-        }
-    }
-}
-
-/// One of your other Elfs: avatar, name and a badge with its tasks. Opens
-/// its page (Chat and Work are the page's own tabs); right-click for more.
-private struct SideElfSidebarRow: View {
-    let elf: Elf
-    let activeTaskCount: Int
-    let isSelected: Bool
-    let onOpen: (ElfPageTab) -> Void
-    let onOpenSettings: () -> Void
-
-    var body: some View {
-        SidebarRowButton(isSelected: isSelected, action: { onOpen(.chat) }) { _ in
-            HStack(spacing: 8) {
-                ElfAvatar(elf: elf, size: 20)
-                Text(elf.configuration.identity.name)
-                    .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .lineLimit(1)
-                Spacer()
-                if activeTaskCount > 0 {
-                    SidebarTaskCountBadge(taskCount: activeTaskCount, isOnSelectedRow: isSelected)
-                }
-            }
-        }
-        .padding(.horizontal, 10)
-        .contextMenu {
-            Button("Open chat") { onOpen(.chat) }
-            Button("Open work") { onOpen(.work) }
-            Divider()
-            Button("Settings…", action: onOpenSettings)
-        }
-    }
-}
 
 // MARK: - New elf
 
@@ -403,237 +113,11 @@ struct NewElfSheet: View {
     }
 }
 
-// MARK: - Elf page
-
-/// One elf's page in the hub. The caller gives it `.id(elfIdentifier)` so
-/// switching elfs builds a fresh editor. An elf that's gone by the time the
-/// page opens shows the main elf instead.
-struct ElfHubPage: View {
-    @ObservedObject var companionManager: CompanionManager
-    @StateObject private var elfEditor: ElfEditor
-    /// Chat or Work, kept by the main window so the sidebar can open either.
-    @Binding var selectedTab: ElfPageTab
-    let onOpenElf: (String) -> Void
-    let onOpenSettings: () -> Void
-
-    init(
-        companionManager: CompanionManager,
-        elfIdentifier: String,
-        selectedTab: Binding<ElfPageTab>,
-        onOpenElf: @escaping (String) -> Void,
-        onOpenSettings: @escaping () -> Void
-    ) {
-        self.companionManager = companionManager
-        self._selectedTab = selectedTab
-        self.onOpenElf = onOpenElf
-        self.onOpenSettings = onOpenSettings
-        let elfManager = companionManager.elfManager
-        _elfEditor = StateObject(wrappedValue: (try? ElfEditor(elfIdentifier: elfIdentifier, elfManager: elfManager))
-            ?? ElfEditor(editingMainElfOf: elfManager))
-    }
-
-    private var pageSubtitle: String {
-        let trimmedDescription = elfEditor.elf.configuration.identity.description
-        if !trimmedDescription.isEmpty { return trimmedDescription }
-        let elfName = elfEditor.elf.configuration.identity.name
-        return String(
-            localized: "Talk to it here, or anywhere by starting with its name: \u{201C}\(elfName), …\u{201D}",
-            comment: "Side Elf page subtitle when it has no description."
-        )
-    }
-
-    var body: some View {
-        if elfEditor.isMainElf {
-            // The Elf in charge: its own page; its chats are in the sidebar.
-            MainElfCaptainPage(
-                companionManager: companionManager,
-                elfEditor: elfEditor,
-                onOpenElf: onOpenElf,
-                onOpenSettings: onOpenSettings
-            )
-        } else {
-            sideElfPage
-        }
-    }
-
-    /// A side Elf's page: its one ongoing chat, and its work (tasks, files,
-    /// changes). Its settings open in a sheet from the gear.
-    private var sideElfPage: some View {
-        VStack(spacing: 0) {
-            ElfPageHeader(elf: elfEditor.elf, subtitle: pageSubtitle) {
-                HStack(spacing: 10) {
-                    Picker("", selection: $selectedTab) {
-                        ForEach(ElfPageTab.allCases) { elfPageTab in
-                            Text(elfPageTab.title).tag(elfPageTab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .pointerCursor()
-                    ElfSettingsButton(action: onOpenSettings)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            Divider().background(DS.Colors.borderSubtle)
-
-            switch selectedTab {
-            case .chat:
-                TextChatView(viewModel: companionManager.textChatViewModel)
-                    .onAppear { companionManager.textChatViewModel.selectElf(withIdentifier: elfEditor.elf.id) }
-            case .work:
-                MainAppPage {
-                    Text("What \(elfEditor.elf.configuration.identity.name) worked on: tasks you or \(companionManager.elfManager.mainElf.configuration.identity.name) gave it, the files in its folder, and every change it made.")
-                        .font(DS.Typography.small)
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ElfTasksSection(elfEditor: elfEditor, elfTaskScheduler: companionManager.elfTaskScheduler)
-                        .mainAppCard()
-                    ElfSchedulesSection(
-                        elfIdentifier: elfEditor.elf.id,
-                        elfName: elfEditor.elf.configuration.identity.name,
-                        elfHome: elfEditor.elf.home,
-                        elfScheduleRunner: companionManager.elfScheduleRunner,
-                        elfTaskScheduler: companionManager.elfTaskScheduler,
-                        onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
-                    )
-                        .mainAppCard()
-                    ElfFilesSection(elfEditor: elfEditor)
-                        .mainAppCard()
-                    ElfChangesSection(elfEditor: elfEditor)
-                        .mainAppCard()
-                }
-                .onAppear { elfEditor.reload() }
-            }
-        }
-        .background(DS.Colors.background)
-    }
-}
-
-/// The views of a side Elf's page.
-enum ElfPageTab: String, CaseIterable, Identifiable {
-    case chat
-    case work
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .chat: return String(localized: "Chat", comment: "Side Elf page tab: its chat.")
-        case .work: return String(localized: "Work", comment: "Side Elf page tab: its tasks, files and changes.")
-        }
-    }
-}
-
-struct ElfSettingsContent: View {
-    @ObservedObject var companionManager: CompanionManager
-    @ObservedObject var elfEditor: ElfEditor
-    let onOpenModelSettings: () -> Void
-    let onElfDeleted: () -> Void
-    /// Its tasks and file changes; a side elf shows them on its Work tab.
-    var includesWorkSections = true
-
-    var body: some View {
-        Text("An Elf's soul, its skills and the notes about you (your main Elf's, shared by every Elf) go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor.")
-            .font(DS.Typography.interface(size: 11))
-            .foregroundColor(DS.Colors.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        ElfIdentitySection(elfEditor: elfEditor, elfManager: companionManager.elfManager)
-            .mainAppCard()
-        ElfBehaviourSection(elfEditor: elfEditor)
-            .mainAppCard()
-        ElfModelAndVoiceSummarySection(
-            elfEditor: elfEditor,
-            companionManager: companionManager,
-            providerConfigurationStore: companionManager.providerConfigurationStore,
-            mainElfName: companionManager.elfManager.mainElf.configuration.identity.name,
-            onOpenModelSettings: onOpenModelSettings
-        )
-        .mainAppCard()
-        ElfMarkdownFileSection(
-            title: String(localized: "Soul", comment: "Elf settings: title of the soul.md editor."),
-            fileName: "soul.md",
-            explanation: String(
-                localized: "Instructions this Elf follows in every reply. Only you change this file — the Elf can suggest changes for you to approve.",
-                comment: "Elf settings: explanation of the soul.md editor."
-            ),
-            savedText: elfEditor.soulText,
-            characterLimit: ElfHome.soulCharacterLimit,
-            editorHeight: 240,
-            onSave: { try elfEditor.saveSoul($0) },
-            resetButtonTitle: String(localized: "Reset to the starter soul…", comment: "Elf settings: button resetting soul.md. Keep the “…”: the dialog swaps it for “?”."),
-            resetConfirmationMessage: String(
-                localized: "This replaces \(ElfHome.soulFileName) with the soul a new Elf starts with.",
-                comment: "Elf settings: confirmation message before resetting soul.md. File names in the arguments (soul.md) are filled in by the app: never translated."
-            ),
-            onReset: { try elfEditor.resetSoulToStarter() }
-        )
-        .mainAppCard()
-        // Every Elf keeps its own notes about the user.
-        ElfMarkdownFileSection(
-            title: String(localized: "What this Elf knows about you", comment: "Elf settings: title of the user.md editor."),
-            fileName: "user.md",
-            explanation: String(
-                localized: "Your preferences and what you've talked about, as this Elf noted them. Only this Elf reads and writes these notes. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
-                comment: "Elf settings: explanation of the user.md editor."
-            ),
-            savedText: elfEditor.profileText,
-            characterLimit: ElfHome.userNotesCharacterLimit,
-            editorHeight: 140,
-            onSave: { try elfEditor.saveProfile($0) },
-            resetButtonTitle: String(localized: "Clear…", comment: "Main Elf settings: button clearing user.md. Keep the “…”: the dialog swaps it for “?”."),
-            resetConfirmationMessage: String(
-                localized: "This deletes every note in \(ElfHome.userNotesFileName).",
-                comment: "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
-            ),
-            onReset: { try elfEditor.clearProfile() }
-        )
-        .mainAppCard()
-        if let movedOwnNotesPath = elfEditor.home.pathOfMovedSideElfUserNotes() {
-            MovedOwnNotesNotice(movedOwnNotesPath: movedOwnNotesPath)
-                .mainAppCard()
-        }
-        ElfSkillsSection(elfEditor: elfEditor)
-            .mainAppCard()
-        if includesWorkSections {
-            ElfTasksSection(elfEditor: elfEditor, elfTaskScheduler: companionManager.elfTaskScheduler)
-                .mainAppCard()
-        }
-        ElfFolderGrantsSection(elfEditor: elfEditor)
-            .mainAppCard()
-        // Effects the user chose "Always allow" for on an approval card, to take back.
-        ElfAlwaysAllowedSection(home: elfEditor.home)
-            .id(elfEditor.elf.id)
-        if includesWorkSections {
-            ElfChangesSection(elfEditor: elfEditor)
-                .mainAppCard()
-        }
-        ElfHomeAndExportSection(companionManager: companionManager, elfEditor: elfEditor)
-            .mainAppCard()
-        if !elfEditor.isMainElf {
-            ElfDeleteSection(
-                companionManager: companionManager,
-                elfEditor: elfEditor,
-                onElfDeleted: onElfDeleted
-            )
-                .mainAppCard()
-        }
-        Color.clear
-            .frame(height: 0)
-            .onAppear { elfEditor.reload() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                elfEditor.reload()
-            }
-    }
-}
-
 // MARK: - Your folders
 
 /// Folders on this Mac the elf may use: read only unless changes are
 /// allowed for that folder. Kept on this Mac, never exported.
-private struct ElfFolderGrantsSection: View {
+struct ElfFolderGrantsSection: View {
     @ObservedObject var elfEditor: ElfEditor
     @State private var errorMessage: String?
 
@@ -741,8 +225,8 @@ private struct ElfFolderGrantsSection: View {
 
 // MARK: - Tasks
 
-/// The elf's background tasks, newest first: what it's working on, what it
-/// asks (answer here), and what it finished. Unfinished ones can be stopped.
+/// The profile's Background work: the Elf's sessions, newest first — what it's working on (Stop, Tell it…), what it
+/// asks (answer here), and what it finished (Continue…, Delete…).
 struct ElfTasksSection: View {
     @ObservedObject var elfEditor: ElfEditor
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
@@ -755,16 +239,10 @@ struct ElfTasksSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: String(localized: "Tasks", comment: "Elf page: section heading."))
-            Text(elfEditor.isMainElf
-                 ? String(
-                     localized: "Work you handed to a background copy of this Elf. Ask it to look into something and it can carry on while you do other things.",
-                     comment: "Main Elf page: caption of the Tasks section."
-                 )
-                 : String(
-                     localized: "Work this Elf does in the background, newest first. Ask it by name — “\(elfEditor.elf.configuration.identity.name), research …” — or through your main Elf.",
-                     comment: "Side Elf page: caption of the Tasks section."
-                 ))
+            Text(String(
+                localized: "Work this Elf does in the background, newest first. Stop it, tell it more, answer it or continue it here.",
+                comment: "Elf profile › Background work: caption."
+            ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1281,7 +759,7 @@ private struct ElfChangeRow: View {
 /// Which language model and voice the elf uses. The main elf uses the ones
 /// in Settings › Models; another elf can pick its own from those already
 /// set up on this Mac (kept per Mac, never exported), or follow main's.
-private struct ElfModelAndVoiceSummarySection: View {
+struct ElfModelAndVoiceSummarySection: View {
     @ObservedObject var elfEditor: ElfEditor
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
@@ -1509,7 +987,7 @@ enum AVSpeechSynthesisVoiceName {
 // MARK: - Delete
 
 /// Deleting a side elf: its folder goes to the Trash, so it can be put back.
-private struct ElfDeleteSection: View {
+struct ElfDeleteSection: View {
     let companionManager: CompanionManager
     @ObservedObject var elfEditor: ElfEditor
     let onElfDeleted: () -> Void
@@ -1553,7 +1031,7 @@ private struct ElfDeleteSection: View {
 
 // MARK: - Identity
 
-private struct ElfIdentitySection: View {
+struct ElfIdentitySection: View {
     @ObservedObject var elfEditor: ElfEditor
     @ObservedObject var elfManager: ElfManager
 
@@ -1683,7 +1161,7 @@ struct ElfCommittingTextField: View {
 
 // MARK: - Behaviour
 
-private struct ElfBehaviourSection: View {
+struct ElfBehaviourSection: View {
     @ObservedObject var elfEditor: ElfEditor
 
     var body: some View {
@@ -1742,6 +1220,36 @@ private struct ElfBehaviourSection: View {
                     ),
                 isOn: behaviourToggleBinding(\.takesNotes)
             )
+            SettingsToggleRow(
+                iconName: "books.vertical",
+                title: String(localized: "Learn skills from our work", comment: "Elf page: title of a capability switch."),
+                detail: String(
+                    localized: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
+                    comment: "Elf page: detail of a capability switch."
+                ),
+                isOn: behaviourToggleBinding(\.learnsSkills)
+            )
+        }
+    }
+
+    private func behaviourToggleBinding(_ behaviourKeyPath: WritableKeyPath<ElfConfiguration.Behaviour, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { elfEditor.elf.configuration.behaviour[keyPath: behaviourKeyPath] },
+            set: { newValue in try? elfEditor.updateBehaviour { $0[keyPath: behaviourKeyPath] = newValue } }
+        )
+    }
+}
+
+// MARK: - Permissions
+
+/// What the Elf may use: the web in background work, the Mac's data, connectors and commands (with its allowed
+/// commands). Each also needs its switch in Settings where that says so.
+struct ElfPermissionSwitchesSection: View {
+    @ObservedObject var elfEditor: ElfEditor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LayerFieldLabel(text: String(localized: "What it can use", comment: "Elf profile › Permissions: heading of the tool switches."))
             SettingsToggleRow(
                 iconName: "globe",
                 title: String(localized: "Can use the web in background tasks", comment: "Elf page: title of a capability switch."),
@@ -1840,23 +1348,7 @@ private struct ElfBehaviourSection: View {
             if elfEditor.elf.configuration.capabilities.isCommandsEnabled {
                 ElfAllowedCommandField(home: elfEditor.home)
             }
-            SettingsToggleRow(
-                iconName: "books.vertical",
-                title: String(localized: "Learn skills from our work", comment: "Elf page: title of a capability switch."),
-                detail: String(
-                    localized: "Lets your Elf save how things are done at work (tools, steps, conventions) as skills.",
-                    comment: "Elf page: detail of a capability switch."
-                ),
-                isOn: behaviourToggleBinding(\.learnsSkills)
-            )
         }
-    }
-
-    private func behaviourToggleBinding(_ behaviourKeyPath: WritableKeyPath<ElfConfiguration.Behaviour, Bool>) -> Binding<Bool> {
-        Binding(
-            get: { elfEditor.elf.configuration.behaviour[keyPath: behaviourKeyPath] },
-            set: { newValue in try? elfEditor.updateBehaviour { $0[keyPath: behaviourKeyPath] = newValue } }
-        )
     }
 }
 
@@ -1925,7 +1417,7 @@ private struct ElfAllowedCommandField: View {
 // MARK: - soul.md / user.md
 
 /// An editor for one markdown file with Save / Revert and a reset action.
-private struct ElfMarkdownFileSection: View {
+struct ElfMarkdownFileSection: View {
     let title: String
     let fileName: String
     let explanation: String
@@ -2023,7 +1515,7 @@ private struct ElfMarkdownFileSection: View {
 
 // MARK: - Skills
 
-private struct ElfSkillsSection: View {
+struct ElfSkillsSection: View {
     @ObservedObject var elfEditor: ElfEditor
     @State private var skillBeingEdited: ElfSkillEditorRequest?
 
@@ -2190,7 +1682,7 @@ private struct ElfSkillEditorSheet: View {
 
 /// On the page of an Elf whose own notes an earlier version moved into its
 /// files (0.2.0, when every Elf shared the main Elf's): where they are now.
-private struct MovedOwnNotesNotice: View {
+struct MovedOwnNotesNotice: View {
     let movedOwnNotesPath: String
 
     var body: some View {
@@ -2201,10 +1693,9 @@ private struct MovedOwnNotesNotice: View {
     }
 }
 
-private struct ElfHomeAndExportSection: View {
-    @ObservedObject var companionManager: CompanionManager
+/// Where the Elf's folder is, and its own files, shown in Finder.
+struct ElfHomeFolderSection: View {
     @ObservedObject var elfEditor: ElfEditor
-    @State private var exportMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -2230,18 +1721,27 @@ private struct ElfHomeAndExportSection: View {
                 Button("Open") { elfEditor.revealFilesInFinder() }
                     .pointerCursor()
             }
+        }
+    }
+}
 
-            Divider().background(DS.Colors.borderSubtle)
+/// Export…: the Elf as a .elf file, through `ElfExporter`. Its history never goes with it.
+struct ElfExportSection: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var elfEditor: ElfEditor
+    @State private var exportMessage: String?
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
             LayerFieldLabel(text: String(localized: "Export", comment: "Elf page: section heading."))
             Text(elfEditor.isMainElf
                  ? String(
-                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files; the notes about you (\(ElfHome.userNotesFileName)) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported.",
-                     comment: "Main Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated."
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files, and the notes about you (\(ElfHome.userNotesFileName)) unless you leave them out. Its history, keys, folder grants, changes and tasks are never exported.",
+                     comment: "Main Elf profile › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated."
                  )
                  : String(
-                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files; chats with it only if you include them. The notes about you (your main Elf's \(ElfHome.userNotesFileName)), keys, its folder grants, changes and tasks are never exported.",
-                     comment: "Side Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated."
+                     localized: "Save this Elf as a .elf file to keep or share. It always has its config, \(ElfHome.soulFileName), skills and files. Its notes about you, history, keys, folder grants, changes and tasks are never exported.",
+                     comment: "Side Elf profile › Export: caption. File names in the arguments (soul.md) are filled in by the app: never translated."
                  ))
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)

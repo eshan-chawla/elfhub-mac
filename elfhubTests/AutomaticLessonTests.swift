@@ -1030,24 +1030,21 @@ struct AutomaticLessonTests {
         #expect(!lessonUseForTurn.followedOutsideContent)
     }
 
-    /// "Its chat is showing" means the main window's page is a chat: the
-    /// chat section, or a side Elf's page on its Chat tab — never Settings,
-    /// Work, the walkthrough or onboarding.
-    @Test func theMainWindowShowsAChatOnlyOnTheChatOrAnElfsChatTab() {
-        func showsTheOpenChat(_ section: MainAppSection, isSetupComplete: Bool = true, isTutorialActive: Bool = false, tabs: [String: ElfPageTab] = [:]) -> Bool {
+    /// "Its chat is showing" means the main window's page is the chat (the
+    /// selected Elf's stream) — never Settings, Developer, the walkthrough or
+    /// onboarding.
+    @Test func theMainWindowShowsAChatOnlyOnTheChat() {
+        func showsTheOpenChat(_ section: MainAppSection, isSetupComplete: Bool = true, isTutorialActive: Bool = false) -> Bool {
             MainWindowChatVisibility.showsTheOpenChat(
                 sectionShownInDetail: section,
                 isSetupComplete: isSetupComplete,
-                isTutorialActive: isTutorialActive,
-                elfPageTabByElfIdentifier: tabs
+                isTutorialActive: isTutorialActive
             )
         }
         #expect(showsTheOpenChat(.chat))
         #expect(!showsTheOpenChat(.chat, isSetupComplete: false))
         #expect(!showsTheOpenChat(.settings(.general)))
-        #expect(showsTheOpenChat(.elf("juniper")), "an Elf's page opens on Chat")
-        #expect(showsTheOpenChat(.elf("juniper"), tabs: ["juniper": .chat]))
-        #expect(!showsTheOpenChat(.elf("juniper"), tabs: ["juniper": .work]))
+        #expect(!showsTheOpenChat(.developer(.whatsNew)))
         #expect(!showsTheOpenChat(.tutorial, isTutorialActive: true))
         #expect(showsTheOpenChat(.tutorial, isTutorialActive: false), "an ended walkthrough shows the chat")
     }

@@ -40,16 +40,16 @@ struct DeveloperModeTests {
 
     @Test func backFromDeveloperModeReturnsWhereYouCameFrom() {
         var mainAppNavigation = MainAppNavigation()
-        mainAppNavigation.open(.elf("juniper"))
+        mainAppNavigation.open(.tutorial)
         mainAppNavigation.open(.developer(.whatsNew))
         #expect(mainAppNavigation.isShowingDeveloper)
         #expect(!mainAppNavigation.isShowingSettings)
         mainAppNavigation.open(.developer(.tour))
-        #expect(mainAppNavigation.lastMainSection == .elf("juniper"))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: { _ in "Juniper" }) == "Back to Juniper")
+        #expect(mainAppNavigation.lastMainSection == .tutorial)
+        #expect(mainAppNavigation.settingsBackTitle == "Back to the tour")
 
         mainAppNavigation.leaveSettings()
-        #expect(mainAppNavigation.selectedSection == .elf("juniper"))
+        #expect(mainAppNavigation.selectedSection == .tutorial)
     }
 
     // MARK: - Review rulings (WN5): where Leave goes, the detail pane, the sidebar rows
@@ -63,7 +63,7 @@ struct DeveloperModeTests {
         #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .developer(.tour), isDeveloperModeAvailable: true) == .developer(.tour))
         #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .developer(.tour), isDeveloperModeAvailable: false) == .chat)
         #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .settings(.general), isDeveloperModeAvailable: false) == .settings(.general))
-        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .elf("juniper"), isDeveloperModeAvailable: false) == .elf("juniper"))
+        #expect(DeveloperModeAvailability.sectionShownInDetail(selectedSection: .tutorial, isDeveloperModeAvailable: false) == .tutorial)
     }
 
     @Test func theSidebarsFooterRowsShowOnlyWhenTheyCanBeUsed() {

@@ -2,7 +2,7 @@
 //  MainAppNavigationTests.swift
 //  elfhubTests
 //
-//  The main window opens on chat (the sidebar lists every chat); Settings
+//  The main window opens on chat (the selected Elf's stream); Settings
 //  swaps the sidebar to its categories and "Back" returns to wherever the
 //  user came from — the chat or the running tutorial.
 //
@@ -31,24 +31,17 @@ struct MainAppNavigationTests {
     }
 
     @Test func theBackRowNamesWhereItReturnsTo() {
-        let elfNames = ["juniper": "Juniper"]
-        let elfName: (String) -> String? = { elfNames[$0] }
-
         var mainAppNavigation = MainAppNavigation()
         mainAppNavigation.open(.settings(.models))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back to chat")
-
-        mainAppNavigation.open(.elf("juniper"))
-        mainAppNavigation.open(.settings(.general))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back to Juniper")
+        #expect(mainAppNavigation.settingsBackTitle == "Back to chat")
 
         mainAppNavigation.open(.tutorial)
         mainAppNavigation.open(.settings(.tools))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back to the tour")
+        #expect(mainAppNavigation.settingsBackTitle == "Back to the tour")
 
-        mainAppNavigation.open(.elf("gone"))
-        mainAppNavigation.open(.settings(.privacy))
-        #expect(mainAppNavigation.settingsBackTitle(elfName: elfName) == "Back")
+        mainAppNavigation.open(.chat)
+        mainAppNavigation.open(.developer(.whatsNew))
+        #expect(mainAppNavigation.settingsBackTitle == "Back to chat")
     }
 
     @Test func leavingSettingsWithoutHistoryGoesToChat() {
@@ -83,36 +76,6 @@ struct MainAppNavigationTests {
         #expect(SettingsCategory.allCases.allSatisfy { !$0.subtitle.isEmpty })
         // Web search and the like have their own page.
         #expect(SettingsCategory.allCases.contains(.tools))
-    }
-
-    @Test func settingsBackReturnsToTheElfPage() {
-        var mainAppNavigation = MainAppNavigation()
-        mainAppNavigation.open(.elf("ada"))
-        mainAppNavigation.open(.settings(.models))
-        mainAppNavigation.leaveSettings()
-        #expect(mainAppNavigation.selectedSection == .elf("ada"))
-    }
-
-    @Test func anElfPageWhoseElfIsGoneFallsBackToMain() {
-        var mainAppNavigation = MainAppNavigation()
-        mainAppNavigation.open(.elf("ada"))
-        mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: ["main"])
-        #expect(mainAppNavigation.selectedSection == .elf("main"))
-    }
-
-    @Test func settingsBackDoesNotReturnToAnElfThatIsGone() {
-        var mainAppNavigation = MainAppNavigation()
-        mainAppNavigation.open(.elf("ada"))
-        mainAppNavigation.open(.settings(.models))
-        mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: ["main"])
-        mainAppNavigation.leaveSettings()
-        #expect(mainAppNavigation.selectedSection == .elf("main"))
-    }
-
-    @Test func otherPagesAreLeftAloneWhenAnElfIsGone() {
-        var mainAppNavigation = MainAppNavigation()
-        mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: ["main"])
-        #expect(mainAppNavigation.selectedSection == .chat)
     }
 
     @Test func settingsNoLongerHasAnElfCategory() {

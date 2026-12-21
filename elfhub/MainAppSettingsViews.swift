@@ -427,7 +427,7 @@ private struct PrivacySettingsContent: View {
             ChatHistorySettingsSection(
                 chatConversationStore: companionManager.chatConversationStore,
                 textChatViewModel: companionManager.textChatViewModel,
-                onDeleteAllChats: { Task { await companionManager.textChatViewModel.clearEveryElfsHistory() } }
+                onDeleteAllChats: { await companionManager.textChatViewModel.clearEveryElfsHistory() }
             )
             SettingsRowDivider()
             MainElfMemorySettingsRow(chatConversationStore: companionManager.chatConversationStore)
@@ -558,9 +558,12 @@ struct ChatHistorySettingsSection: View {
     @ObservedObject var textChatViewModel: TextChatViewModel
     /// Goes through the chat, so every Elf's history and the lessons it holds
     /// go (`TextChatViewModel.clearEveryElfsHistory`; refused while a turn is under way).
-    let onDeleteAllChats: () -> Void
+    /// True when every stream was emptied; false when it was refused or something couldn't be removed.
+    let onDeleteAllChats: () async -> Bool
     @AppStorage(SummarizeEarlierConversationSettings.defaultsKey) private var summarizesEarlierConversation = true
     @State private var isConfirmingDeleteAll = false
+    /// What the last Delete all chats did, shown under its button when it didn't clear everything.
+    @State private var deleteAllChatsProblem: String?
 
     /// Delete all waits for a turn under way to end, so none of the turn's writes lands after it.
     static func mayDeleteAllChats(isAnyTurnUnderWay: Bool) -> Bool {
@@ -667,7 +670,10 @@ struct ChatHistorySettingsSection: View {
                 Button("Show in Finder") { chatConversationStore.revealStorageFolderInFinder() }
                     .pointerCursor()
                 Spacer()
-                Button("Delete all chats…") { isConfirmingDeleteAll = true }
+                Button("Delete all chats…") {
+                    deleteAllChatsProblem = nil
+                    isConfirmingDeleteAll = true
+                }
                     .dsDestructiveSecondaryButtonStyle()
                     .disabled(!Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay))
                     .help(Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay)
@@ -678,6 +684,14 @@ struct ChatHistorySettingsSection: View {
                         ))
             }
             .padding(.vertical, 10)
+            if let deleteAllChatsProblem {
+                Text(deleteAllChatsProblem)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, 10)
+            }
         }
         .onAppear { screenshotStorageSizeInBytes = chatConversationStore.screenshotStorageSizeInBytes() }
         .onReceive(chatConversationStore.objectWillChange.debounce(for: .seconds(1), scheduler: RunLoop.main)) { _ in
@@ -689,8 +703,16 @@ struct ChatHistorySettingsSection: View {
             titleVisibility: .visible
         ) {
             Button("Delete all chats", role: .destructive) {
-                onDeleteAllChats()
+                Task {
+                    let everythingWasDeleted = await onDeleteAllChats()
+                    deleteAllChatsProblem = everythingWasDeleted ? nil : String(
+                        localized: "Not everything was deleted. Try again once any reply has finished.",
+                        comment: "Settings › Chats: shown when Delete all chats was refused or couldn't remove everything."
+                    )
+                }
             }
+            // A reply that started while this dialog was open: the button waits for it to end.
+            .disabled(!Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay))
         } message: {
             Text("This removes every chat, saved screenshot and lesson from this Mac. It can't be undone.")
         }

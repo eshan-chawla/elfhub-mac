@@ -55,11 +55,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~1,175 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
-  `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
-  chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings; when the Continue
-  What's new and Developer rows show: `SidebarFooterRowVisibility`), `MainAppPage`
-  (the shared fixed reading column) and the card modifier; opens an Elf's page and settings on `requestedElfSettings`. Shows
+- **`MainAppView.swift`** (~1,080 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, settings(category),
+  developer) and `MainAppNavigation` (Back from Settings returns to the chat or tutorial; `settingsBackTitle`), the sidebar (the
+  `ElfSwitcher`, a spacer and the Tour row, or Settings categories) with `SidebarFooterButtons` (What's new, Support → `SupportSheet`,
+  Developer, Settings; when the Continue What's new and Developer rows show: `SidebarFooterRowVisibility`), `MainAppPage` (the shared
+  fixed reading column) and the card modifier; opens the `ElfProfileSheet` on `requestedElfProfile`. The chat opens on the remembered
+  selected Elf (never forced back to the main Elf). Shows
   `WhatsNewPresenter.presentation` as the `WhatsNewSheet`, and offers a waiting What's new when it appears, when the main window becomes
   key and once setup is complete (`offerPendingWhatsNewAtQuietMoment`, with whether another of its sheets is open); Support's "What's new
   in …" opens it after Support closes; its other sheets wait until What's new has gone (`bindingWaitingForWhatsNew`). The footer's
@@ -157,11 +158,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   page; an `elfhub://` destination through `openElfhubLink`; the tour); MainAppView's other sheets wait until it has gone; `reopenWhatsNew` (Settings › General › Updates, Support) and `previewWhatsNew(release:)` (Developer mode) open it.
 - **`WhatsNewCatalog.swift`** (~135 lines) — The pages of every release (`releases`, one entry each, newest last) and
   `releasesWithoutPages` (patch releases); `firstVersionWithWhatsNew` (0.3.0). 0.3.0's nine pages, drawn from release-notes/v0.3.0.md.
-- **`ElfPagesViews.swift`** (~840 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
-  by the gear or from the sidebar; `ElfSettingsRequest`), `ElfFilesSection` + `ElfFilePreviewSheet` (everything in an Elf's folder by
-  folder, newest first, files the Elf changed marked, read-only preview, Show in Finder), `MainElfCaptainPage` (the main Elf's page: your
-  Elfs and what each is doing, work it handed out, its Scheduled card, its memory from user.md with Update memory now, files, changes),
-  `UserNotesSections`.
+- **`ElfPagesViews.swift`** (~350 lines) — Parts of an Elf's profile that aren't editor cards: `ElfPageHeader`, `ElfFilesSection` +
+  `ElfFilePreviewSheet` (everything in an Elf's folder by folder, newest first, files the Elf changed marked, read-only preview, Show in
+  Finder), `UserNotesLine` and `UserNotesSections` (user.md split into its memory sections for display).
+- **`ElfProfileSheet.swift`** (~600 lines) — An Elf's profile, from the switcher's gear, an imported Elf, a notification about its
+  background work or "switch model": `ElfProfileSection` in order (About, Model and voice, Memory, Files, Skills, Schedules, Background
+  work — every control the Work tab had: Stop, Tell it…, answer, page, details, Continue…, Delete… —, Permissions, Changes, then History,
+  export and delete), `ElfProfileRequest` (which section to scroll to), `ElfMemorySection` (the Elf's own memory keeper status and
+  Update memory now, the user.md editor through `ElfHome`, the "From earlier conversations" summary editor saved with
+  `saveUserEditedSummary`; `hoverText` for keeper-written lines), Clear history… (`ElfHistoryClearChoice`: all, or older than a day, a
+  week or a month; asks first; `ElfHistoryClearing` refuses while a turn runs and says why), Export (`.elf`, never its history) and
+  Delete Elf (side Elfs only).
+- **`ElfSwitcherViews.swift`** (~340 lines) — `ElfSwitcher` (`.sidebar` in the main window, `.compact` in the menu bar panel and the
+  compact chat window): the selected Elf's avatar and name, a dot when another Elf has something waiting, a gear for its profile, and a
+  popover listing every Elf (`ElfSwitcherEntry.entries`: main first, the selected one ticked, a count badge from
+  `ElfAttention.counts(forElf:)` that never names what waits); while a turn or screen work runs a switch is refused and the reason shown
+  (rows dimmed with it as a tooltip); then New Elf…, Import .elf… and the starter Elfs.
 - **`ElfNameSuggestions.swift`** (~45 lines) — The names onboarding suggests for the main Elf (each passes `ElfNameRules`, isn't an everyday
   word, routes without a pause), the first suggestion skipping names in use, and "Suggest another".
 - **`OnboardingNaturalVoice.swift`** (~60 lines) — The natural voice onboarding offers (Kokoro 82M, its featured voices), when to offer it,
@@ -1307,13 +1319,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~2,500 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab
-  has a Scheduled card, `ElfSchedulesSection`): `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's
-  active tasks, "+" → `NewElfSheet`, a starter elf, or "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage`
-  (one elf's page: identity incl. other names, how it answers, model and voice (main: Settings › Models; side Elfs: pickers for this
-  Mac's models and voices), tasks (`ElfTaskRow`: status, question with an answer field, result, Stop, Details; a finished one has
-  "Continue…", an inline field for the user's follow-up, and "Delete…" after a confirmation), soul.md and user.md editors, skills, home
-  folder, export panel, delete for side Elfs) and `ElfCommittingTextField` (saves on Return or blur, not per keystroke).
+- **`ElfHubViews.swift`** (~1,970 lines) — The cards `ElfProfileSheet` lays out, and `NewElfSheet` (with `ElfImportPicker` →
+  `ElfImportPreviewSheet` for "Import .elf…"): identity incl. other names (`ElfIdentitySection`), how it answers
+  (`ElfBehaviourSection`), what it can use (`ElfPermissionSwitchesSection`: web, Calendar, Reminders, Contacts, Messages, connectors,
+  commands), model and voice (main: Settings › Models; side Elfs: pickers for this Mac's models and voices), background work
+  (`ElfTasksSection`, `ElfTaskRow`: status, question with an answer field, result, Stop, Tell it…, Details; a finished one has
+  "Continue…", an inline field for the user's follow-up, and "Delete…" after a confirmation), soul.md and user.md editors, skills,
+  folder grants, always-allowed list, changes, home folder (`ElfHomeFolderSection`), export (`ElfExportSection`), delete for side Elfs,
+  and `ElfCommittingTextField` (saves on Return or blur, not per keystroke).
 - **`OnDeviceComputeProfile.swift`** (~80 lines) — This Mac's chip and memory, and the `ComputeTier` on-device speech models are recommended
   by.
 - **`OnDeviceVoiceModelCatalog.swift`** (~360 lines) — Recommended Hugging Face speech-to-text and voice models (size, memory, best-fit

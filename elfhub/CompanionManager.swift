@@ -549,6 +549,13 @@ final class CompanionManager: ObservableObject {
     })
     private var elfMemoryKeepersRosterCancellable: AnyCancellable?
 
+    /// The keeper of this Elf's memory, for its profile's Update memory now: the main Elf's, or another Elf's once the
+    /// keepers started (never in the unit-test host).
+    func memoryKeeper(forElfWithIdentifier elfIdentifier: String) -> MainElfMemoryKeeper? {
+        if elfIdentifier == ElfManager.mainElfIdentifier { return mainElfMemoryKeeper }
+        return elfMemoryKeepers.keepersByElfIdentifier[elfIdentifier]
+    }
+
     /// A keeper reading only that Elf's stream, asking that Elf's model (or a fallback from the user's list, through
     /// the spend limits), waiting while the user is talking to an Elf.
     private func makeMemoryKeeper(forElfWithIdentifier elfIdentifier: String) -> MainElfMemoryKeeper {
@@ -937,8 +944,11 @@ final class CompanionManager: ObservableObject {
                 pendingElfImport.preview,
                 elfManager: elfManager
             )
+            // The imported Elf is selected when switching is allowed, with its stream on screen; its profile opens.
             if hasCompletedOnboarding {
-                requestedMainAppSection = .elf(importedElf.id)
+                textChatViewModel.selectElf(withIdentifier: importedElf.id)
+                requestedMainAppSection = .chat
+                requestedElfProfile = ElfProfileRequest(elfIdentifier: importedElf.id)
             }
         } catch {
             elfImportErrorMessage = String(localized: "Couldn't import it: \(error.localizedDescription)",
@@ -1128,22 +1138,15 @@ final class CompanionManager: ObservableObject {
     /// limits page opens that limit's editor and clears the request.
     @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
 
-    /// A side Elf whose settings (where its own model is chosen) a "Switch
-    /// model" button asked for; MainAppView opens its page and settings and
-    /// clears the request.
-    @Published var requestedElfSettings: String?
+    /// An Elf whose profile something asked for (a "Switch model" button, a notification about its background work,
+    /// an imported Elf); MainAppView opens the profile sheet, on its section when one is named, and clears the request.
+    @Published var requestedElfProfile: ElfProfileRequest?
 
     /// A language-model panel (ChatGPT plan, Ollama downloads) another page asked the Models page
     /// to open; ProviderSettingsView opens it once and clears the request.
     @Published var requestedLanguageModelPanel: LanguageModelPanelRequest?
 
-    /// An Elf whose page, on its Work tab, a notification click asked for;
-    /// MainAppView opens it and clears the request.
-    @Published var requestedElfWorkPage: String?
-    /// A side Elf's page to open on its Chat tab (a lesson replay there).
-    @Published var requestedElfChatPage: String?
-    /// Whether the main window's page is a chat now (the chat section, or a
-    /// side Elf's page on Chat), set by MainAppView
+    /// Whether the main window's page is the chat now, set by MainAppView
     /// (`MainWindowChatVisibility`); read with the window's own visibility.
     var isMainWindowShowingTheOpenChat = false
 
@@ -1154,43 +1157,30 @@ final class CompanionManager: ObservableObject {
         isRunningUnitTests ? SilentNotificationPoster() : UserNotificationCenterPoster()
     }
 
-    /// A click on a notification: a chat route opens that Elf's stream (a side Elf's on its page's Chat tab; when the
-    /// stream is unknown the chat section opens as it was); an Elf's result or question opens its Work tab (or, when
-    /// the Elf is gone, the chat section); a message in a stream (another Elf's report) selects that Elf when
-    /// switching is allowed and shows the message.
+    /// A click on a notification: a chat route selects that stream's Elf when switching is allowed and shows the chat;
+    /// an Elf's result or question selects it when allowed and opens its profile at Background work (an Elf that's
+    /// gone: only the chat); a message in a stream (a report) selects that Elf when allowed and reveals the message.
+    /// A refused switch keeps the selection and the stream on screen.
     func openNotificationRoute(_ route: ElfNotificationRoute) {
         switch route {
         case .chat(let conversationIdentifier):
-            let streamIdentifier = textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier)
-            if let streamIdentifier, streamIdentifier != ElfManager.mainElfIdentifier,
+            if let streamIdentifier = textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier),
                streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier,
                elfManager.elf(withIdentifier: streamIdentifier) != nil {
-                requestedElfChatPage = streamIdentifier
-                MainWindowPresenter.showMainWindow()
-                return
-            }
-            if streamIdentifier == ElfManager.mainElfIdentifier {
-                textChatViewModel.showMainChat()
+                textChatViewModel.selectElf(withIdentifier: streamIdentifier)
             }
             showMainWindow(section: .chat)
         case .elfWork(let elfIdentifier):
-            if elfManager.elf(withIdentifier: elfIdentifier) != nil {
-                requestedElfWorkPage = elfIdentifier
-                MainWindowPresenter.showMainWindow()
-            } else {
-                showMainWindow(section: .chat)
-            }
-        case .streamMessage(let elfIdentifier, let messageIdentifier):
-            guard selectedElfStore.isOnTheRoster(elfIdentifier) else {
+            guard elfManager.elf(withIdentifier: elfIdentifier) != nil else {
                 showMainWindow(section: .chat)
                 return
             }
-            if elfIdentifier == ElfManager.mainElfIdentifier {
-                showMainWindow(section: .chat)
-            } else {
-                requestedElfChatPage = elfIdentifier
-                MainWindowPresenter.showMainWindow()
-            }
+            textChatViewModel.selectElf(withIdentifier: elfIdentifier)
+            showMainWindow(section: .chat)
+            requestedElfProfile = ElfProfileRequest(elfIdentifier: elfIdentifier, sectionToShowFirst: .backgroundWork)
+        case .streamMessage(let elfIdentifier, let messageIdentifier):
+            showMainWindow(section: .chat)
+            guard selectedElfStore.isOnTheRoster(elfIdentifier) else { return }
             // Selects that Elf (unless a turn or screen work runs, which keeps the selection) and shows the message.
             Task { await textChatViewModel.reveal(messageIdentifier: messageIdentifier, inElf: elfIdentifier) }
         }
@@ -1201,8 +1191,9 @@ final class CompanionManager: ObservableObject {
     /// An `elfhub://` link that arrived before elfhub finished starting.
     private var queuedElfhubLinkURL: URL?
 
-    /// An `elfhub://` link from any page or app: shows a chat, an Elf's page
-    /// or a Settings page, and does nothing else (ElfhubLinkRouter.swift).
+    /// An `elfhub://` link from any page or app: shows the chat, selects an Elf
+    /// (when switching is allowed) or shows a Settings page, and does nothing
+    /// else (ElfhubLinkRouter.swift).
     /// Anything it can't read only brings the main window forward.
     func openElfhubLink(_ linkURL: URL) {
         guard isReadyForElfImports else {
@@ -1244,16 +1235,9 @@ final class CompanionManager: ObservableObject {
             showMainWindow()
             return
         }
-        let sectionShowingTheComposer = textChatViewModel.placeServicesQuoteInComposer(selectedText: selectedText)
-        if case .elf(let elfIdentifier) = sectionShowingTheComposer {
-            // The quote stayed in the side Elf's chat that's open (the user
-            // had typed there, or its reply is running): its page, on Chat.
-            // The chat section would switch to the main Elf's chat instead.
-            textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
-            showMainWindow()
-        } else {
-            showMainWindow(section: sectionShowingTheComposer)
-        }
+        // The quote goes into the composer of the stream on screen, which the chat section shows.
+        textChatViewModel.placeServicesQuoteInComposer(selectedText: selectedText)
+        showMainWindow(section: .chat)
     }
 
     // MARK: - What's new
@@ -1438,15 +1422,9 @@ final class CompanionManager: ObservableObject {
         WhatsNewActionHost(
             placeExampleInComposer: { [weak self] exampleWords in
                 guard let self else { return }
-                let sectionShowingTheComposer = textChatViewModel.placeExampleInComposer(exampleWords: exampleWords)
-                if case .elf(let elfIdentifier) = sectionShowingTheComposer {
-                    // As for a Services quote: the example stayed in the side
-                    // Elf's chat that's open, which lives on its page.
-                    textChatViewModel.elfThreadToShowForTypedMessage = elfIdentifier
-                    showMainWindow()
-                } else {
-                    showMainWindow(section: sectionShowingTheComposer)
-                }
+                // As for a Services quote: into the composer of the stream on screen.
+                textChatViewModel.placeExampleInComposer(exampleWords: exampleWords)
+                showMainWindow(section: .chat)
             },
             showSettingsPage: { [weak self] settingsCategory in
                 self?.showMainWindow(section: .settings(settingsCategory))
@@ -1590,8 +1568,8 @@ final class CompanionManager: ObservableObject {
         case .switchModel:
             showMainWindow(section: .settings(.models))
         case .switchElfModel(let elfIdentifier):
-            requestedElfSettings = elfIdentifier
-            showMainWindow()
+            showMainWindow(section: .chat)
+            requestedElfProfile = ElfProfileRequest(elfIdentifier: elfIdentifier, sectionToShowFirst: .modelAndVoice)
         case .openUsageAndLimits:
             showMainWindow(section: .settings(.usageAndLimits))
         }
@@ -1721,7 +1699,7 @@ final class CompanionManager: ObservableObject {
     )
 
     /// Manages the in-app text-chat window (the no-voice experience).
-    private lazy var textChatWindowManager = TextChatWindowManager(textChatViewModel: textChatViewModel)
+    private lazy var textChatWindowManager = TextChatWindowManager(companionManager: self, textChatViewModel: textChatViewModel)
 
     /// Opens the text-chat window.
     func openTextChat() {
@@ -4529,21 +4507,22 @@ extension CompanionManager: LessonReplayWindowPresenting {
         return MainWindowPresenter.isMainWindowOnScreen && isMainWindowShowingTheOpenChat
     }
 
-    /// The replay's chat opened (when the user went to another meanwhile),
-    /// then the main window in front on its page: the chat section, or a
-    /// side Elf's page on its Chat tab.
+    /// An Elf's profile, from the compact switcher's gear (the menu bar panel, the compact chat window): the main
+    /// window in front on the chat, with the profile sheet open.
+    func openElfProfile(elfIdentifier: String) {
+        showMainWindow(section: .chat)
+        requestedElfProfile = ElfProfileRequest(elfIdentifier: elfIdentifier)
+    }
+
+    /// The replay's stream selected (when the user went to another meanwhile and switching is allowed), then the main
+    /// window in front on the chat.
     func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?) {
         if textChatViewModel.activeConversation.id != conversationIdentifier,
            let streamIdentifier = textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier),
            streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier {
             textChatViewModel.selectElf(withIdentifier: streamIdentifier)
         }
-        if let elfIdentifier, elfIdentifier != ElfManager.mainElfIdentifier {
-            requestedElfChatPage = elfIdentifier
-            showMainWindow()
-        } else {
-            showMainWindow(section: .chat)
-        }
+        showMainWindow(section: .chat)
     }
 }
 

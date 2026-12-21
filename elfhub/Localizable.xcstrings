@@ -4149,6 +4149,23 @@
         }
       }
     },
+    "%@: those messages, their files and lessons are deleted. This can't be undone." : {
+      "comment" : "Elf profile › Clear history: confirmation message; the chosen range (for example “Older than a week”).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: se eliminan esos mensajes, sus archivos y sus lecciones. No se puede deshacer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: वे मैसेज, उनकी फ़ाइलें और सबक डिलीट हो जाते हैं। इसे वापस नहीं किया जा सकता।"
+          }
+        }
+      }
+    },
     "%@: version %@ is in a new format your changes to %@ won't carry into, so it waits for you to update it." : {
       "comment" : "Settings › Kits: the daily check left an official kit's update for the user. Kit name, version, file names (KIT.md).",
       "localizations" : {
@@ -4229,6 +4246,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ की फ़ाइलें मिलाकर 20 MB से ज़्यादा हैं, जो .kit के लिए बहुत बड़ी हैं।"
+          }
+        }
+      }
+    },
+    "%@'s profile" : {
+      "comment" : "Elf switcher: tooltip of the gear; the selected Elf's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perfil de %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ की प्रोफ़ाइल"
           }
         }
       }
@@ -5600,8 +5634,8 @@
         }
       }
     },
-    "%lld tasks in the background" : {
-      "comment" : "Sidebar: tooltip of an Elf's background task count.",
+    "%lld things waiting for you" : {
+      "comment" : "Elf switcher: tooltip of an Elf's badge; how many approvals, questions or reports wait (never what).",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -5609,13 +5643,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld task in the background"
+                  "value" : "%lld thing waiting for you"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld tasks in the background"
+                  "value" : "%lld things waiting for you"
                 }
               }
             }
@@ -5624,16 +5658,22 @@
         "es" : {
           "variations" : {
             "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cosas te esperan"
+                }
+              },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld tarea en segundo plano"
+                  "value" : "%lld cosa te espera"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld tareas en segundo plano"
+                  "value" : "%lld cosas te esperan"
                 }
               }
             }
@@ -5645,13 +5685,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "बैकग्राउंड में %lld टास्क"
+                  "value" : "%lld चीज़ आपका इंतज़ार कर रही है"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "बैकग्राउंड में %lld टास्क"
+                  "value" : "%lld चीज़ें आपका इंतज़ार कर रही हैं"
                 }
               }
             }
@@ -6632,6 +6672,23 @@
         }
       }
     },
+    "A summary of this Elf's older messages, which it reads instead of them. Your edits are kept when it adds more." : {
+      "comment" : "Elf profile › Memory: explanation of the stream summary editor.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un resumen de los mensajes antiguos de este Elf, que lee en lugar de ellos. Tus cambios se conservan cuando añade más."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस Elf के पुराने मैसेज का सारांश, जिसे वह उनकी जगह पढ़ता है। जब वह और जोड़ता है, तो आपके बदलाव बने रहते हैं।"
+          }
+        }
+      }
+    },
     "A tool kept failing, so I couldn't finish that." : {
       "comment" : "Elf reply when a tool kept failing and the Elf said nothing.",
       "localizations" : {
@@ -6730,6 +6787,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ऐसी आवाज़ जो आपका कोई और Elf इस्तेमाल नहीं करता"
+          }
+        }
+      }
+    },
+    "About" : {
+      "comment" : "Elf profile: section heading (name, look, how it answers, soul).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "परिचय"
           }
         }
       }
@@ -6973,7 +7047,7 @@
       }
     },
     "Add %@" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Elf switcher: adds a starter Elf; its name.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -7189,23 +7263,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "वेबसाइट जोड़ें"
-          }
-        }
-      }
-    },
-    "Add an Elf" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir un Elf"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elf जोड़ें"
           }
         }
       }
@@ -7937,6 +7994,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पूरा दिन: %@"
+          }
+        }
+      }
+    },
+    "All of it" : {
+      "comment" : "Elf profile › Clear history: clear every message.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सब कुछ"
           }
         }
       }
@@ -8962,19 +9036,19 @@
         }
       }
     },
-    "An Elf's soul, its skills and the notes about you (your main Elf's, shared by every Elf) go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor." : {
-      "comment" : "Shown by ElfSettingsContent in ElfHubViews.swift.",
+    "Another Elf has something for you" : {
+      "comment" : "Elf switcher: VoiceOver label of the dot when another Elf has something waiting.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El alma de un Elf, sus habilidades y las notas sobre ti (las de tu Elf principal, compartidas por todos los Elfs) van a tu modelo de lenguaje con cada pregunta que responde, igual que el resto de la conversación. Son archivos de texto normales en las carpetas de inicio de los Elfs: edítalos aquí o en cualquier editor de texto."
+            "value" : "Otro Elf tiene algo para ti"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "किसी Elf की soul, उसकी स्किल और आपके बारे में नोट्स (आपके मुख्य Elf के, जो हर Elf के साथ शेयर होते हैं) हर सवाल के साथ आपके लैंग्वेज मॉडल को जाते हैं, बाकी बातचीत की तरह। ये Elfs के होम फ़ोल्डर में सादी फ़ाइलें हैं — इन्हें यहाँ या किसी भी टेक्स्ट एडिटर में बदलें।"
+            "value" : "किसी दूसरे Elf के पास आपके लिए कुछ है"
           }
         }
       }
@@ -10297,23 +10371,6 @@
         }
       }
     },
-    "Back to %@" : {
-      "comment" : "Settings: the Back row at the top, returning to an Elf's page.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Volver a %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ पर वापस"
-          }
-        }
-      }
-    },
     "Back to chat" : {
       "comment" : "Settings: the Back row at the top, returning to the chat.",
       "localizations" : {
@@ -10395,6 +10452,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बैकग्राउंड टास्क, जिन पर आप नज़र रख सकते हैं"
+          }
+        }
+      }
+    },
+    "Background work" : {
+      "comment" : "Elf profile: section heading (its background sessions).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabajo en segundo plano"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बैकग्राउंड काम"
           }
         }
       }
@@ -11369,7 +11443,7 @@
       }
     },
     "Changes" : {
-      "comment" : "Elf page: section heading.",
+      "comment" : "Elf page: section heading.\nElf profile: section heading.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -11420,7 +11494,7 @@
       }
     },
     "Chat" : {
-      "comment" : "Menu bar panel footer button.\nSide Elf page tab: its chat.",
+      "comment" : "Menu bar panel footer button.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -11863,23 +11937,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अभी जाँचें"
-          }
-        }
-      }
-    },
-    "Check your model in Settings › Models." : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisa tu modelo en Ajustes › Modelos."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "सेटिंग्स › मॉडल में अपना मॉडल जाँचें।"
           }
         }
       }
@@ -12481,6 +12538,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "सफ़ाई नहीं हो पाई। जैसा सुना, वैसा टाइप किया।"
+          }
+        }
+      }
+    },
+    "Clear" : {
+      "comment" : "Elf profile › Clear history: confirms clearing.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "साफ़ करें"
+          }
+        }
+      }
+    },
+    "Clear %@'s history?" : {
+      "comment" : "Elf profile › Clear history: confirmation title; the Elf's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar el historial de %@?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ की हिस्ट्री साफ़ करें?"
+          }
+        }
+      }
+    },
+    "Clear history" : {
+      "comment" : "Elf profile: section heading.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar historial"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हिस्ट्री साफ़ करें"
+          }
+        }
+      }
+    },
+    "Clear history…" : {
+      "comment" : "Elf profile: menu offering what to clear of the Elf's history.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar historial…"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हिस्ट्री साफ़ करें…"
+          }
+        }
+      }
+    },
+    "Clear summary…" : {
+      "comment" : "Elf profile › Memory: button clearing the stream summary. Keep the “…”: the dialog swaps it for “?”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar resumen…"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सारांश साफ़ करें…"
           }
         }
       }
@@ -17165,40 +17307,6 @@
         }
       }
     },
-    "Elfs" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elfs"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elfs"
-          }
-        }
-      }
-    },
-    "Elfs are AI agents. Add one with + for longer work your main Elf can hand off." : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los Elfs son agentes de IA. Añade uno con + para trabajos largos que tu Elf principal pueda delegar."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elfs AI एजेंट हैं। लंबे काम के लिए + से एक जोड़ें, जिसे आपका मुख्य Elf काम सौंप सके।"
-          }
-        }
-      }
-    },
     "Elfs ask before every call to a connector's tool." : {
       "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift.",
       "localizations" : {
@@ -18000,7 +18108,7 @@
       }
     },
     "Files" : {
-      "comment" : "Elf page: heading of the Files card.\nTitle of a reply card that has no title of its own.",
+      "comment" : "Elf page: heading of the Files card.\nElf profile: section heading.\nTitle of a reply card that has no title of its own.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -18890,6 +18998,23 @@
         }
       }
     },
+    "From earlier conversations" : {
+      "comment" : "Elf profile › Memory: title of the stream summary editor.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De conversaciones anteriores"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिछली बातचीत से"
+          }
+        }
+      }
+    },
     "From elfhub's registry, reviewed by its maintainer: version %@, added %@." : {
       "comment" : "Settings › Kits: line under an official kit's badge; its version and date added.",
       "localizations" : {
@@ -19440,23 +19565,6 @@
         }
       }
     },
-    "Handed out" : {
-      "comment" : "Main Elf page: heading of the handed-out work card.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delegado"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "सौंपा गया काम"
-          }
-        }
-      }
-    },
     "handed to the screen agent" : {
       "comment" : "Kit activity card: a step line when the kit's work went to the screen agent.",
       "localizations" : {
@@ -19798,7 +19906,7 @@
       }
     },
     "Has a question" : {
-      "comment" : "Background task status.\nElf row badge: the Elf has a question.",
+      "comment" : "Background task status.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -20137,23 +20245,6 @@
         }
       }
     },
-    "Hide your other Elfs" : {
-      "comment" : "Sidebar: tooltip of the open Elfs section header.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar tus otros Elfs"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपने दूसरे Elfs छिपाएँ"
-          }
-        }
-      }
-    },
     "Hindi" : {
       "comment" : "Language of a Kokoro on-device voice.",
       "localizations" : {
@@ -20167,6 +20258,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हिंदी"
+          }
+        }
+      }
+    },
+    "History cleared." : {
+      "comment" : "Elf profile › Clear history: done.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historial borrado."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हिस्ट्री साफ़ हो गई।"
+          }
+        }
+      }
+    },
+    "History, export and delete" : {
+      "comment" : "Elf profile: section heading.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historial, exportar y eliminar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हिस्ट्री, एक्सपोर्ट और डिलीट"
           }
         }
       }
@@ -20738,40 +20863,6 @@
         }
       }
     },
-    "Identity, how it answers, soul, notes about you, skills, folders and export" : {
-      "comment" : "Shown by ElfSettingsButton in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identidad, cómo responde, alma, notas sobre ti, habilidades, carpetas y exportación"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "पहचान, जवाब देने का तरीका, soul, आपके बारे में नोट्स, स्किल, फ़ोल्डर और एक्सपोर्ट"
-          }
-        }
-      }
-    },
-    "Idle" : {
-      "comment" : "Elf row badge: the Elf is idle.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inactivo"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "खाली"
-          }
-        }
-      }
-    },
     "If it can't answer, use…" : {
       "comment" : "Settings › Models: title of the fallback models section.",
       "localizations" : {
@@ -20824,7 +20915,7 @@
       }
     },
     "Import .elf…" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Elf switcher: imports an Elf from a .elf file.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -23362,29 +23453,6 @@
         }
       }
     },
-    "Last updated %@ from “%@”." : {
-      "comment" : "Main Elf page › Memory: when memory was last updated, and from which chat.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Last updated %1$@ from “%2$@”."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actualizado por última vez %1$@ desde “%2$@”."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आखिरी बार %1$@ को “%2$@” से अपडेट किया गया।"
-          }
-        }
-      }
-    },
     "Last updated %@ from a chat." : {
       "comment" : "Main Elf page › Memory: when memory was last updated, from an untitled chat.",
       "localizations" : {
@@ -24405,23 +24473,6 @@
         }
       }
     },
-    "Longer work %@ gave your other Elfs, newest first. It tells you when each is done." : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trabajos más largos que %@ dio a tus otros Elfs, del más reciente al más antiguo. Te avisa cuando termina cada uno."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "लंबे काम जो %@ ने आपके दूसरे Elfs को दिए, नए पहले। हर काम पूरा होने पर यह आपको बताता है।"
-          }
-        }
-      }
-    },
     "Look only" : {
       "comment" : "Settings › Privacy: app level that lets Elfs only look.",
       "localizations" : {
@@ -24634,23 +24685,6 @@
         }
       }
     },
-    "Main" : {
-      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "मुख्य"
-          }
-        }
-      }
-    },
     "Makes the ChatGPT plan the model elfhub answers with" : {
       "comment" : "Shown by ChatGPTPlanEditor in ChatGPTPlanViews.swift.",
       "localizations" : {
@@ -24856,7 +24890,7 @@
       }
     },
     "Memory" : {
-      "comment" : "Main Elf page: heading of the Memory card.\nSettings › Usage and limits: usage category.",
+      "comment" : "Elf profile: section heading.\nSettings › Usage and limits: usage category.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -25060,7 +25094,7 @@
       }
     },
     "Model and voice" : {
-      "comment" : "Elf page: section heading.",
+      "comment" : "Elf page: section heading.\nElf profile: section heading.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -25830,23 +25864,6 @@
         }
       }
     },
-    "New chats aren't added. Press Edit and remove notes you no longer need." : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se añaden chats nuevos. Pulsa Editar y quita las notas que ya no necesites."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नई चैट्स नहीं जोड़ी जातीं। “बदलें” दबाएँ और वे नोट्स हटाएँ जिनकी अब ज़रूरत नहीं है।"
-          }
-        }
-      }
-    },
     "New Elf" : {
       "comment" : "Shown by NewElfSheet in ElfHubViews.swift.",
       "localizations" : {
@@ -25865,7 +25882,7 @@
       }
     },
     "New Elf…" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
+      "comment" : "Elf switcher: makes a new Elf.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -26510,23 +26527,6 @@
         }
       }
     },
-    "No other Elfs yet. Add one, and %@ can hand it longer work." : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no hay otros Elfs. Añade uno y %@ podrá encargarle trabajos más largos."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी तक कोई और Elf नहीं। एक जोड़ें, और %@ उसे लंबा काम सौंप सकता है।"
-          }
-        }
-      }
-    },
     "No pointer or drawing. The status pill and approval cards still show." : {
       "comment" : "Settings: detail of “Show pointer and marks while acting” when off.",
       "localizations" : {
@@ -26952,6 +26952,23 @@
         }
       }
     },
+    "Not cleared: a reply is still running. Try again once it ends." : {
+      "comment" : "Elf profile › Clear history: refused while a turn runs.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se borró: aún hay una respuesta en curso. Vuelve a intentarlo cuando termine."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "साफ़ नहीं हुई: एक जवाब अभी चल रहा है। उसके ख़त्म होने पर फिर कोशिश करें।"
+          }
+        }
+      }
+    },
     "Not done: %@" : {
       "comment" : "Reply card checklist: VoiceOver label of an unticked item.",
       "localizations" : {
@@ -26982,6 +26999,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रिक्वेस्ट के लिए काफ़ी नहीं"
+          }
+        }
+      }
+    },
+    "Not everything was deleted. Try again once any reply has finished." : {
+      "comment" : "Settings › Chats: shown when Delete all chats was refused or couldn't remove everything.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se eliminó todo. Vuelve a intentarlo cuando termine cualquier respuesta."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सब कुछ डिलीट नहीं हुआ। चल रहा जवाब ख़त्म होने पर फिर कोशिश करें।"
           }
         }
       }
@@ -27343,23 +27377,6 @@
         }
       }
     },
-    "Nothing handed out yet. Work your main Elf gives to other Elfs shows up here." : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no se encargó nada. Aquí aparece el trabajo que tu Elf principal da a otros Elfs."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी तक कुछ नहीं सौंपा गया। आपका मुख्य Elf दूसरे Elfs को जो काम देता है, वह यहाँ दिखता है।"
-          }
-        }
-      }
-    },
     "Nothing new." : {
       "comment" : "Settings › Kits: daily check report when nothing changed.",
       "localizations" : {
@@ -27411,23 +27428,6 @@
         }
       }
     },
-    "Nothing to do right now." : {
-      "comment" : "Elf row: shown when the Elf has no task or description.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada que hacer por ahora."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी करने को कुछ नहीं।"
-          }
-        }
-      }
-    },
     "Nothing to show now, or it isn't a quiet moment." : {
       "comment" : "Developer mode › What's new: Check now found no sheet to show.",
       "localizations" : {
@@ -27458,40 +27458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अभी तक कुछ भी इस की का इस्तेमाल नहीं करता।"
-          }
-        }
-      }
-    },
-    "Nothing yet. Each chat is added half an hour after it goes quiet." : {
-      "comment" : "Main Elf page › Memory: talked-about section is empty.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada todavía. Cada chat se añade media hora después de quedar en silencio."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी कुछ नहीं। हर चैट शांत होने के आधे घंटे बाद जोड़ी जाती है।"
-          }
-        }
-      }
-    },
-    "Nothing yet. It notes what you tell it about yourself." : {
-      "comment" : "Main Elf page › Memory: About you section is empty.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada todavía. Anota lo que le cuentas sobre ti."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी कुछ नहीं। आप अपने बारे में जो बताते हैं, यह उसे नोट करता है।"
           }
         }
       }
@@ -27872,6 +27838,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ठीक है, अब आप संभालिए।"
+          }
+        }
+      }
+    },
+    "Older than a day" : {
+      "comment" : "Elf profile › Clear history: choice.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De hace más de un día"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक दिन से पुराना"
+          }
+        }
+      }
+    },
+    "Older than a month" : {
+      "comment" : "Elf profile › Clear history: choice.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De hace más de un mes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक महीने से पुराना"
+          }
+        }
+      }
+    },
+    "Older than a week" : {
+      "comment" : "Elf profile › Clear history: choice.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De hace más de una semana"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक हफ़्ते से पुराना"
           }
         }
       }
@@ -28845,23 +28862,6 @@
         }
       }
     },
-    "Open chat" : {
-      "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir chat"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट खोलें"
-          }
-        }
-      }
-    },
     "Open chat from the menu bar and ask me anything about your screen." : {
       "comment" : "Status pill hint after setup when only text input is on.",
       "localizations" : {
@@ -29066,23 +29066,6 @@
         }
       }
     },
-    "Open overview" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir resumen"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ओवरव्यू खोलें"
-          }
-        }
-      }
-    },
     "Open page" : {
       "comment" : "Reply card file row: help when it opens an Elf page.",
       "localizations" : {
@@ -29096,23 +29079,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पेज खोलें"
-          }
-        }
-      }
-    },
-    "Open recent chat" : {
-      "comment" : "Shown by ElfsSidebarSection in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir chat reciente"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "हाल की चैट खोलें"
           }
         }
       }
@@ -29266,23 +29232,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चुनने के लिए उपयोग और सीमाएँ खोलें।"
-          }
-        }
-      }
-    },
-    "Open work" : {
-      "comment" : "Shown by SideElfSidebarRow in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir trabajo"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "काम खोलें"
           }
         }
       }
@@ -29837,23 +29786,6 @@
         }
       }
     },
-    "Other notes" : {
-      "comment" : "Main Elf page › Memory: section heading.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otras notas"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अन्य नोट्स"
-          }
-        }
-      }
-    },
     "Other voices" : {
       "comment" : "Shown by OnboardingStep in MainAppOnboardingViews.swift.",
       "localizations" : {
@@ -29918,23 +29850,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आउटपुट"
-          }
-        }
-      }
-    },
-    "Overview: your Elfs, handed-out work, memory and files" : {
-      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resumen: tus Elfs, el trabajo encargado, la memoria y los archivos"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ओवरव्यू: आपके Elfs, सौंपा गया काम, मेमोरी और फ़ाइलें"
           }
         }
       }
@@ -30303,7 +30218,7 @@
       }
     },
     "Permissions" : {
-      "comment" : "Settings: section title.",
+      "comment" : "Elf profile: section heading.\nSettings: section title.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -30961,6 +30876,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "प्रोफ़ेशनल"
+          }
+        }
+      }
+    },
+    "Profile" : {
+      "comment" : "Elf profile sheet: subtitle when the Elf has no description.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perfil"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "प्रोफ़ाइल"
           }
         }
       }
@@ -33665,48 +33597,42 @@
         }
       }
     },
-    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files; chats with it only if you include them. The notes about you (your main Elf's %@), keys, its folder grants, changes and tasks are never exported." : {
-      "comment" : "Side Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated.",
+    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files, and the notes about you (%@) unless you leave them out. Its history, keys, folder grants, changes and tasks are never exported." : {
+      "comment" : "Main Elf profile › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; chats with it only if you include them. The notes about you (your main Elf's %2$@), keys, its folder grants, changes and tasks are never exported."
+            "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files, and the notes about you (%2$@) unless you leave them out. Its history, keys, folder grants, changes and tasks are never exported."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre lleva su configuración, %1$@, habilidades y archivos; los chats con él, solo si los incluyes. Las notas sobre ti (el %2$@ de tu Elf principal), las claves, sus permisos de carpetas, los cambios y las tareas nunca se exportan."
+            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre incluye su configuración, %@, habilidades y archivos, y las notas sobre ti (%@) salvo que las excluyas. Su historial, claves, permisos de carpetas, cambios y tareas nunca se exportan."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "रखने या शेयर करने के लिए इस Elf को .elf फ़ाइल के रूप में सेव करें। इसमें हमेशा इसका कॉन्फ़िग, %1$@, स्किल्स और फ़ाइलें होती हैं; इसके साथ की चैट्स सिर्फ़ तब, जब आप उन्हें शामिल करें। आपके बारे में नोट्स (आपके मुख्य Elf की %2$@), API कीज़, इसकी फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते।"
+            "value" : "इस Elf को रखने या शेयर करने के लिए .elf फ़ाइल के रूप में सेव करें। इसमें हमेशा इसका कॉन्फ़िग, %@, स्किल और फ़ाइलें होती हैं, और आपके बारे में नोट्स (%@) भी, जब तक आप उन्हें न हटाएँ। इसकी हिस्ट्री, कीज़, फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते।"
           }
         }
       }
     },
-    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files; the notes about you (%@) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported." : {
-      "comment" : "Main Elf page › Export: caption. File names in the arguments (soul.md, user.md) are filled in by the app: never translated.",
+    "Save this Elf as a .elf file to keep or share. It always has its config, %@, skills and files. Its notes about you, history, keys, folder grants, changes and tasks are never exported." : {
+      "comment" : "Side Elf profile › Export: caption. File names in the arguments (soul.md) are filled in by the app: never translated.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Save this Elf as a .elf file to keep or share. It always has its config, %1$@, skills and files; the notes about you (%2$@) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported."
-          }
-        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre lleva su configuración, %1$@, habilidades y archivos; las notas sobre ti (%2$@), salvo que las dejes fuera; los chats con él, solo si los incluyes. Las claves, sus permisos de carpetas, los cambios y las tareas nunca se exportan."
+            "value" : "Guarda este Elf como archivo .elf para conservarlo o compartirlo. Siempre incluye su configuración, %@, habilidades y archivos. Sus notas sobre ti, historial, claves, permisos de carpetas, cambios y tareas nunca se exportan."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "रखने या शेयर करने के लिए इस Elf को .elf फ़ाइल के रूप में सेव करें। इसमें हमेशा इसका कॉन्फ़िग, %1$@, स्किल्स और फ़ाइलें होती हैं; आपके बारे में नोट्स (%2$@), जब तक आप उन्हें बाहर न रखें; इसके साथ की चैट्स सिर्फ़ तब, जब आप उन्हें शामिल करें। API कीज़, इसकी फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते।"
+            "value" : "इस Elf को रखने या शेयर करने के लिए .elf फ़ाइल के रूप में सेव करें। इसमें हमेशा इसका कॉन्फ़िग, %@, स्किल और फ़ाइलें होती हैं। आपके बारे में इसके नोट्स, हिस्ट्री, कीज़, फ़ोल्डर अनुमतियाँ, बदलाव और टास्क कभी एक्सपोर्ट नहीं होते।"
           }
         }
       }
@@ -34093,6 +34019,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "शेड्यूल किया गया: %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Schedules" : {
+      "comment" : "Elf profile: section heading.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programaciones"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "शेड्यूल"
           }
         }
       }
@@ -34741,6 +34684,23 @@
         }
       }
     },
+    "Selected" : {
+      "comment" : "Elf switcher: VoiceOver label of the selected Elf's check.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleccionado"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुना गया"
+          }
+        }
+      }
+    },
     "Send" : {
       "comment" : "Shown by TextChatView in TextChatView.swift.",
       "localizations" : {
@@ -35156,7 +35116,7 @@
       }
     },
     "Settings" : {
-      "comment" : "Elf settings sheet: subtitle for a side Elf.\nMenu bar panel footer button.\nSidebar row: Settings.",
+      "comment" : "Menu bar panel footer button.\nSidebar row: Settings.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -35639,23 +35599,6 @@
         }
       }
     },
-    "Show your other Elfs" : {
-      "comment" : "Sidebar: tooltip of the closed Elfs section header.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar tus otros Elfs"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपने दूसरे Elfs दिखाएँ"
-          }
-        }
-      }
-    },
     "Shown now" : {
       "comment" : "Developer mode › Language: row title; the localization in use.",
       "localizations" : {
@@ -35997,7 +35940,7 @@
       }
     },
     "Skills" : {
-      "comment" : "Elf page: section heading.",
+      "comment" : "Elf page: section heading.\nElf profile: section heading.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -37631,6 +37574,23 @@
         }
       }
     },
+    "Switch Elf" : {
+      "comment" : "Elf switcher: tooltip of the button that lists every Elf.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar de Elf"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elf बदलें"
+          }
+        }
+      }
+    },
     "Switch model" : {
       "comment" : "Model switch banner button: choose another model.\nSpend limit banner button.",
       "localizations" : {
@@ -37852,23 +37812,6 @@
         }
       }
     },
-    "Talk to it here, or anywhere by starting with its name: “%@, …”" : {
-      "comment" : "Side Elf page subtitle when it has no description.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Háblale aquí, o en cualquier sitio empezando por su nombre: “%@, …”"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "इससे यहाँ बात करें, या कहीं भी इसके नाम से शुरू करके: “%@, …”"
-          }
-        }
-      }
-    },
     "talk without holding a key" : {
       "comment" : "Menu bar panel: Hands-free row while off.",
       "localizations" : {
@@ -37995,23 +37938,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarea"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "टास्क"
-          }
-        }
-      }
-    },
-    "Tasks" : {
-      "comment" : "Elf page: section heading.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tareas"
           }
         },
         "hi" : {
@@ -39292,6 +39218,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "फ़ाइलें .elf फ़ाइल में नहीं जा सकतीं: कुल मिलाकर ये 100 MB से ज़्यादा हैं।"
+          }
+        }
+      }
+    },
+    "The history couldn't be cleared. Try again." : {
+      "comment" : "Elf profile › Clear history: it failed.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo borrar el historial. Vuelve a intentarlo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हिस्ट्री साफ़ नहीं हो सकी। फिर कोशिश करें।"
           }
         }
       }
@@ -41091,6 +41034,23 @@
         }
       }
     },
+    "This empties the summary of earlier conversations. The messages themselves stay." : {
+      "comment" : "Elf profile › Memory: confirmation before clearing the stream summary.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto vacía el resumen de conversaciones anteriores. Los mensajes se conservan."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इससे पिछली बातचीत का सारांश ख़ाली हो जाता है। मैसेज बने रहते हैं।"
+          }
+        }
+      }
+    },
     "This explanation is too long to keep as a lesson (over %@)." : {
       "comment" : "Chat: why a reply could not be kept as a lesson.",
       "localizations" : {
@@ -42688,23 +42648,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "शीर्षक: %@"
-          }
-        }
-      }
-    },
-    "To %@" : {
-      "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ को"
           }
         }
       }
@@ -45549,7 +45492,7 @@
       }
     },
     "Waiting to start" : {
-      "comment" : "Background task status.\nElf row badge: the task waits to start.",
+      "comment" : "Background task status.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -45962,29 +45905,6 @@
         }
       }
     },
-    "What %@ worked on: tasks you or %@ gave it, the files in its folder, and every change it made." : {
-      "comment" : "Shown by ElfHubPage in ElfHubViews.swift.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "What %1$@ worked on: tasks you or %2$@ gave it, the files in its folder, and every change it made."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En qué trabajó %1$@: las tareas que le diste tú o %2$@, los archivos de su carpeta y cada cambio que hizo."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ ने किस पर काम किया: आपने या %2$@ ने उसे जो टास्क दिए, उसके फ़ोल्डर की फ़ाइलें, और उसका किया हर बदलाव।"
-          }
-        }
-      }
-    },
     "What can %@ help with?" : {
       "comment" : "Heading of an empty chat; the Elf's name.",
       "localizations" : {
@@ -46032,6 +45952,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पुश-टू-टॉक कीज़ दबाए रखने पर आपको यह सुनता है। चुनने के लिए क्लिक करें।"
+          }
+        }
+      }
+    },
+    "What it can use" : {
+      "comment" : "Elf profile › Permissions: heading of the tool switches.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que puede usar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह क्या इस्तेमाल कर सकता है"
           }
         }
       }
@@ -46852,23 +46789,6 @@
         }
       }
     },
-    "Work" : {
-      "comment" : "Side Elf page tab: its tasks, files and changes.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trabajo"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "काम"
-          }
-        }
-      }
-    },
     "Work in your browser" : {
       "comment" : "Onboarding: step heading.",
       "localizations" : {
@@ -46886,53 +46806,19 @@
         }
       }
     },
-    "Work this Elf does in the background, newest first. Ask it by name — “%@, research …” — or through your main Elf." : {
-      "comment" : "Side Elf page: caption of the Tasks section.",
+    "Work this Elf does in the background, newest first. Stop it, tell it more, answer it or continue it here." : {
+      "comment" : "Elf profile › Background work: caption.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El trabajo que este Elf hace en segundo plano, lo más reciente primero. Pídeselo por su nombre (“%@, investiga …”) o a través de tu Elf principal."
+            "value" : "El trabajo que este Elf hace en segundo plano, lo más reciente primero. Detenlo, dile algo más, respóndele o continúalo aquí."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "यह Elf बैकग्राउंड में जो काम करता है, नए पहले। उसे नाम से कहें — “%@, रिसर्च करो …” — या अपने मुख्य Elf के ज़रिए।"
-          }
-        }
-      }
-    },
-    "Work you handed to a background copy of this Elf. Ask it to look into something and it can carry on while you do other things." : {
-      "comment" : "Main Elf page: caption of the Tasks section.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El trabajo que le pasaste a una copia en segundo plano de este Elf. Pídele que investigue algo y puede seguir mientras haces otras cosas."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "वह काम जो आपने इस Elf की बैकग्राउंड कॉपी को सौंपा। इससे कुछ पता लगाने को कहें, और जब आप दूसरे काम करें तब यह काम जारी रख सकता है।"
-          }
-        }
-      }
-    },
-    "Working" : {
-      "comment" : "Elf row badge: the Elf is working.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trabajando"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "काम कर रहा है"
+            "value" : "यह Elf बैकग्राउंड में जो काम करता है, सबसे नया पहले। उसे यहाँ रोकें, और बताएँ, जवाब दें या जारी रखें।"
           }
         }
       }
@@ -48335,23 +48221,6 @@
         }
       }
     },
-    "Your Elfs" : {
-      "comment" : "Main Elf page: heading of the side Elfs card.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus Elfs"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपके Elfs"
-          }
-        }
-      }
-    },
     "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once." : {
       "comment" : "Settings: info of “Acting on your screen”.",
       "localizations" : {
@@ -48675,40 +48544,6 @@
         }
       }
     },
-    "Your main Elf. It talks with you, remembers what matters to you, and hands longer work to your other Elfs." : {
-      "comment" : "Main Elf page: subtitle.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu Elf principal. Habla contigo, recuerda lo que te importa y pasa los trabajos más largos a tus otros Elfs."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपका मुख्य Elf। यह आपसे बात करता है, आपके लिए ज़रूरी बातें याद रखता है, और लंबा काम आपके दूसरे Elfs को सौंपता है।"
-          }
-        }
-      }
-    },
-    "Your main Elf's settings" : {
-      "comment" : "Elf settings sheet: subtitle for the main Elf.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes de tu Elf principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपके मुख्य Elf की सेटिंग्स"
-          }
-        }
-      }
-    },
     "Your main model can't act on the screen. Pick a model here for screen work." : {
       "comment" : "Settings › Models: screen agent row when the main model can't act.",
       "localizations" : {
@@ -48874,36 +48709,19 @@
         }
       }
     },
-    "Your preferences and what you've talked about, as this Elf noted them. Only this Elf reads and writes these notes. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do." : {
-      "comment" : "Elf settings: explanation of the user.md editor.",
+    "Your preferences and what you've talked about, as this Elf noted them. Only this Elf reads and writes these notes. Edit or clear anything." : {
+      "comment" : "Elf profile › Memory: explanation of the user.md editor.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus preferencias y de lo que habéis hablado, tal como las anotó este Elf. Solo este Elf lee y escribe estas notas. Edita o borra lo que quieras. Al exportar tu Elf principal se incluyen, salvo que las dejes fuera; al exportar otros Elfs, nunca."
+            "value" : "Tus preferencias y de qué habéis hablado, tal como las anotó este Elf. Solo este Elf lee y escribe estas notas. Edita o borra lo que quieras."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपकी पसंद और आपने किस बारे में बात की है, जैसा इस Elf ने नोट किया। ये नोट्स सिर्फ़ यही Elf पढ़ता और लिखता है। कुछ भी बदलें या मिटाएँ। आपके मुख्य Elf के एक्सपोर्ट में ये शामिल होते हैं, जब तक आप इन्हें बाहर न रखें; दूसरे Elfs के एक्सपोर्ट में कभी नहीं।"
-          }
-        }
-      }
-    },
-    "Your recent chat with your main Elf" : {
-      "comment" : "Shown by MainElfSidebarRow in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu chat reciente con tu Elf principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपके मुख्य Elf के साथ आपकी हाल की चैट"
+            "value" : "आपकी पसंद और आपने किस बारे में बात की, जैसा इस Elf ने नोट किया। सिर्फ़ यही Elf ये नोट्स पढ़ता और लिखता है। कुछ भी बदलें या साफ़ करें।"
           }
         }
       }

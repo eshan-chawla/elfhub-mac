@@ -90,7 +90,6 @@ struct VisualSnapshotTests {
         let companionManager = CompanionManager.shared
         let pages: [(String, MainAppSection)] = [
             ("chat", .chat),
-            ("elf-main", .elf(ElfManager.mainElfIdentifier)),
             ("settings-general", .settings(.general)),
             ("settings-providers-and-keys", .settings(.providersAndKeys)),
             ("settings-usage-and-limits", .settings(.usageAndLimits)),
@@ -763,32 +762,26 @@ struct VisualSnapshotTests {
 
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             try await writeSnapshot(
-                of: MainAppView(companionManager: companionManager, initialSection: .elf(ElfManager.mainElfIdentifier), showsPagesBeforeSetupForSnapshots: true),
-                named: "main-elf-captain",
-                size: NSSize(width: 1100, height: 900),
-                appearanceName: appearanceName
-            )
-            try await writeSnapshot(
-                of: ElfHubPage(
+                of: ElfProfileSheet(
                     companionManager: companionManager,
-                    elfIdentifier: sideElf.id,
-                    selectedTab: .constant(.work),
-                    onOpenElf: { _ in },
-                    onOpenSettings: {}
-                ),
-                named: "side-elf-work",
-                size: NSSize(width: 860, height: 760),
-                appearanceName: appearanceName
-            )
-            try await writeSnapshot(
-                of: ElfSettingsSheet(
-                    companionManager: companionManager,
-                    elfIdentifier: sideElf.id,
+                    elfIdentifier: ElfManager.mainElfIdentifier,
                     onOpenModelSettings: {},
                     onElfDeleted: {}
                 ),
-                named: "elf-settings-sheet",
-                size: NSSize(width: 760, height: 680),
+                named: "main-elf-profile",
+                size: NSSize(width: 760, height: 1400),
+                appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: ElfProfileSheet(
+                    companionManager: companionManager,
+                    elfIdentifier: sideElf.id,
+                    sectionToShowFirst: .backgroundWork,
+                    onOpenModelSettings: {},
+                    onElfDeleted: {}
+                ),
+                named: "side-elf-profile",
+                size: NSSize(width: 760, height: 1400),
                 appearanceName: appearanceName
             )
             // Settings › Usage and limits on made-up usage, in the Settings column's width and button style.

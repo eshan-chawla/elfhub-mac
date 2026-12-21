@@ -92,7 +92,7 @@ struct ElfPagesTests {
         let sections = UserNotesSections(userNotesText: "## About you\n- works on elfhub\n")
         let line = sections.aboutYouLines[0]
         #expect(line.source == nil)
-        #expect(MainElfCaptainPage.hoverText(for: line, keeperWrittenLines: [:], locale: Locale(identifier: "en_US")) == nil)
+        #expect(ElfMemorySection.hoverText(for: line, keeperWrittenLines: [:], locale: Locale(identifier: "en_US")) == nil)
     }
 
     @Test func theHoverShowsTheQuoteWhenTheKeeperWroteTheLine() {
@@ -103,7 +103,7 @@ struct ElfPagesTests {
         let line = sections.aboutYouLines[0]
         let records = [MainElfMemoryEditor.lineHash(line.rawLine): MainElfMemoryLineRecord(
             conversationTitle: "Trip plans", date: writtenDate, quote: "i'm vegetarian")]
-        let hover = MainElfCaptainPage.hoverText(for: line, keeperWrittenLines: records, locale: locale)
+        let hover = ElfMemorySection.hoverText(for: line, keeperWrittenLines: records, locale: locale)
         let expectedDate = writtenDate.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
         #expect(hover == "From \u{201C}Trip plans\u{201D}, \(expectedDate) \u{2014} you said \u{201C}i'm vegetarian\u{201D}")
         #expect(hover?.hasPrefix("From \u{201C}Trip plans\u{201D}, ") == true)
@@ -112,16 +112,16 @@ struct ElfPagesTests {
         let untitledRecord = [MainElfMemoryEditor.lineHash(line.rawLine): MainElfMemoryLineRecord(
             conversationTitle: nil, date: writtenDate, quote: "i'm vegetarian")]
         let untitledLine = UserNotesLine(text: line.text, rawLine: line.rawLine, source: UserNotesLineSource(conversationTitle: nil, dateText: "2026-12-12"))
-        #expect(MainElfCaptainPage.hoverText(for: untitledLine, keeperWrittenLines: untitledRecord, locale: locale)
+        #expect(ElfMemorySection.hoverText(for: untitledLine, keeperWrittenLines: untitledRecord, locale: locale)
             == "From a chat, \(expectedDate) \u{2014} you said \u{201C}i'm vegetarian\u{201D}")
     }
 
     @Test func theHoverWithoutARecordShowsTheComment() {
         let locale = Locale(identifier: "en_US")
         let titled = UserNotesSections(userNotesText: "## About you\n- is vegetarian <!-- from \u{201C}Trip plans\u{201D}, 2026-12-12 -->\n").aboutYouLines[0]
-        #expect(MainElfCaptainPage.hoverText(for: titled, keeperWrittenLines: [:], locale: locale) == "From \u{201C}Trip plans\u{201D}, 2026-12-12")
+        #expect(ElfMemorySection.hoverText(for: titled, keeperWrittenLines: [:], locale: locale) == "From \u{201C}Trip plans\u{201D}, 2026-12-12")
         let untitled = UserNotesSections(userNotesText: "## About you\n- is vegetarian <!-- from a chat, 2026-12-12 -->\n").aboutYouLines[0]
-        #expect(MainElfCaptainPage.hoverText(for: untitled, keeperWrittenLines: [:], locale: locale) == "From a chat, 2026-12-12")
+        #expect(ElfMemorySection.hoverText(for: untitled, keeperWrittenLines: [:], locale: locale) == "From a chat, 2026-12-12")
     }
 
     @Test func olderTaskFilesWereNotHandedOutByTheMainElf() throws {

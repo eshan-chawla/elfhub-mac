@@ -26,6 +26,17 @@ struct CompanionPanelView: View {
                 .background(DS.Colors.borderSubtle)
                 .padding(.horizontal, 16)
 
+            // The Elf you talk to (every Elf is its own profile): its stream is the one Chat opens.
+            if isSetupComplete {
+                ElfSwitcher(
+                    companionManager: companionManager,
+                    style: .compact,
+                    onOpenProfile: { elfIdentifier in companionManager.openElfProfile(elfIdentifier: elfIdentifier) }
+                )
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+            }
+
             permissionsCopySection
                 .padding(.top, 16)
                 .padding(.horizontal, 16)
@@ -202,7 +213,7 @@ struct CompanionPanelView: View {
 
     // MARK: - Footer
 
-    /// Chat opens the main window on its home page (the chat); Settings opens
+    /// Chat opens the main window on the selected Elf's stream; Settings opens
     /// it on Settings › General, like ⌘, does.
     private var footerSection: some View {
         HStack {

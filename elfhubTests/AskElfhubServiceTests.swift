@@ -136,13 +136,13 @@ struct AskElfhubServiceTests {
 
         // The main Elf's stream: shown in the chat section.
         #expect(textChatViewModel.placeServicesQuoteInComposer(selectedText: "first") == .chat)
-        #expect(!textChatViewModel.isShowingElfThread)
 
-        // A side Elf selected: the quote joins its stream, on its page.
+        // Another Elf selected: the quote joins its stream, which the chat section shows too.
         textChatViewModel.draft = ""
         textChatViewModel.selectElf(withIdentifier: "tom")
-        #expect(textChatViewModel.placeServicesQuoteInComposer(selectedText: "second") == .elf("tom"))
-        #expect(textChatViewModel.isShowingElfThread)
+        #expect(textChatViewModel.placeServicesQuoteInComposer(selectedText: "second") == .chat)
+        #expect(textChatViewModel.activeConversation.streamIdentifier == "tom")
+        #expect(textChatViewModel.draft.contains("second"))
     }
 
     @Test func whatTheUserHadTypedIsKeptAboveTheQuote() {

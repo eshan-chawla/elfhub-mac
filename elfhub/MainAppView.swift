@@ -4,12 +4,12 @@
 //
 //  The native main-window experience, chat first: a sidebar and a detail pane.
 //
-//  - The window opens on the chat. The sidebar lists every elf (the Elfs
-//    hub, see ElfHubViews.swift — main first, each with its own page), then
-//    every chat (New chat on top) and, while the optional tutorial runs, a
-//    pinned Tutorial row. At the bottom: Support (the Support
-//    sheet, SupportViews.swift), then Settings last. There is no Quit button and no separate
-//    home page.
+//  - The window opens on the selected Elf's stream. The sidebar holds the
+//    Elf switcher (ElfSwitcherViews.swift: every Elf, its gear opening the
+//    Elf's profile, ElfProfileSheet.swift), then empty space, the Tour and
+//    Continue What's new rows while they apply, Support (the Support sheet,
+//    SupportViews.swift), Developer (when available) and Settings last. There
+//    is no Quit button, no chat list and no separate home page.
 //  - Settings (the sidebar's Settings row, or ⌘, from the app menu) swaps
 //    the sidebar to its categories (General, Models, Providers and keys, Usage and limits, Tools and capabilities,
 //    Kits, Controls, Privacy and permissions) with a "Back to …" row naming where the user came
@@ -32,21 +32,18 @@ import SwiftUI
 // MARK: - Sections and Navigation
 
 /// Whether the main window's page shows the open chat: the chat section (or
-/// an ended walkthrough's, which shows the chat), or a side Elf's page on its
-/// Chat tab — never Settings, Developer, an Elf's Work tab, the running
-/// walkthrough or onboarding.
+/// an ended walkthrough's, which shows the chat) — never Settings, Developer,
+/// the running walkthrough or onboarding.
 enum MainWindowChatVisibility {
     static func showsTheOpenChat(
         sectionShownInDetail: MainAppSection,
         isSetupComplete: Bool,
-        isTutorialActive: Bool,
-        elfPageTabByElfIdentifier: [String: ElfPageTab]
+        isTutorialActive: Bool
     ) -> Bool {
         guard isSetupComplete else { return false }
         switch sectionShownInDetail {
         case .chat: return true
         case .tutorial: return !isTutorialActive
-        case let .elf(elfIdentifier): return (elfPageTabByElfIdentifier[elfIdentifier] ?? .chat) == .chat
         case .settings, .developer: return false
         }
     }
@@ -56,8 +53,6 @@ enum MainAppSection: Hashable {
     case chat
     /// The optional walkthrough; reachable from the sidebar only while it runs.
     case tutorial
-    /// One elf's page in the Elfs hub, by elf identifier.
-    case elf(String)
     case settings(SettingsCategory)
     /// One of Developer mode's pages (DeveloperPanelViews.swift).
     case developer(DeveloperPage)
@@ -83,8 +78,8 @@ enum MainAppSection: Hashable {
 /// returns to.
 struct MainAppNavigation: Equatable {
     private(set) var selectedSection: MainAppSection
-    /// The last chat, tutorial or elf page, so leaving Settings or Developer
-    /// mode goes back to it.
+    /// The chat or the tutorial, so leaving Settings or Developer mode goes
+    /// back to it.
     private(set) var lastMainSection: MainAppSection
 
     init(selectedSection: MainAppSection = .chat) {
@@ -113,33 +108,15 @@ struct MainAppNavigation: Equatable {
     }
 
     /// What the Back row at the top of Settings says: where it returns to,
-    /// so it's clear Settings is a detour from the chat or an Elf's page.
-    /// `elfName` looks up an Elf's name by identifier.
-    func settingsBackTitle(elfName: (String) -> String?) -> String {
+    /// so it's clear Settings is a detour from the chat or the tour.
+    var settingsBackTitle: String {
         switch lastMainSection {
         case .chat:
             return String(localized: "Back to chat", comment: "Settings: the Back row at the top, returning to the chat.")
         case .tutorial:
             return String(localized: "Back to the tour", comment: "Settings: the Back row at the top, returning to the tour.")
-        case let .elf(elfIdentifier):
-            guard let elfName = elfName(elfIdentifier) else {
-                return String(localized: "Back", comment: "Settings: the Back row at the top.")
-            }
-            return String(localized: "Back to \(elfName)", comment: "Settings: the Back row at the top, returning to an Elf's page.")
         case .settings, .developer:
             return String(localized: "Back", comment: "Settings: the Back row at the top.")
-        }
-    }
-
-    /// An elf deleted in the hub or removed in Finder can't keep its page:
-    /// its page — and "Back" from Settings — go to the main elf instead.
-    mutating func showMainElfIfElfIsGone(existingElfIdentifiers: Set<String>) {
-        let mainElfSection = MainAppSection.elf(ElfManager.mainElfIdentifier)
-        if case let .elf(selectedElfIdentifier) = selectedSection, !existingElfIdentifiers.contains(selectedElfIdentifier) {
-            selectedSection = mainElfSection
-        }
-        if case let .elf(lastElfIdentifier) = lastMainSection, !existingElfIdentifiers.contains(lastElfIdentifier) {
-            lastMainSection = mainElfSection
         }
     }
 }
@@ -154,11 +131,8 @@ struct MainAppView: View {
     @ObservedObject private var whatsNewPresenter: WhatsNewPresenter
 
     @State private var mainAppNavigation = MainAppNavigation()
-    /// Which view (Chat or Work) each side Elf's page shows, so the sidebar
-    /// can open either and the page remembers it.
-    @State private var elfPageTabByElfIdentifier: [String: ElfPageTab] = [:]
-    /// The Elf whose settings sheet is open.
-    @State private var elfSettingsRequest: ElfSettingsRequest?
+    /// The Elf whose profile sheet is open (the switcher's gear, or a request).
+    @State private var elfProfileRequest: ElfProfileRequest?
     /// The Support sheet, from the sidebar's Support button.
     @State private var isShowingSupport = false
     /// The Support sheet's "What's new in …" was pressed: What's new opens
@@ -198,11 +172,6 @@ struct MainAppView: View {
         self.whatsNewPresenter = companionManager.whatsNewPresenter
         self.showsPagesBeforeSetupForSnapshots = showsPagesBeforeSetupForSnapshots
         self._mainAppNavigation = State(initialValue: MainAppNavigation(selectedSection: initialSection))
-    }
-
-    private var selectedElfIdentifier: String? {
-        if case let .elf(elfIdentifier) = mainAppNavigation.selectedSection { return elfIdentifier }
-        return nil
     }
 
     /// Whether the user is fully ready to use the app's active modes.
@@ -245,7 +214,7 @@ struct MainAppView: View {
     /// A sheet of the main window's own is open, so What's new waits.
     private var isAnotherSheetOpen: Bool {
         isShowingSupport
-            || elfSettingsRequest != nil
+            || elfProfileRequest != nil
             || companionManager.pendingElfImport != nil
             || companionManager.pendingKitImport != nil
     }
@@ -313,46 +282,22 @@ struct MainAppView: View {
             mainAppNavigation.open(requestedMainAppSection)
             companionManager.requestedMainAppSection = nil
         }
-        .onReceive(companionManager.$requestedElfWorkPage) { requestedElfWorkPage in
-            guard let requestedElfWorkPage else { return }
-            openElfPage(requestedElfWorkPage, on: .work)
-            companionManager.requestedElfWorkPage = nil
+        // An Elf's profile something asked for (a notification about its background work, "Switch model", an
+        // imported Elf): the sheet, on the section named.
+        .onReceive(companionManager.$requestedElfProfile) { requestedElfProfile in
+            guard let requestedElfProfile else { return }
+            elfProfileRequest = requestedElfProfile
+            companionManager.requestedElfProfile = nil
         }
-        .onReceive(companionManager.$requestedElfChatPage) { requestedElfChatPage in
-            guard let requestedElfChatPage else { return }
-            openElfPage(requestedElfChatPage, on: .chat)
-            companionManager.requestedElfChatPage = nil
-        }
-        // A lesson replay the user asked for starts only where its chat shows.
-        .onChange(of: isShowingTheOpenChat, initial: true) { _, isNowShowingTheOpenChat in
-            companionManager.isMainWindowShowingTheOpenChat = isNowShowingTheOpenChat
-        }
-        // "Switch model" after a side Elf's own model hit a spend limit: its
-        // chat, with its settings open, where that model is chosen.
-        .onReceive(companionManager.$requestedElfSettings) { requestedElfSettings in
-            guard let requestedElfSettings else { return }
-            openElfPage(requestedElfSettings, on: .chat)
-            elfSettingsRequest = ElfSettingsRequest(elfIdentifier: requestedElfSettings)
-            companionManager.requestedElfSettings = nil
-        }
-        // A message typed in the main elf's chat to a side elf: its page
-        // (on its chat) is where the question and the reply are.
-        .onReceive(chatViewModel.$elfThreadToShowForTypedMessage) { elfThreadToShow in
-            guard let elfThreadToShow else { return }
-            // The reply shows in that Elf's chat.
-            openElfPage(elfThreadToShow, on: .chat)
-            chatViewModel.elfThreadToShowForTypedMessage = nil
-        }
-        // One Elf's settings, from its page's gear or the sidebar.
-        .sheet(item: bindingWaitingForWhatsNew($elfSettingsRequest)) { elfSettingsRequest in
-            ElfSettingsSheet(
+        // One Elf's profile, from the switcher's gear or a request.
+        .sheet(item: bindingWaitingForWhatsNew($elfProfileRequest)) { elfProfileRequest in
+            ElfProfileSheet(
                 companionManager: companionManager,
-                elfIdentifier: elfSettingsRequest.elfIdentifier,
+                elfIdentifier: elfProfileRequest.elfIdentifier,
+                sectionToShowFirst: elfProfileRequest.sectionToShowFirst,
                 onOpenModelSettings: { mainAppNavigation.open(.settings(.models)) },
-                onElfDeleted: {
-                    // Its stream went with it (CompanionManager.deleteElf).
-                    mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier))
-                }
+                // Its stream went with it, and the main Elf is selected (CompanionManager.deleteElf).
+                onElfDeleted: { mainAppNavigation.open(.chat) }
             )
         }
         .sheet(isPresented: Binding(
@@ -455,10 +400,8 @@ struct MainAppView: View {
         } message: {
             Text(companionManager.kitImportErrorMessage ?? "")
         }
-        // An elf deleted in the hub or removed in Finder can't keep its page.
+        // An Elf deleted or removed in Finder: its loaded stream is let go.
         .onReceive(elfManager.$elfs) { rosterElfs in
-            mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))
-            // …and its loaded stream is let go.
             chatViewModel.forgetStreamsOfElfsThatAreGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))
         }
         // Folders added or removed in Finder show up when elfhub comes back.
@@ -553,26 +496,18 @@ struct MainAppView: View {
         }
     }
 
-    /// Your Elfs (the main Elf first), then the tutorial (while it runs)
-    /// and the menu.
+    /// The Elf switcher, then empty space and the tour (while it runs) above the menu.
     @ViewBuilder
     private var mainSidebarContent: some View {
-        ElfsSidebarSection(
-            elfManager: elfManager,
+        ElfSwitcher(
             companionManager: companionManager,
-            elfTaskScheduler: companionManager.elfTaskScheduler,
-            selectedElfIdentifier: selectedElfIdentifier.flatMap { $0 == ElfManager.mainElfIdentifier ? nil : $0 },
-            // The main Elf's row stands for its stream and its overview.
-            isMainElfSelected: selectedElfIdentifier == ElfManager.mainElfIdentifier
-                || mainAppNavigation.selectedSection == .chat,
-            onOpenElf: { elfIdentifier, elfPageTab in openElfPage(elfIdentifier, on: elfPageTab) },
-            onOpenMainElfChat: {
-                chatViewModel.showMainChat()
-                mainAppNavigation.open(.chat)
-            },
-            onOpenSettings: { elfIdentifier in elfSettingsRequest = ElfSettingsRequest(elfIdentifier: elfIdentifier) }
+            style: .sidebar,
+            onOpenProfile: { elfIdentifier in elfProfileRequest = ElfProfileRequest(elfIdentifier: elfIdentifier) },
+            // A picked Elf's stream shows in the chat (from the tour's page too).
+            onSelectedElf: { mainAppNavigation.open(.chat) }
         )
-        .padding(.bottom, 12)
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
 
         Spacer(minLength: 12)
 
@@ -618,7 +553,7 @@ struct MainAppView: View {
             return true
         case .tutorial:
             return !guidedTutorialController.isActive
-        case .elf, .settings, .developer:
+        case .settings, .developer:
             return false
         }
     }
@@ -626,9 +561,7 @@ struct MainAppView: View {
     private var settingsSidebarContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             SidebarBackButton(
-                title: mainAppNavigation.settingsBackTitle(elfName: { elfIdentifier in
-                    elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name
-                }),
+                title: mainAppNavigation.settingsBackTitle,
                 action: { mainAppNavigation.leaveSettings() }
             )
             .padding(.horizontal, 10)
@@ -657,9 +590,7 @@ struct MainAppView: View {
     private var developerSidebarContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             SidebarBackButton(
-                title: mainAppNavigation.settingsBackTitle(elfName: { elfIdentifier in
-                    elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name
-                }),
+                title: mainAppNavigation.settingsBackTitle,
                 action: { mainAppNavigation.leaveSettings() }
             )
             .padding(.horizontal, 10)
@@ -717,24 +648,8 @@ struct MainAppView: View {
                 isDeveloperModeAvailable: isDeveloperModeAvailable
             ),
             isSetupComplete: isSetupComplete,
-            isTutorialActive: guidedTutorialController.isActive,
-            elfPageTabByElfIdentifier: elfPageTabByElfIdentifier
+            isTutorialActive: guidedTutorialController.isActive
         )
-    }
-
-    // MARK: - Elf pages
-
-    private func elfPageTabBinding(forElfIdentifier elfIdentifier: String) -> Binding<ElfPageTab> {
-        Binding(
-            get: { elfPageTabByElfIdentifier[elfIdentifier] ?? .chat },
-            set: { newElfPageTab in elfPageTabByElfIdentifier[elfIdentifier] = newElfPageTab }
-        )
-    }
-
-    /// Opens a side Elf's page on Chat or Work.
-    private func openElfPage(_ elfIdentifier: String, on elfPageTab: ElfPageTab) {
-        elfPageTabByElfIdentifier[elfIdentifier] = elfPageTab
-        mainAppNavigation.open(.elf(elfIdentifier))
     }
 
     // MARK: - Detail Pane
@@ -758,19 +673,9 @@ struct MainAppView: View {
                     if shouldShowNamingCard {
                         NameYourElfCard(elfManager: elfManager, onAnswered: { namingCardWasAnswered = true })
                     }
+                    // The selected Elf's stream, remembered across launches (SelectedElfStore).
                     chatView
                 }
-                // Back from an elf's page: the main elf's chat again.
-                .onAppear { chatViewModel.showMainChat() }
-            case let .elf(elfIdentifier):
-                ElfHubPage(
-                    companionManager: companionManager,
-                    elfIdentifier: elfIdentifier,
-                    selectedTab: elfPageTabBinding(forElfIdentifier: elfIdentifier),
-                    onOpenElf: { openedElfIdentifier in mainAppNavigation.open(.elf(openedElfIdentifier)) },
-                    onOpenSettings: { elfSettingsRequest = ElfSettingsRequest(elfIdentifier: elfIdentifier) }
-                )
-                .id(elfIdentifier)
             case let .settings(settingsCategory):
                 SettingsCategoryPage(companionManager: companionManager, settingsCategory: settingsCategory)
             case let .developer(developerPage):
@@ -823,10 +728,11 @@ enum SidebarFooterRowVisibility {
     }
 }
 
-/// Support, then Settings at the very bottom of the sidebar. There is no Quit:
-/// closing the window or the Dock menu does that. Settings is left out
-/// during onboarding, which is the setup itself. Above Support, while a
-/// What's new walk was left part way, "Continue What's new · 4 of 9".
+/// Support, Developer (when available), then Settings at the very bottom of
+/// the sidebar. There is no Quit: closing the window or the Dock menu does
+/// that. Settings is left out during onboarding, which is the setup itself.
+/// Above Support, while a What's new walk was left part way, "Continue What's
+/// new · 4 of 9".
 private struct SidebarFooterButtons: View {
     let showsSettingsButton: Bool
     let isShowingSettings: Bool
@@ -863,6 +769,12 @@ private struct SidebarFooterButtons: View {
                     ), action: onFinishWhatsNew)
                 }
             }
+            SidebarMenuRow(
+                iconName: "questionmark.circle",
+                title: String(localized: "Support", comment: "Sidebar row: the Support page."),
+                isCurrent: false,
+                action: onOpenSupport
+            )
             if showsDeveloperButton {
                 SidebarMenuRow(
                     iconName: "hammer",
@@ -871,12 +783,6 @@ private struct SidebarFooterButtons: View {
                     action: onOpenDeveloper
                 )
             }
-            SidebarMenuRow(
-                iconName: "questionmark.circle",
-                title: String(localized: "Support", comment: "Sidebar row: the Support page."),
-                isCurrent: false,
-                action: onOpenSupport
-            )
             if showsSettingsButton {
                 SidebarMenuRow(
                     iconName: "gearshape",
