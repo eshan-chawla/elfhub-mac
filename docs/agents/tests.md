@@ -1614,7 +1614,8 @@ other events, the visibility helper only in tabs
   package listed as Kit Spec); a Kit Spec kit added as official exactly as published, only the index and its package asked for; its
   update keeping a command the user changed; a 0.2.0-format official kit updated to Kit Spec only when its version goes up (1.0.0
   doesn't, 1.1.0 does) with nothing of the old format left; a format change keeping and listing the user's changed KIT.md and
-  command while kit.json and the new commands load; the merge comparing command.json names and putting back a deleted kit.json;
+  command while kit.json and the new commands load; an update a changed KIT.md wouldn't carry into held back by the downloaded
+  package's format (a Kit Spec package listed in a 0.2.0-format index too), said once per version and not downloaded again; the merge comparing command.json names and putting back a deleted kit.json;
   Kit Spec's effects matching `KitEffect`)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, a script naming elfhub's own
   data (its data folder, also in Python or AppleScript, a `com.elfhub.` id, a kit's records) or climbing three `/..` out of its kit

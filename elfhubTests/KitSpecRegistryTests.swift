@@ -150,6 +150,19 @@ struct KitSpecRegistryTests {
         )
     }
 
+    private static func updater(workspace: Workspace, downloader: FakeRegistryDownloader, userDefaults: UserDefaults) -> KitRegistryUpdater {
+        KitRegistryUpdater(
+            registryClient: client(downloader: downloader),
+            library: workspace.library,
+            userDefaults: userDefaults,
+            installVerifiedPackage: { verifiedPackage in
+                try KitOfficialInstaller.install(
+                    verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: removeInsteadOfTrashing
+                )
+            }
+        )
+    }
+
     @discardableResult
     private static func addOrUpdateFromTheIndex(workspace: Workspace, downloader: FakeRegistryDownloader) async throws -> KitOfficialInstallResult {
         let registryClient = client(downloader: downloader)
@@ -577,33 +590,37 @@ struct KitSpecRegistryTests {
         let filesBefore = try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin")
 
         try Self.publishSpecLinkedIn(version: "1.1.0", extraFiles: Self.countInvitationsCommandFiles, workspace: workspace, downloader: downloader)
-        let registryEntry = try #require(try await Self.client(downloader: downloader).fetchIndex().first)
-        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: workspace.library) == ["KIT.md"])
+        let registryClient = Self.client(downloader: downloader)
+        let registryEntry = try #require(try await registryClient.fetchIndex().first)
+        // Decided by the package as downloaded (a kit.json in it), never by the index.
+        let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
+        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: verifiedPackage, library: workspace.library) == ["KIT.md"])
         #expect(KitOfficialInstaller.status(of: registryEntry, library: workspace.library) == .updateAvailable(localSlug: "linkedin", addedVersion: "1.0"))
-        #expect(KitRegistryUpdatePlanning.plannedChanges(for: [registryEntry], library: workspace.library).isEmpty)
 
-        // The daily check: nothing changes, and it says why.
+        // The daily check: nothing changes, and it says why, once for this version.
         let suiteName = "kit-spec-registry-\(UUID().uuidString)"
         let userDefaults = try #require(UserDefaults(suiteName: suiteName))
         defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
-        let updater = KitRegistryUpdater(
-            registryClient: Self.client(downloader: downloader),
-            library: workspace.library,
-            userDefaults: userDefaults,
-            installVerifiedPackage: { verifiedPackage in
-                try KitOfficialInstaller.install(
-                    verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
-                )
-            }
-        )
+        let updater = Self.updater(workspace: workspace, downloader: downloader, userDefaults: userDefaults)
         let report = await updater.check()
         #expect(report.updatedKitNames.isEmpty)
         #expect(report.notes == ["LinkedIn: version 1.1.0 is in a new format your changes to KIT.md won't carry into, so it waits for you to update it."])
         #expect(try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin") == filesBefore)
         #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.0")
         #expect(workspace.library.readKit(slug: "linkedin")?.source == .official)
+        // The next day's check says nothing more about the same version, and doesn't download it again.
+        let packageDownloadsBefore = downloader.addressesAskedFor.filter { $0.pathExtension == "kit" }.count
+        let nextReport = await updater.check()
+        #expect(nextReport.notes.isEmpty)
+        #expect(nextReport.updatedKitNames.isEmpty)
+        #expect(downloader.addressesAskedFor.filter { $0.pathExtension == "kit" }.count == packageDownloadsBefore)
         // Browse shows the update with what it means.
+        #expect(KitOfficialInstaller.changesThatMayNotCarryOver(to: registryEntry, heldBackVersion: "1.1.0", library: workspace.library) == ["KIT.md"])
         #expect(OfficialKitsText.changesNotCarriedOverNote(["KIT.md"]) == "Your changes to KIT.md won't carry into this version's new format.")
+        // A newer version that is held back too is said once more.
+        try Self.publishSpecLinkedIn(version: "1.2.0", extraFiles: Self.countInvitationsCommandFiles, workspace: workspace, downloader: downloader)
+        let newerReport = await updater.check()
+        #expect(newerReport.notes == ["LinkedIn: version 1.2.0 is in a new format your changes to KIT.md won't carry into, so it waits for you to update it."])
 
         // Update, pressed by the user: KIT.md goes, so the kit is exactly as published and trusted.
         let installResult = try await Self.addOrUpdateFromTheIndex(workspace: workspace, downloader: downloader)
@@ -617,7 +634,42 @@ struct KitSpecRegistryTests {
             Issue.record("a kit updated to Kit Spec without the user's KIT.md lost its official trust")
             return
         }
-        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: workspace.library).isEmpty)
+        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: verifiedPackage, library: workspace.library).isEmpty)
+    }
+
+    /// An index in elfhub's own format can list a package that is Kit Spec inside (a kit.json): the package decides, so
+    /// the user's changed KIT.md still holds the update back rather than going to the Trash.
+    @Test func aKitSpecPackageListedInAFormatOneIndexIsHeldBackToo() async throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        let downloader = FakeRegistryDownloader()
+        try Self.publishFormatOneLinkedIn(version: "1.0", workspace: workspace, downloader: downloader)
+        try await Self.addOrUpdateFromTheIndex(workspace: workspace, downloader: downloader)
+        let kitMarkdownURL = workspace.library.directory.appendingPathComponent("linkedin/\(Kit.fileName)")
+        try (try String(contentsOf: kitMarkdownURL, encoding: .utf8) + "My own notes.\n").write(to: kitMarkdownURL, atomically: true, encoding: .utf8)
+        let filesBefore = try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin")
+
+        let kitFiles = Self.specLinkedInFiles(version: "1.1.0")
+        let publishedPackage = try Self.packageData(kitFiles: kitFiles, into: workspace.publisherLibrary)
+        let registryEntry = KitRegistryEntry(
+            slug: "linkedin", name: "LinkedIn", description: "invitations and messages", version: "1.1.0", commands: ["list-pending-invitations"],
+            file: "kits/linkedin.kit", size: publishedPackage.count, sha256: ElfImportValidator.sha256Hex(publishedPackage)
+        )
+        downloader.serve(publishedPackage, at: try #require(Self.registryLocation.packageURL(for: registryEntry)))
+        downloader.serve(
+            try JSONEncoder().encode(KitRegistryIndex(format: KitRegistryIndex.formatIdentifier, formatVersion: 1, kits: [registryEntry])),
+            at: Self.registryLocation.indexURL
+        )
+        let listedEntry = try #require(try await Self.client(downloader: downloader).fetchIndex().first)
+        #expect(listedEntry.indexFormat == .elfhubFormat1)
+
+        let suiteName = "kit-spec-registry-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let report = await Self.updater(workspace: workspace, downloader: downloader, userDefaults: userDefaults).check()
+        #expect(report.updatedKitNames.isEmpty, "\(report)")
+        #expect(report.notes == ["LinkedIn: version 1.1.0 is in a new format your changes to KIT.md won't carry into, so it waits for you to update it."])
+        #expect(try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin") == filesBefore)
     }
 
     @Test func theMergeComparesKitSpecCommandNamesAndNeverLeavesAKitWithoutItsKitJSON() {

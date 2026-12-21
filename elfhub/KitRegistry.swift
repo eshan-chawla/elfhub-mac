@@ -328,6 +328,11 @@ nonisolated struct KitVerifiedRegistryPackage: Sendable {
     let registryEntry: KitRegistryEntry
     let packageSHA256: String
     let validatedPackage: KitValidatedPackage
+
+    /// A Kit Spec kit inside (a kit.json), whatever format the index that listed it is in.
+    var isKitSpecPackage: Bool {
+        validatedPackage.kitFiles.contains { $0.path == KitSpecFormat.kitFileName }
+    }
 }
 
 // MARK: - Official kits on this Mac
@@ -382,14 +387,28 @@ nonisolated enum KitOfficialInstaller {
         return .added(localSlug: localSlug)
     }
 
-    /// What the user changed that an update to this entry would leave out
-    /// because the new version's format doesn't read it: a format-1 kit's
-    /// KIT.md the user changed, when the entry is Kit Spec's (a Kit Spec
-    /// index lists only kits with a kit.json, which describes the kit
-    /// instead). The daily update leaves such a kit for the user.
-    static func changesThatWontCarryOver(to registryEntry: KitRegistryEntry, library: KitLibrary) -> [String] {
-        guard registryEntry.indexFormat == .kitSpec,
-              let localSlug = library.slugOfOfficialKit(registrySlug: registryEntry.slug),
+    /// What the user changed that an update to this package would leave
+    /// out because the new version's format doesn't read it: a format-1
+    /// kit's KIT.md the user changed, when the package is Kit Spec inside (a
+    /// kit.json, which describes the kit instead) — decided by the package
+    /// as downloaded, never by the index's format. The daily update leaves
+    /// such a kit for the user.
+    static func changesThatWontCarryOver(to verifiedPackage: KitVerifiedRegistryPackage, library: KitLibrary) -> [String] {
+        guard verifiedPackage.isKitSpecPackage else { return [] }
+        return changedKitMarkdownOfFormatOneKit(registrySlug: verifiedPackage.registryEntry.slug, library: library)
+    }
+
+    /// For Browse, before anything is downloaded: what may not carry over
+    /// into this entry — when its index is Kit Spec's, or the daily check
+    /// held this version back after reading its package.
+    static func changesThatMayNotCarryOver(to registryEntry: KitRegistryEntry, heldBackVersion: String?, library: KitLibrary) -> [String] {
+        guard registryEntry.indexFormat == .kitSpec || heldBackVersion == registryEntry.version else { return [] }
+        return changedKitMarkdownOfFormatOneKit(registrySlug: registryEntry.slug, library: library)
+    }
+
+    /// A format-1 official kit's KIT.md the user changed since it was added ([] when unchanged, or not format 1).
+    static func changedKitMarkdownOfFormatOneKit(registrySlug: String, library: KitLibrary) -> [String] {
+        guard let localSlug = library.slugOfOfficialKit(registrySlug: registrySlug),
               let officialRecord = library.readOfficialRecord(forKitSlug: localSlug),
               let localFiles = try? library.filesForOfficialMerge(ofKitSlug: localSlug),
               localFiles[KitSpecFormat.kitFileName] == nil,
@@ -426,7 +445,7 @@ nonisolated enum KitOfficialInstaller {
         let installSlug = existingSlug ?? library.uniqueSlug(startingFrom: registryEntry.slug)
         // The new version's files as they'd be installed on their own.
         var registryFiles: [String: Data] = [:]
-        let isKitSpecPackage = kitFiles.contains { $0.path == KitSpecFormat.kitFileName }
+        let isKitSpecPackage = verifiedPackage.isKitSpecPackage
         if isKitSpecPackage {
             // A Kit Spec kit goes in exactly as published: its source is
             // elfhub's record (.official.json), never a line in its files.

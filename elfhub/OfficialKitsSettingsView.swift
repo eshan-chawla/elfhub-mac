@@ -165,7 +165,11 @@ struct OfficialKitsSection: View {
                     OfficialKitRow(
                         registryEntry: registryEntry,
                         entryStatus: entryStatuses[registryEntry.slug] ?? .notAdded,
-                        changesNotCarriedOver: KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: companionManager.kitLibrary),
+                        changesNotCarriedOver: KitOfficialInstaller.changesThatMayNotCarryOver(
+                            to: registryEntry,
+                            heldBackVersion: KitRegistryUpdateSettings.heldBackUpdateVersions()[registryEntry.slug],
+                            library: companionManager.kitLibrary
+                        ),
                         isBusy: busyEntrySlugs.contains(registryEntry.slug),
                         onAdd: { add(registryEntry) }
                     )

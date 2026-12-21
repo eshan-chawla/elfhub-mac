@@ -3339,9 +3339,13 @@
     works part by part the same way: every old-format part the user never changed goes (a command left as added takes the
     new command.json folder whole), and a command folder they changed stays and is listed (it loads as their COMMAND.md
     command beside the new ones). A KIT.md they changed is never "kept": kit.json would describe the kit and KIT.md would sit
-    unread, costing the kit its trust. So the daily update skips such an update (`KitOfficialInstaller.changesThatWontCarryOver`;
-    the kit stays exactly as it is, still official, and the report says why, `KitRegistryUpdatePlanning.heldBackNotes`), Browse
-    shows the Update with a note that those changes won't carry into the new format (`OfficialKitsText.changesNotCarriedOverNote`),
+    unread, costing the kit its trust. So the daily update skips such an update, decided by the package as downloaded (a kit.json
+    in it, `KitVerifiedRegistryPackage.isKitSpecPackage`, never the index's format; `KitOfficialInstaller.changesThatWontCarryOver`;
+    the kit stays exactly as it is, still official, and the report says why, `KitRegistryUpdatePlanning.heldBackNote`, once per
+    version: the version is remembered (`KitRegistryUpdateSettings.heldBackUpdateVersionsKey`) and not downloaded again while the
+    user's KIT.md still differs; a newer version, or the user's own Update, ends it), Browse
+    shows the Update with a note that those changes won't carry into the new format (`OfficialKitsText.changesNotCarriedOverNote`,
+    when the index is Kit Spec's or that version was held back: `changesThatMayNotCarryOver`),
     and on the user's own Update KIT.md is left out (`KitOfficialMergePlan.changesNotCarriedOver`; the earlier folder, with it,
     goes to the Trash as every update's does, which the note says). The record's
     fingerprint is the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check

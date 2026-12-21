@@ -27,6 +27,13 @@ import Foundation
 nonisolated enum KitRegistryUpdateSettings {
     static let keepsOfficialKitsUpToDateKey = "keepsOfficialKitsUpToDate"
     static let lastCheckDateKey = "officialKitsLastCheckDate"
+    /// The version the daily check last held back for each official kit (registry slug → version): its note is said
+    /// once per version, and that version isn't downloaded again while the user's changes still hold it back.
+    static let heldBackUpdateVersionsKey = "officialKitsHeldBackUpdateVersions"
+
+    static func heldBackUpdateVersions(userDefaults: UserDefaults = .standard) -> [String: String] {
+        userDefaults.dictionary(forKey: heldBackUpdateVersionsKey) as? [String: String] ?? [:]
+    }
 
     /// On unless the user turned it off.
     static func keepsOfficialKitsUpToDate(userDefaults: UserDefaults = .standard) -> Bool {
@@ -103,25 +110,26 @@ nonisolated enum KitRegistryUpdatePlanning {
         return notes
     }
 
-    /// The updates a check leaves for the user because the user's changes
+    /// An update a check leaves for the user because the user's changes
     /// wouldn't carry into the new format: "LinkedIn: version 1.1.0 is in a
     /// new format your changes to KIT.md won't carry into, so it waits for
     /// you to update it."
-    static func heldBackNotes(for registryEntries: [KitRegistryEntry], library: KitLibrary) -> [String] {
-        registryEntries.compactMap { registryEntry in
-            guard case .updateAvailable = KitOfficialInstaller.status(of: registryEntry, library: library) else { return nil }
-            let changesThatWontCarryOver = KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: library)
-            guard !changesThatWontCarryOver.isEmpty else { return nil }
-            let fileNames = changesThatWontCarryOver.joined(separator: ", ")
-            return String(
-                localized: "\(registryEntry.name): version \(registryEntry.version) is in a new format your changes to \(fileNames) won't carry into, so it waits for you to update it.",
-                comment: "Settings › Kits: the daily check left an official kit's update for the user. Kit name, version, file names (KIT.md)."
-            )
-        }
+    static func heldBackNote(for registryEntry: KitRegistryEntry, changesThatWontCarryOver: [String]) -> String {
+        let fileNames = changesThatWontCarryOver.joined(separator: ", ")
+        return String(
+            localized: "\(registryEntry.name): version \(registryEntry.version) is in a new format your changes to \(fileNames) won't carry into, so it waits for you to update it.",
+            comment: "Settings › Kits: the daily check left an official kit's update for the user. Kit name, version, file names (KIT.md)."
+        )
     }
 
-    /// The registry kits a check adds or updates, in the registry's order.
-    static func plannedChanges(for registryEntries: [KitRegistryEntry], library: KitLibrary) -> [KitRegistryPlannedChange] {
+    /// The registry kits a check adds or updates, in the registry's order. An
+    /// update held back at this version (`heldBackUpdateVersions`) is left
+    /// while the user's changes still hold it back.
+    static func plannedChanges(
+        for registryEntries: [KitRegistryEntry],
+        library: KitLibrary,
+        heldBackUpdateVersions: [String: String] = [:]
+    ) -> [KitRegistryPlannedChange] {
         let officialKitsRemovedByUser = library.officialKitsRemovedByUser()
         return registryEntries.compactMap { registryEntry in
             switch KitOfficialInstaller.status(of: registryEntry, library: library) {
@@ -130,8 +138,11 @@ nonisolated enum KitRegistryUpdatePlanning {
                       library.uniqueSlug(startingFrom: registryEntry.slug) == registryEntry.slug else { return nil }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .add)
             case let .updateAvailable(localSlug, _):
-                // The user's own choice when their changes wouldn't carry over.
-                guard KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: library).isEmpty else { return nil }
+                // The user's own choice when their changes wouldn't carry over (decided once its package is read).
+                if heldBackUpdateVersions[registryEntry.slug] == registryEntry.version,
+                   !KitOfficialInstaller.changedKitMarkdownOfFormatOneKit(registrySlug: registryEntry.slug, library: library).isEmpty {
+                    return nil
+                }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .update(localSlug: localSlug))
             case .added:
                 return nil
@@ -209,14 +220,39 @@ final class KitRegistryUpdater: ObservableObject {
         var report = KitRegistryUpdateReport()
         do {
             let registryEntries = try await registryClient.fetchIndex()
-            report.notes += KitRegistryUpdatePlanning.heldBackNotes(for: registryEntries, library: library)
-            for plannedChange in KitRegistryUpdatePlanning.plannedChanges(for: registryEntries, library: library) {
+            // Only versions still waiting for the user are remembered: an update the user made, or a newer version,
+            // ends the record (a newer one held back is said once more).
+            var heldBackUpdateVersions = KitRegistryUpdateSettings.heldBackUpdateVersions(userDefaults: userDefaults).filter { registrySlug, heldBackVersion in
+                registryEntries.contains { registryEntry in
+                    guard registryEntry.slug == registrySlug, registryEntry.version == heldBackVersion,
+                          case .updateAvailable = KitOfficialInstaller.status(of: registryEntry, library: library) else { return false }
+                    return true
+                }
+            }
+            defer { userDefaults.set(heldBackUpdateVersions, forKey: KitRegistryUpdateSettings.heldBackUpdateVersionsKey) }
+            let plannedChanges = KitRegistryUpdatePlanning.plannedChanges(
+                for: registryEntries, library: library, heldBackUpdateVersions: heldBackUpdateVersions
+            )
+            for plannedChange in plannedChanges {
                 let registryEntry = plannedChange.registryEntry
                 do {
                     let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
                     // The user may have added, deleted or changed it while it
                     // downloaded: only what's still planned goes in.
-                    guard KitRegistryUpdatePlanning.plannedChanges(for: [registryEntry], library: library).first == plannedChange else { continue }
+                    guard KitRegistryUpdatePlanning.plannedChanges(
+                        for: [registryEntry], library: library, heldBackUpdateVersions: heldBackUpdateVersions
+                    ).first == plannedChange else { continue }
+                    // The package, as downloaded, decides: one with a kit.json would leave out a KIT.md the user changed.
+                    if case .update = plannedChange.kind {
+                        let changesThatWontCarryOver = KitOfficialInstaller.changesThatWontCarryOver(to: verifiedPackage, library: library)
+                        if !changesThatWontCarryOver.isEmpty {
+                            heldBackUpdateVersions[registryEntry.slug] = registryEntry.version
+                            report.notes.append(KitRegistryUpdatePlanning.heldBackNote(
+                                for: registryEntry, changesThatWontCarryOver: changesThatWontCarryOver
+                            ))
+                            continue
+                        }
+                    }
                     let installResult = try installVerifiedPackage(verifiedPackage)
                     switch plannedChange.kind {
                     case .add: report.addedKitNames.append(registryEntry.name)
