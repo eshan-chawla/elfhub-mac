@@ -95,6 +95,29 @@ struct KitEffectInferenceTests {
         #expect(Self.inferred(.page, code: "kit.find('.order-history-button').click();").isEmpty)
     }
 
+    @Test func anElementTheCodeClicksOrSubmitsIsNamedByItsSelectorEvenWithoutAControlMarker() {
+        // Clicked or submitted in the same expression.
+        #expect(Self.inferred(.page, code: "document.querySelector('.send').click();") == [.message])
+        #expect(Self.inferred(.page, code: "document.querySelector('form.post-form').requestSubmit();") == [.publish])
+        #expect(Self.inferred(.page, code: "(await elfhub.waitFor('#compose .send')).click();") == [.message])
+        #expect(Self.inferred(.page, code: "document.querySelectorAll('.delete-row')[0].click();") == [.delete])
+        // Through a variable assigned from the selection in the same script.
+        #expect(Self.inferred(.page, code: "const s = document.querySelector('#remove'); s.click();") == [.delete])
+        #expect(Self.inferred(.page, code: "let composer = elfhub.find(\"form#share-update\");\ncomposer.submit();") == [.publish])
+        #expect(Self.inferred(.page, code: "const target = await elfhub.waitFor('.place-order');\ntarget.dispatchEvent(new MouseEvent('click', { bubbles: true }));") == [.purchase])
+        // A name that only ends on a job word is about content ("a post in the feed"), and ordinary phrases stay ordinary.
+        #expect(Self.inferred(.page, code: "kit.find('div.post-card .feed-post').click();").isEmpty)
+        #expect(Self.inferred(.page, code: "document.querySelector('.send-code').click();").isEmpty)
+        #expect(Self.inferred(.page, code: "document.querySelector('.order-history').click();").isEmpty)
+        // Selected but only read, while something harmless is clicked.
+        #expect(Self.inferred(.page, code: """
+            const card = document.querySelector('div.post-card');
+            const sendBox = document.querySelector('.send');
+            document.querySelector('.show-more').click();
+            return [card.textContent, sendBox.textContent];
+            """).isEmpty)
+    }
+
     // MARK: Terminal
 
     @Test func aScriptThatRemovesFilesOutsideItsScratchFolderDeletes() {

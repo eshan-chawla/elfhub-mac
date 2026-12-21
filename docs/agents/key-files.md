@@ -1474,7 +1474,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
-- **`KitEffectInference.swift`** (~900 lines) — a kit command's effects as elfhub reads them: `KitEffect` words and
+- **`KitEffectInference.swift`** (~1000 lines) — a kit command's effects as elfhub reads them: `KitEffect` words and
   `isHighImpact` (publish, message, purchase, delete, account), `KitEffectInferenceRule`, `KitInferredEffect` (rule, evidence,
   explanation), `KitCommandEffects` (declared ∪ inferred, `highImpact`), `KitEffectInference` (page code's control names and
   controls' class, id and test-id words, screen steps' titles, menu items and ⌘⌫, shell rm/trash outside the scratch folder or

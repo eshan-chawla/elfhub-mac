@@ -18,7 +18,13 @@
 //     (`.msg-form__send-button`, `#delete-btn`, `[data-testid="tweetButton"]`:
 //     kebab, snake, BEM and camel case split; only on a button, role=button
 //     or type=submit, or a token that says button, btn, cta, submit or
-//     action, so `div.post-card` names no job). Send words (WebCommitmentConsent's, several
+//     action, so `div.post-card` names no job), or of an element the code
+//     clicks or submits (.click(), .submit(), .requestSubmit(), a dispatched
+//     click or submit event) in the same expression as its querySelector,
+//     closest or elfhub find/findAll/waitFor, or through a variable assigned
+//     that selection in the same script — then only a name that starts with
+//     its job (`.send`, `#remove`, `form.post-form`; `.feed-post` is a
+//     post in the feed). Send words (WebCommitmentConsent's, several
 //     languages) are message; pay, buy, order, book, donate and transfer
 //     are purchase; post, publish, share, comment are publish; delete,
 //     remove, trash are delete; deactivating or closing an account and
@@ -40,8 +46,12 @@
 //  fails a Kit Spec kit whose declared effects understate its code): page
 //  code that builds its selectors or texts at run time (from inputs, by
 //  joining strings), a control whose class or id names no job
-//  (`.btn-primary`, `#b3`) or that isn't marked as a control at all, a key
-//  press that sends (Return in a message box),
+//  (`.btn-primary`, `#b3`), one neither marked as a control nor clicked in
+//  a way it follows (a selection passed to a function, put in an array or
+//  looped over, a variable copied or reassigned, an element reached from
+//  another by children or parentElement; a plain id given to
+//  getElementById is read as any plain string is), a key press that sends
+//  (Return in a message box),
 //  scripts that reach a program through a variable, a function or another
 //  language's code, and screen steps that find their control by a DOM id or
 //  a point. So a format-1 kit (which declares nothing) is only as
@@ -309,6 +319,12 @@ nonisolated enum KitEffectInference {
                 inferredEffects.append(KitInferredEffect(effect: effect, rule: .pageCodePressesAControlNamedForIt, evidence: selectorToken))
             }
         }
+        // An element the code clicks or submits is a control whatever its class says: `querySelector('.send').click()`.
+        for elementToken in clickedOrSubmittedElementTokens(inPageCode: pageCode) {
+            for effect in highImpactEffects(namedByAClickedElementsToken: elementToken) {
+                inferredEffects.append(KitInferredEffect(effect: effect, rule: .pageCodePressesAControlNamedForIt, evidence: elementToken))
+            }
+        }
         return inferredEffects
     }
 
@@ -355,22 +371,109 @@ nonisolated enum KitEffectInference {
                 let elementName = String(selectorPart.prefix { $0.isLetter || $0.isNumber || $0 == "-" }).lowercased()
                 let partIsAControl = controlElementNames.contains(elementName)
                     || selectorControlRoleExpression.firstMatch(in: selectorPart, range: partRange) != nil
-                var partTokens: [String] = selectorClassOrIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
-                    Range(tokenMatch.range(at: 1), in: selectorPart).map { String(selectorPart[$0]) }
-                }
-                partTokens += selectorTestIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
-                    for groupIndex in 1...3 {
-                        if let valueRange = Range(tokenMatch.range(at: groupIndex), in: selectorPart) { return String(selectorPart[valueRange]) }
-                    }
-                    return nil
-                }
-                for partToken in partTokens {
+                for partToken in classIdAndTestIdTokens(inSelectorPart: selectorPart) {
                     let tokenSaysItIsAControl = !Set(identifierWords(partToken)).isDisjoint(with: controlWordsInSelectors)
                     if partIsAControl || tokenSaysItIsAControl { selectorTokens.append(partToken) }
                 }
             }
         }
         return selectorTokens
+    }
+
+    /// One compound selector's class, id and test-id values (`button.send#go` → send, go).
+    private static func classIdAndTestIdTokens(inSelectorPart selectorPart: String) -> [String] {
+        let partRange = NSRange(selectorPart.startIndex..., in: selectorPart)
+        var partTokens: [String] = selectorClassOrIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
+            Range(tokenMatch.range(at: 1), in: selectorPart).map { String(selectorPart[$0]) }
+        }
+        partTokens += selectorTestIdExpression.matches(in: selectorPart, range: partRange).compactMap { tokenMatch in
+            for groupIndex in 1...3 {
+                if let valueRange = Range(tokenMatch.range(at: groupIndex), in: selectorPart) { return String(selectorPart[valueRange]) }
+            }
+            return nil
+        }
+        return partTokens
+    }
+
+    // MARK: Elements the code clicks or submits
+
+    /// A call that selects by a selector written in a string: querySelector(All),
+    /// closest, and elfhub's (or kit's) find, findAll and waitFor. Its three
+    /// groups are the string literal's.
+    private static let selectingCallPattern = #"\.\s*(?:querySelector(?:All)?|closest|find(?:All)?|waitFor)\s*\(\s*"# + stringLiteralPattern
+    /// The rest of that call (a second argument, as waitFor's time), and a
+    /// parenthesis around it (`(await elfhub.waitFor('.send')).click()`) or an index.
+    private static let selectingCallEndPattern = #"\s*(?:,[^()\n]*)?\)(?:\s*\))?(?:\s*\[\s*\d+\s*\])?"#
+    /// A click or a submit on what comes before it: .click(), .submit(),
+    /// .requestSubmit(), or a dispatched click or submit event.
+    private static let clickOrSubmitPattern =
+        #"\s*\??\.\s*(?:(?:click|submit|requestSubmit)\s*\(|dispatchEvent\s*\(\s*new\s+(?:Mouse|Pointer)?Event\s*\(\s*["'`](?:click|submit)["'`])"#
+
+    private static let clickedSelectionExpression = try! NSRegularExpression(
+        pattern: selectingCallPattern + selectingCallEndPattern + clickOrSubmitPattern
+    )
+    /// `const send = document.querySelector('.send')`: the variable is group 1, the literal groups 2–4.
+    private static let selectionAssignedToAVariableExpression = try! NSRegularExpression(
+        pattern: #"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*(?:await\s+)?[\w$.]*"# + selectingCallPattern
+    )
+
+    /// The selectors of the elements the code clicks or submits: in the same
+    /// expression (`document.querySelector('.send').click()`), or through a
+    /// variable assigned the selection somewhere in the same script and
+    /// clicked or submitted somewhere in it (`const s = …('#remove'); s.click()`).
+    static func clickedOrSubmittedSelectors(inPageCode pageCode: String) -> [String] {
+        let wholeRange = NSRange(pageCode.startIndex..., in: pageCode)
+        var clickedSelectors: [String] = clickedSelectionExpression.matches(in: pageCode, range: wholeRange).compactMap { clickedMatch in
+            literalText(of: clickedMatch, firstGroupIndex: 1, in: pageCode)
+        }
+        for assignmentMatch in selectionAssignedToAVariableExpression.matches(in: pageCode, range: wholeRange) {
+            guard let variableRange = Range(assignmentMatch.range(at: 1), in: pageCode),
+                  let selectorText = literalText(of: assignmentMatch, firstGroupIndex: 2, in: pageCode) else { continue }
+            let escapedVariableName = NSRegularExpression.escapedPattern(for: String(pageCode[variableRange]))
+            let variableClickedPattern = #"(?<![\w$.])"# + escapedVariableName + #"(?![\w$])(?:\s*\[\s*\d+\s*\])?"# + clickOrSubmitPattern
+            if pageCode.range(of: variableClickedPattern, options: .regularExpression) != nil {
+                clickedSelectors.append(selectorText)
+            }
+        }
+        return clickedSelectors
+    }
+
+    /// The class, id and test-id tokens of the element each clicked or
+    /// submitted selector picks: its last compound selector, in each of its
+    /// comma-separated alternatives (`#compose .send` → send).
+    static func clickedOrSubmittedElementTokens(inPageCode pageCode: String) -> [String] {
+        clickedOrSubmittedSelectors(inPageCode: pageCode).filter(looksLikeASelector).flatMap { selectorText -> [String] in
+            selectorText.components(separatedBy: ",").flatMap { selectorAlternative -> [String] in
+                let compoundSelectors = selectorAlternative.components(separatedBy: CharacterSet(charactersIn: " >+~\n\t")).filter { !$0.isEmpty }
+                guard let selectedElementPart = compoundSelectors.last else { return [] }
+                return classIdAndTestIdTokens(inSelectorPart: selectedElementPart)
+            }
+        }
+    }
+
+    /// Every phrase that names a high-impact control, folded, for reading a
+    /// clicked element's name from its start.
+    private static let highImpactPhrasesFolded: [String] = {
+        let commitmentPhrases = WebCommitmentAction.allCases.flatMap { commitmentAction in
+            commitmentAction.targetWords.filter { !commitmentAction.needsMoneyAround($0) }
+        }
+        return (commitmentPhrases + ["order"] + publishWords + deleteWords + accountWords).map(WebCommitmentConsent.folded)
+    }()
+
+    /// The effects a clicked or submitted element's class, id or test id
+    /// names when nothing marks it as a control: only a name that starts with
+    /// its job (`.send`, `#remove`, `.place-order`, `form.post-form`), since
+    /// one that ends on a job word is about content (`.feed-post`, a post in
+    /// the feed); ordinary phrases (`.send-code`, `.order-history`) name none.
+    static func highImpactEffects(namedByAClickedElementsToken elementToken: String) -> [KitEffect] {
+        let jobName = identifierWords(elementToken).filter { !controlWordsInSelectors.contains($0) }.joined(separator: " ")
+        let effects = highImpactEffects(namedBy: jobName)
+        guard !effects.isEmpty else { return [] }
+        let foldedJobName = WebCommitmentConsent.folded(jobName)
+        let nameStartsWithItsJob = highImpactPhrasesFolded.contains { foldedPhrase in
+            foldedJobName == foldedPhrase || foldedJobName.hasPrefix(foldedPhrase + " ")
+        }
+        return nameStartsWithItsJob ? effects : []
     }
 
     /// An identifier's words, lowercased: kebab, snake, BEM (`__`, `--`) and
@@ -395,22 +498,27 @@ nonisolated enum KitEffectInference {
         return []
     }
 
-    private static let stringLiteralExpression = try! NSRegularExpression(
-        pattern: #""((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`"#
-    )
+    /// A quoted string; its three groups are the double-, single- and back-quoted text.
+    private static let stringLiteralPattern = #"(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`)"#
+    private static let stringLiteralExpression = try! NSRegularExpression(pattern: stringLiteralPattern)
 
     /// Each quoted string's text (a template literal without its `${…}` parts).
     private static func stringLiterals(inCode code: String) -> [String] {
         let wholeRange = NSRange(code.startIndex..., in: code)
         return stringLiteralExpression.matches(in: code, range: wholeRange).compactMap { literalMatch in
-            for groupIndex in 1...3 {
-                guard let groupRange = Range(literalMatch.range(at: groupIndex), in: code) else { continue }
-                return String(code[groupRange])
-                    .replacingOccurrences(of: #"\$\{[^}]*\}"#, with: " ", options: .regularExpression)
-                    .replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
-            }
-            return nil
+            literalText(of: literalMatch, firstGroupIndex: 1, in: code)
         }
+    }
+
+    /// The text of the string literal whose three groups start at `firstGroupIndex`.
+    private static func literalText(of literalMatch: NSTextCheckingResult, firstGroupIndex: Int, in code: String) -> String? {
+        for groupIndex in firstGroupIndex..<(firstGroupIndex + 3) {
+            guard let groupRange = Range(literalMatch.range(at: groupIndex), in: code) else { continue }
+            return String(code[groupRange])
+                .replacingOccurrences(of: #"\$\{[^}]*\}"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
+        }
+        return nil
     }
 
     /// A CSS selector rather than words: brackets, an id, a child

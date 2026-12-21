@@ -1435,7 +1435,8 @@ other events, the visibility helper only in tabs
   screen steps' titles, menu items, drag onto Trash and ⌘⌫, not typed words, Bold or ⌘A; agent briefs; declared ∪ inferred and
   the high-impact subset for Kit Spec and format-1 commands; the rule and explanation recorded; the built-in Chrome kit and the
   spec's example kits have none; Settings › Kits' effects line and tooltip; a control's class, id or test id split into words,
-  not a content class; backslash continuations and heredocs (osascript, sh <<-END, not cat); mktemp, /tmp and $TMPDIR files
+  not a content class; an element clicked or submitted, directly or through a variable, named from its start (`.send`, not
+  `.feed-post`, `.send-code` or one only read); backslash continuations and heredocs (osascript, sh <<-END, not cat); mktemp, /tmp and $TMPDIR files
   as scratch; brief verbs in every form, not "messages")
 - `KitHighImpactApprovalTests` (a high-impact kit command asks on the approval card: exact payload with hidden characters shown,
   no Always allow (typed "always allow" is this once), allow runs exactly the shown inputs, one action-log entry without the

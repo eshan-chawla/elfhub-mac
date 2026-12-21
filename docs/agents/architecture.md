@@ -3346,7 +3346,10 @@
     finding with its rule and evidence): page code that may change its page (`KitPageCodeRules`) and names a control by a
     high-impact word (a compared text, an aria-label/title/value/name/alt in a selector, a regular expression's words, or the words
     of a control's class, id or test id — `.msg-form__send-button`, `#delete-btn`, `[data-testid="tweetButton"]`, kebab, snake, BEM
-    and camel case split — only on a button, role=button or type=submit, or a token saying button/btn/cta/submit/action; send words
+    and camel case split — only on a button, role=button or type=submit, or a token saying button/btn/cta/submit/action, or on an
+    element the code clicks or submits (.click(), .submit(), .requestSubmit(), a dispatched click or submit event) in the same
+    expression as its querySelector/closest/find/waitFor or through a variable assigned that selection in the same script, and
+    then only a name that starts with its job: `.send`, `#remove`, `form.post-form`, not `.feed-post`; send words
     from `WebCommitmentConsent` → message, its pay/buy/order/book/donate/transfer → purchase, post/publish/share/comment → publish,
     delete/remove/trash → delete, deactivating or closing an account and changing its password or email → account); a screen
     command's `elfhub act` click, drag target or menu item named so, or ⌘⌫; a terminal script's (backslash-continued lines joined,
