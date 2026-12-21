@@ -391,6 +391,9 @@ nonisolated enum KitCommandWriter {
 
     /// Why text the run put on the clipboard and never pasted can't be repeated: a kit doesn't fill the clipboard.
     static let clipboardTextNeverPastedDescription = "putting text on the clipboard that was never pasted"
+    /// A paste whose text the recording doesn't hold: after a copy or cut, or of what the clipboard had before the run.
+    /// Typed again it would be stale text, and pressed again it would paste whatever the user's clipboard holds then.
+    static let pasteOfUnknownClipboardDescription = "pasting text the recording doesn't hold (copied or cut on screen, or already on the clipboard)"
 
     /// The steps with each paste (⌘V and the other paste keys) of text the run itself put on the clipboard written as
     /// typing that text, so the text becomes an input like any typed text and the script never holds it. The clipboard
@@ -404,22 +407,22 @@ nonisolated enum KitCommandWriter {
         var unpastedClipboardWriteIndex: Int?
         var pastedClipboardWriteIndexes: Set<Int> = []
         for recordedStep in recordedSteps {
-            switch recordedStep {
-            case let .clipboardText(text, _):
+            if case let .clipboardText(text, _) = recordedStep {
                 latestClipboardText = text
                 unpastedClipboardWriteIndex = foldedSteps.count
                 foldedSteps.append(.unrepeatable(clipboardTextNeverPastedDescription))
-            case let .keys(combo, applicationBundleIdentifier)
-                where ComputerUseClipboardRules.isPaste(.key(comboString: combo)) && latestClipboardText != nil:
+            } else if recordedStep.pastes {
+                // Only text this recording put there is typed; a copy's or the user's own clipboard isn't known.
+                guard let pastedText = latestClipboardText, let applicationBundleIdentifier = recordedStep.applicationBundleIdentifier else {
+                    foldedSteps.append(.unrepeatable(pasteOfUnknownClipboardDescription))
+                    continue
+                }
                 if let unpastedClipboardWriteIndex { pastedClipboardWriteIndexes.insert(unpastedClipboardWriteIndex) }
                 unpastedClipboardWriteIndex = nil
-                foldedSteps.append(.type(text: latestClipboardText ?? "", applicationBundleIdentifier: applicationBundleIdentifier, fieldName: nil))
-            case let .menuCommand(path, applicationBundleIdentifier)
-                where ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: path)) && latestClipboardText != nil:
-                if let unpastedClipboardWriteIndex { pastedClipboardWriteIndexes.insert(unpastedClipboardWriteIndex) }
-                unpastedClipboardWriteIndex = nil
-                foldedSteps.append(.type(text: latestClipboardText ?? "", applicationBundleIdentifier: applicationBundleIdentifier, fieldName: nil))
-            default:
+                foldedSteps.append(.type(text: pastedText, applicationBundleIdentifier: applicationBundleIdentifier, fieldName: nil))
+            } else {
+                // A copy or cut replaces the clipboard with text the recording never sees.
+                if recordedStep.copiesOrCuts { latestClipboardText = nil }
                 foldedSteps.append(recordedStep)
             }
         }
@@ -907,6 +910,42 @@ nonisolated enum KitShell {
             locatorParts.append("--near \(Int(nearWindowPoint.x)),\(Int(nearWindowPoint.y))")
         }
         return locatorParts.joined(separator: " ")
+    }
+}
+
+// MARK: - The clipboard in a recording
+
+nonisolated extension KitRecordedStep {
+    /// A paste: the paste keys or a Paste menu item (`ComputerUseClipboardRules.isPaste`).
+    var pastes: Bool {
+        switch self {
+        case let .keys(combo, _): return ComputerUseClipboardRules.isPaste(.key(comboString: combo))
+        case let .menuCommand(path, _): return ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: path))
+        default: return false
+        }
+    }
+
+    /// A copy or cut on screen (⌘C, ⌘X, a Copy or Cut menu item), which puts text the recording doesn't hold on the clipboard.
+    var copiesOrCuts: Bool {
+        switch self {
+        case let .keys(combo, _): return ComputerUseClipboardRules.mayChangeClipboard(.key(comboString: combo))
+        case let .menuCommand(path, _): return ComputerUseClipboardRules.mayChangeClipboard(.chooseMenuItem(path: path))
+        default: return false
+        }
+    }
+
+    /// Any step that changes the clipboard: a write, a copy or a cut.
+    var changesTheClipboard: Bool {
+        if case .clipboardText = self { return true }
+        return copiesOrCuts
+    }
+
+    /// The app a keys or menu step went to.
+    var applicationBundleIdentifier: String? {
+        switch self {
+        case let .keys(_, applicationBundleIdentifier), let .menuCommand(_, applicationBundleIdentifier): return applicationBundleIdentifier
+        default: return nil
+        }
     }
 }
 

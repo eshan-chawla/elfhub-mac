@@ -758,6 +758,78 @@ struct KitRecordingTests {
         #expect(!script.contains("milk") && !script.contains("cmd+v"))
     }
 
+    /// Copied in Safari and pasted into Slack: what the copy put on the clipboard isn't known, so the paste can't be
+    /// repeated, and never types text an earlier write put there, nor pastes whatever the clipboard holds at run time.
+    @Test func aPasteAfterACopyOrOfTheUsersOwnClipboardIsNeverRepeated() {
+        let safari = "com.apple.Safari"
+        let slack = "com.tinyspeck.slackmacgap"
+        let articleText = KitRecordedTarget(applicationBundleIdentifier: safari, role: "AXStaticText", name: "Quarterly results", webPageHost: "news.example.com")
+        let messageField = KitRecordedTarget(applicationBundleIdentifier: slack, role: "AXTextArea", name: "Message #team", pointInWindow: CGPoint(x: 300, y: 600))
+        func recordedSteps(_ performed: [(CompanionScreenAction, KitRecordedTarget?, String)]) -> [KitRecordedStep] {
+            performed.flatMap { action, target, application in
+                KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: application))
+            }
+        }
+        let copyKeys: (CompanionScreenAction, KitRecordedTarget?, String) = (.key(comboString: "cmd+c"), nil, safari)
+        let copyMenu: (CompanionScreenAction, KitRecordedTarget?, String) = (.chooseMenuItem(path: ["Edit", "Copy"]), nil, safari)
+        for copyStep in [copyKeys, copyMenu] {
+            let steps = recordedSteps([
+                (.writeClipboard(text: "stale draft"), nil, slack),
+                (.key(comboString: "cmd+v"), nil, slack),
+                (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), articleText, safari),
+                copyStep,
+                (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), messageField, slack),
+                (.key(comboString: "cmd+v"), nil, slack),
+            ])
+            let folded = KitCommandWriter.withClipboardPastesAsTyping(steps)
+            // The first paste types what was written; the one after the copy doesn't type it again.
+            let typedStaleDraftCount = folded.filter { step in
+                if case let .type(text, _, _) = step { return text == "stale draft" }
+                return false
+            }.count
+            #expect(typedStaleDraftCount == 1)
+            #expect(folded.last == .unrepeatable(KitCommandWriter.pasteOfUnknownClipboardDescription))
+            guard case let .failure(problem) = KitCommandWriter.screenCommand(
+                from: steps, saveRequest: KitSaveRequest(kitName: nil, commandName: "share headline", description: "", inputs: []),
+                doneWhen: "", recordedOn: Date()
+            ), case let .unrepeatableStep(_, description) = problem else {
+                Issue.record("a paste after a copy was saved")
+                continue
+            }
+            #expect(description == KitCommandWriter.pasteOfUnknownClipboardDescription)
+        }
+        // Pasting what was on the clipboard before the run: never a raw ⌘V of the user's clipboard.
+        let ownClipboardPaste = recordedSteps([
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), messageField, slack),
+            (.key(comboString: "cmd+v"), nil, slack),
+        ])
+        #expect(KitCommandWriter.withClipboardPastesAsTyping(ownClipboardPaste).last == .unrepeatable(KitCommandWriter.pasteOfUnknownClipboardDescription))
+    }
+
+    /// Saving only some steps never keeps a paste without the step that put its text on the clipboard.
+    @Test func choosingStepsKeepsAPasteOnlyWithWhatItPasted() throws {
+        let notesField = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextArea", name: "Note", pointInWindow: CGPoint(x: 300, y: 300))
+        let stepsByPerformedStep: [[KitRecordedStep]] = [
+            [.click(notesField)],
+            [.clipboardText(text: "milk, eggs", applicationBundleIdentifier: Self.notes)],
+            [.keys(combo: "cmd+v", applicationBundleIdentifier: Self.notes)],
+        ]
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "paste the list", doneWhen: "pasted"),
+            recordedKitSteps: stepsByPerformedStep.flatMap { $0 },
+            stepRecordLines: ["click", "clipboard", "paste"],
+            recordedKitStepsByPerformedStep: stepsByPerformedStep
+        )
+        guard case let .failure(problem) = recording.choosingSteps([1, 3]) else {
+            Issue.record("a paste was kept without its clipboard write")
+            return
+        }
+        #expect(problem.reason == "step 3 pastes what step 2 put on the clipboard: keep step 2 too, or leave both out.")
+        #expect(try recording.choosingSteps([1, 2, 3]).get().recordedKitSteps.count == 3)
+        #expect(try recording.choosingSteps([1]).get().recordedKitSteps.count == 1)
+    }
+
     @Test func aWebSearchSavesWithItsQueryAsAnInput() throws {
         let firstResult = KitRecordedTarget(applicationBundleIdentifier: "com.apple.Safari", role: "AXHeading", name: "UTM | Virtual machines on Apple devices", webPageHost: "www.google.com")
         let searchAddress = try #require(URL(string: "https://www.google.com/search?q=UTM+virtual+machine"))

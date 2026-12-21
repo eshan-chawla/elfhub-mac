@@ -225,6 +225,19 @@ final class ScreenWorkForTurn {
                 ))
             }
             let chosenIndexes = Set(stepNumbers.map { $0 - 1 }).sorted()
+            // A paste kept without the step that put its text on the clipboard would paste something else next time.
+            var latestClipboardChangeIndex: Int?
+            for (performedIndex, performedKitSteps) in kitStepsByPerformedStep.enumerated() {
+                for kitStep in performedKitSteps {
+                    if kitStep.pastes, chosenIndexes.contains(performedIndex),
+                       let clipboardChangeIndex = latestClipboardChangeIndex, !chosenIndexes.contains(clipboardChangeIndex) {
+                        return .failure(SaveScreenStepsTool.RecordingChoiceProblem(
+                            reason: "step \(performedIndex + 1) pastes what step \(clipboardChangeIndex + 1) put on the clipboard: keep step \(clipboardChangeIndex + 1) too, or leave both out."
+                        ))
+                    }
+                    if kitStep.changesTheClipboard { latestClipboardChangeIndex = performedIndex }
+                }
+            }
             let chosenRecording = FinishedSubtaskRecording(
                 subtaskNumber: subtaskNumber,
                 subtask: subtask,
