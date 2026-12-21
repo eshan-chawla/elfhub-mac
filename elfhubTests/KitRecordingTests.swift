@@ -76,6 +76,126 @@ struct KitRecordingTests {
         #expect(KitRecordedStep.steps(for: drag, repeatCount: 1, receipt: dragReceipt) == [.drag(from: row, onto: nil, offset: CGSize(width: 80, height: 0))])
     }
 
+    // MARK: Element and clipboard steps (0.3.0's screen agent)
+
+    private static let systemSettings = "com.apple.systempreferences"
+    private static let notes = "com.apple.Notes"
+
+    @Test func aControlPressedByItsIdIsRecordedAsAClickOnItsRoleAndName() {
+        let appearance = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXButton", name: "Appearance", pointInWindow: CGPoint(x: 80, y: 300))
+        let press = CompanionScreenAction.pressElement(identifier: "c3", title: "Appearance")
+        #expect(KitRecordedStep.steps(for: press, repeatCount: 1, receipt: Self.receipt(target: appearance, application: Self.systemSettings)) == [.click(appearance)])
+        // Without anything a kit could find it by, it stays a step a kit can't repeat.
+        let nothingToFindItBy = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings)
+        guard case .unrepeatable = KitRecordedStep.steps(for: press, repeatCount: 1, receipt: Self.receipt(target: nothingToFindItBy, application: Self.systemSettings)).first else {
+            Issue.record("a control with no id, name or place can't be found again")
+            return
+        }
+    }
+
+    @Test func aFieldFilledByItsIdIsRecordedAsClickSelectAllAndTyping() {
+        let titleField = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextField", name: "Title", pointInWindow: CGPoint(x: 200, y: 40))
+        let setText = CompanionScreenAction.setElementText(identifier: "c7", text: "Shopping list")
+        #expect(KitRecordedStep.steps(for: setText, repeatCount: 1, receipt: Self.receipt(target: titleField, application: Self.notes)) == [
+            .click(titleField),
+            .keys(combo: "cmd+a", applicationBundleIdentifier: Self.notes),
+            .type(text: "Shopping list", applicationBundleIdentifier: Self.notes, fieldName: "Title"),
+        ])
+    }
+
+    @Test func aClipboardWriteThenPasteIsWrittenAsTyping() throws {
+        let writeClipboard = CompanionScreenAction.writeClipboard(text: "milk, eggs")
+        let clipboardSteps = KitRecordedStep.steps(for: writeClipboard, repeatCount: 1, receipt: Self.receipt(target: nil, application: Self.notes))
+        #expect(clipboardSteps == [.clipboardText(text: "milk, eggs", applicationBundleIdentifier: Self.notes)])
+
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes), .keys(combo: "cmd+n", applicationBundleIdentifier: Self.notes)]
+                + clipboardSteps
+                + [.keys(combo: "cmd+a", applicationBundleIdentifier: Self.notes), .keys(combo: "cmd+v", applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "new note with list", description: "", inputs: [
+                KitSaveInput(name: "items", description: "what goes in the list", valueThisTime: "milk, eggs"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" type --app 'com.apple.Notes' \"$ELFHUB_INPUT_ITEMS\"\n"))
+        #expect(!script.contains("milk"))
+        #expect(!script.contains("cmd+v"))
+        #expect(draft.command.body.contains("- type {items} in com.apple.Notes"))
+        #expect(!draft.command.body.contains("milk"))
+    }
+
+    @Test func aClipboardWriteThatIsNeverPastedCantBeRepeated() {
+        let result = KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes), .clipboardText(text: "milk", applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "copy", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        )
+        guard case let .failure(problem) = result, case .unrepeatableStep = problem else {
+            Issue.record("a clipboard write that is never pasted can't be saved")
+            return
+        }
+        #expect(!problem.reason.contains("milk"))
+    }
+
+    @Test func aMenuCommandIsRecordedAndWrittenAsAMenuStepByItsPath() throws {
+        let chooseBold = CompanionScreenAction.chooseMenuItem(path: ["Format", "Font", "Bold"])
+        let steps = KitRecordedStep.steps(for: chooseBold, repeatCount: 1, receipt: Self.receipt(target: nil, application: Self.notes))
+        #expect(steps == [.menuCommand(path: ["Format", "Font", "Bold"], applicationBundleIdentifier: Self.notes)])
+
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openApplication(bundleIdentifier: Self.notes)] + steps
+                + [.menuCommand(path: ["Window", "Groceries"], applicationBundleIdentifier: Self.notes)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "bold", description: "", inputs: [
+                KitSaveInput(name: "note", description: "the note's window", valueThisTime: "Groceries"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Format' 'Font' 'Bold'\n"))
+        // A title that is an input's value this time is that input next time.
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Window' \"$ELFHUB_INPUT_NOTE\"\n"))
+        #expect(!script.contains("Groceries"))
+        #expect(draft.command.body.contains("- choose Format › Font › Bold in com.apple.Notes"))
+        #expect(draft.command.body.contains("- choose Window › {note} in com.apple.Notes"))
+        for actLine in script.components(separatedBy: "\n") where actLine.hasPrefix("\"$ELFHUB_ACT\" menu ") {
+            let request = try Self.parsedRequest(fromActLine: actLine)
+            #expect(request.step == .menu)
+            #expect(request.applicationBundleIdentifier == Self.notes)
+        }
+    }
+
+    @Test func aMenuPasteOfTheRunsClipboardTextIsWrittenAsTyping() throws {
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .openApplication(bundleIdentifier: Self.notes),
+                .clipboardText(text: "milk", applicationBundleIdentifier: Self.notes),
+                .menuCommand(path: ["Edit", "Select All"], applicationBundleIdentifier: Self.notes),
+                .menuCommand(path: ["Edit", "Paste"], applicationBundleIdentifier: Self.notes),
+            ],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "list", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Edit' 'Select All'\n"))
+        #expect(script.contains("\"$ELFHUB_ACT\" type --app 'com.apple.Notes' \"$ELFHUB_INPUT_TEXT_1\"\n"))
+        #expect(!script.contains("'Paste'"))
+        #expect(!script.contains("milk"))
+    }
+
+    @Test func aBrowserFieldFilledOrScrolledToByItsNumberStaysUnrepeatable() {
+        let field = Self.pageTarget(role: "AXTextField", name: "Search")
+        for action in [
+            CompanionScreenAction.fillBrowserField(elementNumber: 4, fieldName: "Search", text: "swift"),
+            .scrollBrowserElementIntoView(elementNumber: 4, elementName: "Search"),
+        ] {
+            guard case .unrepeatable = KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: field)).first else {
+                Issue.record("an outline number lasts one outline")
+                continue
+            }
+        }
+    }
+
     @Test func pointerStepsAreWrittenAsTheirElfhubActSteps() throws {
         let row = Self.pageTarget(domIdentifier: "row", host: "trello.com")
         let draft = try KitCommandWriter.screenCommand(

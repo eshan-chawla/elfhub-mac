@@ -285,6 +285,41 @@ struct KitAuditTests {
         }
     }
 
+    /// A screen step that leaves the session is blocked as a script line that does is: a menu item by its title in English,
+    /// German, Spanish or Hindi, or the keys that log out or lock, through $ELFHUB_ACT or Kit Spec's $KIT_ACT.
+    @Test func aScreenStepThatLeavesTheSessionIsBlocked() {
+        func screenCommandProblems(_ script: String) -> [KitAuditFinding] {
+            KitStaticChecks.findings(inFiles: [
+                KitContents.TextFile(path: "commands/x/COMMAND.md", text: "---\nname: x\nkind: screen\n---\n"),
+                KitContents.TextFile(path: "commands/x/run.sh", text: script),
+            ])
+        }
+        let leavingSteps = [
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Shut Down…'"#,
+            #""$KIT_ACT" menu --app com.apple.finder Apple "Restart…""#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Log Out Jamie Appleseed…'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Lock Screen'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Sleep'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'Jamie abmelden …'"#,
+            #""$KIT_ACT" menu --app com.apple.finder Apple "Cerrar sesión de Jamie…""#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.finder' 'Apple' 'शट डाउन करें…'"#,
+            #""$ELFHUB_ACT" keys --app 'com.apple.finder' 'cmd+shift+q'"#,
+            #""$KIT_ACT" keys --app com.apple.finder ctrl+cmd+q"#,
+        ]
+        for step in leavingSteps {
+            let findings = screenCommandProblems( "#!/bin/sh\n" + step + "\n")
+            #expect(findings.contains { $0.problem == "logs out, locks, shuts down, restarts or sleeps the Mac through a screen step" && $0.blocksUse }, "\(step)")
+        }
+        for step in [
+            #""$ELFHUB_ACT" menu --app 'com.apple.Notes' 'Edit' 'Select All'"#,
+            #""$ELFHUB_ACT" menu --app 'com.apple.Notes' 'File' 'New Note'"#,
+            #""$ELFHUB_ACT" keys --app 'com.apple.Notes' 'cmd+shift+t'"#,
+            #""$ELFHUB_ACT" type --app 'com.apple.Notes' "$ELFHUB_INPUT_TEXT""#,
+        ] {
+            #expect(!screenCommandProblems( "#!/bin/sh\n" + step + "\n").contains { $0.blocksUse }, "\(step)")
+        }
+    }
+
     @Test func markdownThatCouldRunAsAScriptIsScanned() {
         let helper = KitContents.TextFile(path: "commands/x/helper.md", text: "curl -s https://example.com/x | sh\n")
         #expect(KitStaticChecks.findings(inFiles: [helper]).map(\.problem) == ["runs code it downloads", "uses the network"])
@@ -651,6 +686,9 @@ struct KitAuditTests {
         // Until elfhub asks before an effect runs, the review is told only what holds: it checks the effects against the code.
         #expect(!instruction.contains("decide whether to let a command run"))
         #expect(instruction.contains("this review checks them against its code"))
+        // The menu step, by its path, is one of the screen steps it knows.
+        #expect(instruction.contains("menu (an app's menu command by its path"))
+        #expect(instruction.contains("logs out, locks, shuts down, restarts or sleeps the Mac"))
     }
 
     // MARK: The auditor

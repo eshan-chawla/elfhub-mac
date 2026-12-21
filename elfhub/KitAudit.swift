@@ -98,7 +98,9 @@ enum KitModelReview {
     commands are a shell script run.sh that gets its inputs as $ELFHUB_INPUT_<NAME> or $KIT_INPUT_<NAME> (and \
     $ELFHUB_URLENCODED_INPUT_<NAME>, the same value encoded for a web address, which a saved address falls back from to the \
     plain value where an older elfhub doesn't set it). Screen scripts drive apps only through \
-    "$ELFHUB_ACT" or "$KIT_ACT" steps (open-url, open-app, wait, state, click, hover, drag, keys, type, check, progress). A \
+    "$ELFHUB_ACT" or "$KIT_ACT" steps (open-url, open-app, wait, state, click, hover, drag, keys, type, check, progress, and \
+    menu (an app's menu command by its path, such as menu --app com.apple.Notes "Format" "Font" "Bold")). A screen step that \
+    logs out, locks, shuts down, restarts or sleeps the Mac is never something a kit should do. A \
     page command's run.js is the body of a JavaScript function run inside a web page on one of the kit's sites, signed in as \
     that person; it gets its inputs as elfhub.inputs or kit.inputs (the same object) and returns its result to the assistant. \
     A chain command runs other commands in order.

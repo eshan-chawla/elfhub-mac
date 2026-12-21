@@ -109,6 +109,14 @@ protocol KitScreenControlling: AnyObject {
     /// Waits up to half a second until the user holds no modifier key;
     /// false when one still is, and the step then posts nothing.
     func waitUntilNoModifierKeyIsHeld() async -> Bool
+    /// The menu item at `path` in the app's menu bar as consent judges it
+    /// (its title, its shortcut, whether it's in the Apple menu); nil when
+    /// the path doesn't end at an item that can be chosen (missing, greyed
+    /// out, a submenu) or the app isn't the one in front.
+    func menuItemFacts(path: [String], inApplication bundleIdentifier: String) async -> AccessibilityElementFacts?
+    /// Chooses the item with Accessibility (no pointer, no keys); false
+    /// when it couldn't (nothing done).
+    func chooseMenuItem(path: [String], inApplication bundleIdentifier: String) async -> Bool
 }
 
 extension KitScreenControlling {
@@ -157,6 +165,21 @@ final class KitScreenActionExecutor {
         return systemCommandsOnlyTrustedKitsMayUse.contains(systemCommand)
     }
 
+    /// Whether choosing the menu item at `path` logs out, locks, shuts down
+    /// or restarts: by its shortcut (⇧⌘Q, ⌃⌘Q…) when it has one, and by its
+    /// title in English, German, Spanish or Hindi in any menu, as written in
+    /// the script and as the menu bar reads it (a kit names a menu by its
+    /// title, so Shut Down outside the Apple menu counts too).
+    static func menuItemLeavesTheSession(path: [String], chosenItemFacts: AccessibilityElementFacts?, inApplication bundleIdentifier: String) -> Bool {
+        if let systemCommand = ConsentPolicy.systemCommand(of: .chooseMenuItem(path: path), chosenMenuItemFacts: chosenItemFacts),
+           systemCommandsOnlyTrustedKitsMayUse.contains(systemCommand) {
+            return true
+        }
+        return [path.last, chosenItemFacts?.title].contains { itemTitle in
+            leavesTheSession(role: ConsentPolicy.menuItemRole, title: itemTitle, inApplication: bundleIdentifier)
+        }
+    }
+
     /// How long a page gets to settle after scrolling an element into view.
     static let scrollSettleSeconds = 0.25
     /// A browser extension's connection gets longer than an element by default.
@@ -186,7 +209,7 @@ final class KitScreenActionExecutor {
     /// writer puts it back for the apps the hand steps act in.
     private static func isActingStep(_ step: KitActStep) -> Bool {
         switch step {
-        case .openURL, .click, .hover, .drag, .keys, .type:
+        case .openURL, .click, .hover, .drag, .keys, .type, .menu:
             return true
         case .openApp, .wait, .state, .check, .progress:
             return false
@@ -222,6 +245,8 @@ final class KitScreenActionExecutor {
             return await pressKeys(request, in: session)
         case .type:
             return await type(request, in: session)
+        case .menu:
+            return await chooseMenuItem(request, in: session)
         case .check:
             return await check(request, in: session)
         }
@@ -525,6 +550,44 @@ final class KitScreenActionExecutor {
         return .success
     }
 
+    /// An app's menu command by its path, with the hard lines of a key step:
+    /// the app in front, not a private app or website, never a paste into a
+    /// password field or under Secure Event Input, and for a kit that is
+    /// neither built-in nor official never logging out, locking, shutting
+    /// down or restarting. In a browser, menus that open sites (History,
+    /// Bookmarks, reopening a closed tab) aren't used.
+    private func chooseMenuItem(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
+        guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let menuPath = request.menuPath else {
+            return .failure("menu needs --app and the menu's path.")
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
+        let pathText = menuPath.joined(separator: " › ")
+        if MenuBarPathResolver.browserMenuRefusal(for: menuPath, isBrowser: controller.isWebBrowser(applicationBundleIdentifier)) != nil {
+            return .failure("in a browser, menus that open websites (History, Bookmarks, reopening a closed tab) aren't used: open-url opens an address.")
+        }
+        guard let chosenItemFacts = await controller.menuItemFacts(path: menuPath, inApplication: applicationBundleIdentifier) else {
+            return .failure("there's no \(pathText) to choose in \(applicationBundleIdentifier)'s menus (it may be greyed out).")
+        }
+        if !session.kitMayLeaveTheSession,
+           Self.menuItemLeavesTheSession(path: menuPath, chosenItemFacts: chosenItemFacts, inApplication: applicationBundleIdentifier) {
+            return .failure(Self.thirdPartyKitLeavesTheSessionRefusal)
+        }
+        // A paste is text as much as ⌘V is: never into a password field or under Secure Event Input.
+        if ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: menuPath)) {
+            let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
+            if isFocusedFieldSecure || controller.isSecureEventInputActive() {
+                return .failure(Self.passwordFieldKeysRefusal)
+            }
+        }
+        // The menu was read off the main thread: every hard line is asked again right before the item is chosen.
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
+        guard await controller.chooseMenuItem(path: menuPath, inApplication: applicationBundleIdentifier) else {
+            return .failure("couldn't choose \(pathText) in \(applicationBundleIdentifier).")
+        }
+        session.recordActed(inApplication: applicationBundleIdentifier)
+        return .success
+    }
+
     private func check(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let check = request.check else {
             return .failure("check needs --app and what to check.")
@@ -776,6 +839,22 @@ final class AccessibilityKitScreenController: KitScreenControlling {
     }
 
     func hasAccessibilityPermission() -> Bool { AXIsProcessTrusted() }
+
+    /// Only the app in front's menu bar is read: the step's own app, which the executor checked is in front.
+    private func frontmostMenuBarIsTheApplication(_ bundleIdentifier: String) -> Bool {
+        guard let frontmostProcess = MenuBarCommandPerformer.frontmostMenuBarProcess() else { return false }
+        return NSRunningApplication(processIdentifier: frontmostProcess.processIdentifier)?.bundleIdentifier == bundleIdentifier
+    }
+
+    func menuItemFacts(path: [String], inApplication bundleIdentifier: String) async -> AccessibilityElementFacts? {
+        guard frontmostMenuBarIsTheApplication(bundleIdentifier) else { return nil }
+        return await MenuBarCommandPerformer.chosenMenuItemFactsInFrontmostApplication(path: path)
+    }
+
+    func chooseMenuItem(path: [String], inApplication bundleIdentifier: String) async -> Bool {
+        guard frontmostMenuBarIsTheApplication(bundleIdentifier) else { return false }
+        return await MenuBarCommandPerformer.chooseInFrontmostApplication(path: path)
+    }
 
     func frontmostApplicationBundleIdentifier() -> String? {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier

@@ -45,6 +45,26 @@ struct KitActArgumentTests {
         #expect(roleRequest.locator == KitElementLocator(role: "AXCheckBox", title: "Wi-Fi"))
     }
 
+    @Test func aMenuStepReadsItsAppAndItsPath() throws {
+        let menuRequest = try Self.request(["menu", "--app", "com.apple.Notes", "Format", "Font", "Bold"])
+        #expect(menuRequest.step == .menu)
+        #expect(menuRequest.applicationBundleIdentifier == "com.apple.Notes")
+        #expect(menuRequest.menuPath == ["Format", "Font", "Bold"])
+        // A title may start with dashes after --.
+        let dashedRequest = try Self.request(["menu", "--app", "com.apple.Notes", "--", "Edit", "--Odd"])
+        #expect(dashedRequest.menuPath == ["Edit", "--Odd"])
+
+        for refusedArguments in [
+            ["menu", "Edit", "Select All"],                                          // no app
+            ["menu", "--app", "com.apple.Notes", "Edit"],                            // a menu but no item
+            ["menu", "--app", "com.apple.Notes", "A", "B", "C", "D", "E", "F", "G"], // deeper than a menu bar goes
+            ["menu", "--app", "com.apple.Notes", "Edit", " "],                       // an empty title
+            ["menu", "--app", "com.apple.Notes", "--dom-id", "x", "Edit", "Copy"],   // menus have no elements
+        ] {
+            #expect(throws: KitActArguments.UsageError.self, "\(refusedArguments)") { try Self.request(refusedArguments) }
+        }
+    }
+
     @Test func aWaitIsNeverLongerThanTheLongestWait() throws {
         let waitRequest = try Self.request(["wait", "--app", "a.b", "--dom-id", "x", "--timeout", "600"])
         #expect(waitRequest.timeoutInSeconds == KitActRequest.maximumWaitInSeconds)

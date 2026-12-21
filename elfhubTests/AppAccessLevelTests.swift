@@ -107,6 +107,11 @@ struct AppAccessLevelTests {
         #expect(try level(["keys", "--app", Self.chrome, "cmd+l"]) == .full)
         #expect(try level(["type", "--app", Self.chrome, "hello"]) == .full)
         #expect(try level(["drag", "--app", Self.chrome, "--dom-id", "a", "--by", "10,0"]) == .full)
+        // A menu step needs what choosing that item needs: View, Window and Help items that only change the view at
+        // click, everything else (and a paste or reload there) at full.
+        #expect(try level(["menu", "--app", Self.chrome, "View", "Show Sidebar"]) == .click)
+        #expect(try level(["menu", "--app", Self.chrome, "View", "Reload This Page"]) == .full)
+        #expect(try level(["menu", "--app", Self.chrome, "Edit", "Select All"]) == .full)
     }
 
     // MARK: - The app judged
@@ -435,4 +440,9 @@ private final class AppLevelFakeKitScreen: KitScreenControlling {
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool { false }
     func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool { false }
     func pause(seconds: Double) async {}
+    func menuItemFacts(path: [String], inApplication bundleIdentifier: String) async -> AccessibilityElementFacts? { nil }
+    func chooseMenuItem(path: [String], inApplication bundleIdentifier: String) async -> Bool {
+        actions.append("menu")
+        return true
+    }
 }

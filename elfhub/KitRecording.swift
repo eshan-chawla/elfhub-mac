@@ -112,6 +112,13 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
     case drag(from: KitRecordedTarget, onto: KitRecordedTarget?, offset: CGSize)
     case keys(combo: String, applicationBundleIdentifier: String)
     case type(text: String, applicationBundleIdentifier: String, fieldName: String?)
+    /// Text the run put on the clipboard (memory only, like typed text). A
+    /// paste of it later in the recording is written as typing it
+    /// (`withClipboardPastesAsTyping`); one never pasted can't be repeated.
+    case clipboardText(text: String, applicationBundleIdentifier: String)
+    /// An app's menu command by its path ("Format", "Font", "Bold"), chosen
+    /// again with `elfhub act menu`.
+    case menuCommand(path: [String], applicationBundleIdentifier: String)
     /// A step a kit command can't repeat ("a double click"): the recording
     /// can't be saved.
     case unrepeatable(String)
@@ -179,16 +186,34 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         case .openApplication:
             guard let applicationBundleIdentifier else { return [.unrepeatable("opening an app elfhub couldn't tell")] }
             return [.openApplication(bundleIdentifier: applicationBundleIdentifier)]
-        // What a run put on the clipboard is that run's; a kit doesn't replay it.
-        case .writeClipboard:
-            return [.unrepeatable("putting text on the clipboard")]
-        // Kits replay what they can find again; a menu command by path
-        // isn't one of their steps yet.
-        case .chooseMenuItem:
-            return [.unrepeatable("a menu command")]
-        // A control's id lasts one sub-task's list.
-        case .pressElement, .setElementText:
-            return [.unrepeatable("a control pressed or filled by its id")]
+        // Kept in memory, like typed text: a paste of it later is written as typing it
+        // (`KitCommandWriter.withClipboardPastesAsTyping`), so the text becomes an input, never part of a script.
+        case let .writeClipboard(text):
+            guard let applicationBundleIdentifier else { return [.unrepeatable("putting text on the clipboard in an app elfhub couldn't tell")] }
+            return [.clipboardText(text: text, applicationBundleIdentifier: applicationBundleIdentifier)]
+        // Chosen again by its path with `elfhub act menu`, through the same hard lines and refusals as any kit step.
+        case let .chooseMenuItem(path):
+            guard let applicationBundleIdentifier, path.count >= 2, path.count <= MenuBarPathResolver.maximumPathLevels else {
+                return [.unrepeatable("a menu command in an app elfhub couldn't tell")]
+            }
+            return [.menuCommand(path: path, applicationBundleIdentifier: applicationBundleIdentifier)]
+        // A control's id lasts one sub-task's list, but the receipt holds the control as a kit finds it again (role and
+        // name, or its place in its window): a kit clicks it with the pointer. Element steps never run in web content.
+        case .pressElement:
+            guard applicationBundleIdentifier != nil, target.locator != nil else {
+                return [.unrepeatable("a control pressed that elfhub couldn't find again (no name or place in a window)")]
+            }
+            return Array(repeating: .click(target), count: max(1, repeatCount))
+        // A field set by its id: clicked, all of it selected, and the text typed over it (an input, never in the script).
+        case let .setElementText(_, text):
+            guard let applicationBundleIdentifier, target.locator != nil else {
+                return [.unrepeatable("a field filled that elfhub couldn't find again (no name or place in a window)")]
+            }
+            return [
+                .click(target),
+                .keys(combo: "cmd+a", applicationBundleIdentifier: applicationBundleIdentifier),
+                .type(text: text, applicationBundleIdentifier: applicationBundleIdentifier, fieldName: target.name),
+            ]
         // An outline's number lasts until the page's next outline.
         case .fillBrowserField, .scrollBrowserElementIntoView:
             return [.unrepeatable("a page element filled or scrolled to by its number")]
@@ -326,15 +351,56 @@ nonisolated enum KitCommandWriter {
     static let maximumHandRunNotes = 3
     static let maximumAddressCharacters = 500
 
+    /// Why text the run put on the clipboard and never pasted can't be repeated: a kit doesn't fill the clipboard.
+    static let clipboardTextNeverPastedDescription = "putting text on the clipboard that was never pasted"
+
+    /// The steps with each paste (⌘V and the other paste keys) of text the run itself put on the clipboard written as
+    /// typing that text, so the text becomes an input like any typed text and the script never holds it. The clipboard
+    /// write itself becomes nothing; one never pasted is a step a kit can't repeat. A paste with no clipboard write of the
+    /// run's before it stays the keys it was (it pastes whatever the clipboard holds then).
+    @MainActor
+    static func withClipboardPastesAsTyping(_ recordedSteps: [KitRecordedStep]) -> [KitRecordedStep] {
+        var foldedSteps: [KitRecordedStep] = []
+        var latestClipboardText: String?
+        // Where each clipboard write stands in `foldedSteps`, until a paste shows it was used.
+        var unpastedClipboardWriteIndex: Int?
+        var pastedClipboardWriteIndexes: Set<Int> = []
+        for recordedStep in recordedSteps {
+            switch recordedStep {
+            case let .clipboardText(text, _):
+                latestClipboardText = text
+                unpastedClipboardWriteIndex = foldedSteps.count
+                foldedSteps.append(.unrepeatable(clipboardTextNeverPastedDescription))
+            case let .keys(combo, applicationBundleIdentifier)
+                where ComputerUseClipboardRules.isPaste(.key(comboString: combo)) && latestClipboardText != nil:
+                if let unpastedClipboardWriteIndex { pastedClipboardWriteIndexes.insert(unpastedClipboardWriteIndex) }
+                unpastedClipboardWriteIndex = nil
+                foldedSteps.append(.type(text: latestClipboardText ?? "", applicationBundleIdentifier: applicationBundleIdentifier, fieldName: nil))
+            case let .menuCommand(path, applicationBundleIdentifier)
+                where ComputerUseClipboardRules.isPaste(.chooseMenuItem(path: path)) && latestClipboardText != nil:
+                if let unpastedClipboardWriteIndex { pastedClipboardWriteIndexes.insert(unpastedClipboardWriteIndex) }
+                unpastedClipboardWriteIndex = nil
+                foldedSteps.append(.type(text: latestClipboardText ?? "", applicationBundleIdentifier: applicationBundleIdentifier, fieldName: nil))
+            default:
+                foldedSteps.append(recordedStep)
+            }
+        }
+        return foldedSteps.enumerated()
+            .filter { !pastedClipboardWriteIndexes.contains($0.offset) }
+            .map(\.element)
+    }
+
     /// The screen command for these steps. Its hints, for the screen agent
     /// if it ever fails, are built from the steps themselves (`hintLines`),
     /// never from this run's address or typed text.
+    @MainActor
     static func screenCommand(
-        from recordedSteps: [KitRecordedStep],
+        from stepsAsRecorded: [KitRecordedStep],
         saveRequest: KitSaveRequest,
         doneWhen: String,
         recordedOn recordingDate: Date
     ) -> Result<KitCommandDraft, KitCommandWriterProblem> {
+        let recordedSteps = withClipboardPastesAsTyping(stepsAsRecorded)
         guard !recordedSteps.isEmpty else { return .failure(.nothingToSave) }
         for (stepIndex, recordedStep) in recordedSteps.enumerated() {
             if case let .unrepeatable(description) = recordedStep {
@@ -450,7 +516,13 @@ nonisolated enum KitCommandWriter {
                 scriptLines.append("\"$ELFHUB_ACT\" type --app \(KitShell.singleQuoted(applicationBundleIdentifier)) \"$\(inputVariable)\"")
                 note(application: applicationBundleIdentifier, host: currentWebsiteHost)
 
-            case .unrepeatable:
+            case let .menuCommand(path, applicationBundleIdentifier):
+                bringToFront(applicationBundleIdentifier, host: nil)
+                let titleArguments = path.map { KitShell.menuTitleArgument($0, inputs: saveRequest.inputs) }.joined(separator: " ")
+                scriptLines.append("\"$ELFHUB_ACT\" menu --app \(KitShell.singleQuoted(applicationBundleIdentifier)) \(titleArguments)")
+                note(application: applicationBundleIdentifier, host: currentWebsiteHost)
+
+            case .unrepeatable, .clipboardText:
                 continue
             }
         }
@@ -554,13 +626,15 @@ nonisolated enum KitCommandWriter {
 
     /// The command's hints with a note of what worked by hand added under
     /// "## Done by hand", keeping the latest few notes.
+    @MainActor
     static func bodyWithHandRunNote(
         _ body: String,
         failureReason: String,
-        recordedSteps: [KitRecordedStep],
+        recordedSteps stepsAsRecorded: [KitRecordedStep],
         inputs: [KitSaveInput],
         date: Date
     ) -> String {
+        let recordedSteps = withClipboardPastesAsTyping(stepsAsRecorded)
         let bodyParts = body.components(separatedBy: "\n" + handRunNotesHeading + "\n")
         let bodyWithoutNotes = (body.hasPrefix(handRunNotesHeading + "\n") ? "" : bodyParts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
         let notesText = body.hasPrefix(handRunNotesHeading + "\n")
@@ -583,7 +657,9 @@ nonisolated enum KitCommandWriter {
     /// addresses as their template, an input's value as {input-name}, typed text never written (only the input
     /// that takes its place, or in a note the field's name).
     /// `typedTextInputNames` is, per typing step in order, the input the script uses for it (empty for a note).
-    static func hintLines(for recordedSteps: [KitRecordedStep], inputs: [KitSaveInput], typedTextInputNames: [String]) -> [String] {
+    @MainActor
+    static func hintLines(for stepsAsRecorded: [KitRecordedStep], inputs: [KitSaveInput], typedTextInputNames: [String]) -> [String] {
+        let recordedSteps = withClipboardPastesAsTyping(stepsAsRecorded)
         // Anything a step's own words could hold of this run: the inputs' values and every typed text.
         let valuesToHide = inputs + typedTextValues(of: recordedSteps, namedFor: typedTextInputNames)
 
@@ -644,7 +720,16 @@ nonisolated enum KitCommandWriter {
                     let fieldText = fieldName.flatMap { oneLine($0).isEmpty ? nil : "“\(replacingValues(in: oneLine($0), with: valuesToHide))”" } ?? "the field in front"
                     hintLines.append("- type text into \(fieldText) in \(applicationBundleIdentifier)")
                 }
-            case .unrepeatable:
+            case let .menuCommand(path, applicationBundleIdentifier):
+                let pathText = path.map { title in
+                    let comparedTitle = oneLine(title).lowercased()
+                    if let matchingInput = inputs.first(where: { !$0.valueThisTime.isEmpty && oneLine($0.valueThisTime).lowercased() == comparedTitle }) {
+                        return "{\(matchingInput.name)}"
+                    }
+                    return replacingValues(in: oneLine(title), with: valuesToHide)
+                }.joined(separator: " › ")
+                hintLines.append("- choose \(pathText) in \(applicationBundleIdentifier)")
+            case .unrepeatable, .clipboardText:
                 continue
             }
         }
@@ -743,6 +828,16 @@ nonisolated enum KitShell {
 
     static func doubleQuoted(_ text: String) -> String {
         "\"" + escapedForDoubleQuotes(text) + "\""
+    }
+
+    /// A menu title for `elfhub act menu`: quoted, or the input whose value it
+    /// is this time ("Window" "$ELFHUB_INPUT_NOTE"), never this time's value.
+    static func menuTitleArgument(_ title: String, inputs: [KitSaveInput]) -> String {
+        let comparedTitle = KitCommandWriter.oneLine(title).lowercased()
+        if let matchingInput = inputs.first(where: { !$0.valueThisTime.isEmpty && KitCommandWriter.oneLine($0.valueThisTime).lowercased() == comparedTitle }) {
+            return "\"$\(KitCommandInput(name: matchingInput.name, description: "").environmentVariableName)\""
+        }
+        return singleQuoted(KitCommandWriter.oneLine(title))
     }
 
     /// "--dom-id 'x'", "--role 'AXButton' --title 'Send'" or

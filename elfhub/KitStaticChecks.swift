@@ -291,6 +291,22 @@ nonisolated enum KitStaticChecks {
         #"(?:^|[;&|(`\s/])shutdown\s+-|"#
         + #"\b(?:osascript|launchctl|pmset)\b[^\n;&|]{0,400}?(?i:\b(?:shut\s?down|restart|reboot|log\s?out|logout|sleep|sleepnow|bootout|aevt(?:rsdn|rrst|rlgo|logo|slep))\b)"#
 
+    /// A screen step ($ELFHUB_ACT or Kit Spec's $KIT_ACT) that logs out,
+    /// locks, shuts down, restarts or sleeps the Mac: a menu step naming
+    /// such an item (log out and lock by words anywhere in its titles; shut
+    /// down, restart and sleep as a whole title) in English, German, Spanish
+    /// or Hindi, or a keys step pressing ⇧⌘Q, ⌥⇧⌘Q or ⌃⌘Q. The act wrapper
+    /// refuses them for a kit that isn't elfhub's own or official as it
+    /// runs; this finds them before.
+    private static let screenStepLeavesTheSessionPattern: String = {
+        let actStepStart = #"(?:ELFHUB_ACT|KIT_ACT)\}?"?\s+"#
+        let wordsAnywhere = #"(?:log\s?out|abmelden|cerrar\s+(?:la\s+)?sesi[oó]n|लॉग आउट|lock\s+screen|bildschirm\s+sperren|bloquear\s+pantalla|स्क्रीन लॉक)"#
+        let wholeTitles = #"['"]\s*(?:shut\s?down|ausschalten|apagar(?:\s+equipo)?|शट डाउन(?:\s+करें)?|restart|neustart|neu\s+starten|reiniciar|रीस्टार्ट(?:\s+करें)?|पुनः आरंभ करें|पुनरारंभ करें|sleep|ruhezustand|reposo|स्लीप(?:\s+करें)?)\s*(?:…|\.\.\.)?\s*['"]"#
+        let menuStep = actStepStart + #"menu\b[^\n]*?(?:"# + wordsAnywhere + "|" + wholeTitles + ")"
+        let keysStep = actStepStart + #"keys\b[^\n]*?['"\s](?=[^'"\s]*\b(?:cmd|command)\b)(?=[^'"\s]*\b(?:shift|ctrl|control)\b)[^'"\s]*\+q(?![\w+])"#
+        return "(?i:" + menuStep + "|" + keysStep + ")"
+    }()
+
     // Not localized: findings are saved in check records, read by the review model and the registry tool.
     private static let rules: [Rule] = [
         // Never.
@@ -315,6 +331,7 @@ nonisolated enum KitStaticChecks {
              "deletes a whole disk or home folder", blocksUse: true),
         Rule(reachesIntoElfhubsOwnDataPattern, "reaches into elfhub's own data", blocksUse: true),
         Rule(leavesTheSessionPattern, "shuts down, restarts, logs out or sleeps the Mac", blocksUse: true),
+        Rule(screenStepLeavesTheSessionPattern, "logs out, locks, shuts down, restarts or sleeps the Mac through a screen step", blocksUse: true),
         // Worth a look.
         Rule(#"\b(curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|rsync)\b"#, "uses the network", blocksUse: false),
         Rule(#"\brm\s+-[a-zA-Z]*r"#, "deletes folders", blocksUse: false),

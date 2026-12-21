@@ -925,7 +925,8 @@ extension HandToScreenAgentTool {
     static func learningReminder(learnsCommandsAutomatically: Bool, finishedRecording: ScreenWorkForTurn.FinishedSubtaskRecording?) -> String? {
         guard learnsCommandsAutomatically, let finishedRecording,
               finishedRecording.recordedKitSteps.count >= minimumStepsWorthSaving else { return nil }
-        let holdsAStepAKitCannotRepeat = finishedRecording.recordedKitSteps.contains { recordedStep in
+        // As the writer reads them: text put on the clipboard counts only when it was pasted.
+        let holdsAStepAKitCannotRepeat = KitCommandWriter.withClipboardPastesAsTyping(finishedRecording.recordedKitSteps).contains { recordedStep in
             if case .unrepeatable = recordedStep { return true }
             return false
         }

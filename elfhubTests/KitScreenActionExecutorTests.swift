@@ -84,6 +84,9 @@ private final class FakeKitScreen: KitScreenControlling {
         if let windowPoint = locator.windowPoint {
             return elementsByWindowPoint["\(Int(windowPoint.x)),\(Int(windowPoint.y))"]
         }
+        if let role = locator.role, let title = locator.title, let namedElement = elementsByRoleAndTitle["\(role)|\(title)"] {
+            return namedElement
+        }
         return locator.domIdentifier.flatMap { elementsByDomIdentifier[$0] }
     }
 
@@ -151,6 +154,30 @@ private final class FakeKitScreen: KitScreenControlling {
     func pause(seconds: Double) async {
         secondsPaused += seconds
         duringPause?()
+    }
+
+    /// Each menu path (titles joined by " > ") the app's menu bar has, with the item as Accessibility reads it.
+    var menuItemsByPath: [String: AccessibilityElementFacts] = [:]
+    /// Controls found by "role|title".
+    var elementsByRoleAndTitle: [String: KitFoundElement] = [:]
+
+    func menuItemFacts(path: [String], inApplication bundleIdentifier: String) async -> AccessibilityElementFacts? {
+        menuItemsByPath[path.joined(separator: " > ")]
+    }
+
+    func chooseMenuItem(path: [String], inApplication bundleIdentifier: String) async -> Bool {
+        guard menuItemsByPath[path.joined(separator: " > ")] != nil else { return false }
+        actions.append("menu \(path.joined(separator: " > "))")
+        return true
+    }
+
+    static func menuItem(_ title: String, shortcut: String? = nil, inApplication bundleIdentifier: String) -> AccessibilityElementFacts {
+        var facts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil, role: ConsentPolicy.menuItemRole, subrole: nil, title: title,
+            isSecureTextField: false, isDefaultButton: false, owningApplicationBundleIdentifier: bundleIdentifier
+        )
+        facts.menuItemShortcut = shortcut
+        return facts
     }
 
     /// An element on a page: `pageAddress` is its own page's (nil: one that can't be told), `pagesAround` the pages
@@ -710,6 +737,98 @@ struct KitScreenActionExecutorTests {
         let fakeScreen = FakeKitScreen()
         let response = try await Self.perform(["keys", "--app", Self.chrome, "hyper+z"], on: fakeScreen)
         #expect(!response.ok)
+    }
+
+    // MARK: Menu commands
+
+    private static let notes = "com.apple.Notes"
+
+    @Test func aMenuStepChoosesTheItemByItsPathInTheAppInFront() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.frontmostBundleIdentifier = Self.notes
+        fakeScreen.currentPageAddress = nil
+        fakeScreen.menuItemsByPath["Format > Font > Bold"] = FakeKitScreen.menuItem("Bold", shortcut: "cmd+b", inApplication: Self.notes)
+        let session = Self.kitSession(mayLeaveTheSession: false)
+        let chosen = try await Self.perform(["menu", "--app", Self.notes, "Format", "Font", "Bold"], on: fakeScreen, in: session)
+        #expect(chosen.ok)
+        #expect(fakeScreen.actions == ["menu Format > Font > Bold"])
+        #expect(session.performedActingStepCount == 1)
+
+        // Not there (or greyed out): not done, said plainly.
+        let missing = try await Self.perform(["menu", "--app", Self.notes, "Format", "Font", "Wingdings"], on: fakeScreen, in: session)
+        #expect(!missing.ok)
+        #expect(missing.error?.contains("Format › Font › Wingdings") == true)
+
+        // The same hard lines as every kit step: the app in front, not stopped, not private.
+        let elsewhere = FakeKitScreen()
+        elsewhere.frontmostBundleIdentifier = "com.apple.finder"
+        elsewhere.menuItemsByPath["Format > Font > Bold"] = FakeKitScreen.menuItem("Bold", inApplication: Self.notes)
+        let notInFront = try await Self.perform(["menu", "--app", Self.notes, "Format", "Font", "Bold"], on: elsewhere)
+        #expect(notInFront.error == KitScreenActionExecutor.notInFrontRefusal(Self.notes))
+        let privateApp = FakeKitScreen()
+        privateApp.frontmostBundleIdentifier = Self.notes
+        privateApp.blockedBundleIdentifiers = [Self.notes]
+        privateApp.menuItemsByPath["Format > Font > Bold"] = FakeKitScreen.menuItem("Bold", inApplication: Self.notes)
+        #expect(!(try await Self.perform(["menu", "--app", Self.notes, "Format", "Font", "Bold"], on: privateApp)).ok)
+        let stopSignal = KitRunStopSignal()
+        stopSignal.stop()
+        #expect(!(try await Self.perform(["menu", "--app", Self.notes, "Format", "Font", "Bold"], on: fakeScreen, in: Self.session(stopSignal: stopSignal))).ok)
+        #expect(elsewhere.actions.isEmpty && privateApp.actions == [])
+    }
+
+    /// Only built-in and official kits may log out, lock, shut down or restart, by a menu item's title in English, German,
+    /// Spanish or Hindi, or by its shortcut, whichever menu it is in.
+    @Test func aThirdPartyKitsMenuStepMayNotLeaveTheSession() async throws {
+        let finder = "com.apple.finder"
+        let sessionLeavingItems: [(path: [String], shortcut: String?)] = [
+            (["Apple", "Shut Down…"], nil),
+            (["Apple", "Restart…"], nil),
+            (["Apple", "Log Out Jamie Appleseed…"], "cmd+shift+q"),
+            (["Apple", "Lock Screen"], "ctrl+cmd+q"),
+            (["Apple", "Jamie Appleseed abmelden …"], nil),
+            (["Apple", "Ausschalten …"], nil),
+            (["Apple", "Cerrar sesión de Jamie…"], nil),
+            (["Apple", "Reiniciar…"], nil),
+            (["Apple", "लॉग आउट करें…"], nil),
+            (["Apple", "शट डाउन करें…"], nil),
+            // Known by its shortcut alone, whatever it's called.
+            (["File", "Leave"], "cmd+opt+shift+q"),
+        ]
+        for (path, shortcut) in sessionLeavingItems {
+            let thirdPartyScreen = FakeKitScreen()
+            thirdPartyScreen.frontmostBundleIdentifier = finder
+            thirdPartyScreen.currentPageAddress = nil
+            thirdPartyScreen.menuItemsByPath[path.joined(separator: " > ")] = FakeKitScreen.menuItem(path[path.count - 1], shortcut: shortcut, inApplication: finder)
+            let refused = try await Self.perform(["menu", "--app", finder] + path, on: thirdPartyScreen, in: Self.kitSession(mayLeaveTheSession: false))
+            #expect(refused.error == KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal, "\(path)")
+            #expect(thirdPartyScreen.actions.isEmpty, "\(path)")
+
+            let trustedScreen = FakeKitScreen()
+            trustedScreen.frontmostBundleIdentifier = finder
+            trustedScreen.currentPageAddress = nil
+            trustedScreen.menuItemsByPath[path.joined(separator: " > ")] = FakeKitScreen.menuItem(path[path.count - 1], shortcut: shortcut, inApplication: finder)
+            #expect(try await Self.perform(["menu", "--app", finder] + path, on: trustedScreen, in: Self.kitSession(mayLeaveTheSession: true)).ok, "\(path)")
+        }
+        // An ordinary item is fine for any kit.
+        let ordinaryScreen = FakeKitScreen()
+        ordinaryScreen.frontmostBundleIdentifier = finder
+        ordinaryScreen.currentPageAddress = nil
+        ordinaryScreen.menuItemsByPath["File > New Folder"] = FakeKitScreen.menuItem("New Folder", shortcut: "cmd+shift+n", inApplication: finder)
+        #expect(try await Self.perform(["menu", "--app", finder, "File", "New Folder"], on: ordinaryScreen, in: Self.kitSession(mayLeaveTheSession: false)).ok)
+    }
+
+    @Test func aMenuPasteIsRefusedIntoAPasswordFieldOrUnderSecureInput() async throws {
+        for (focusedFieldIsSecure, secureEventInputActive) in [(true, false), (false, true)] {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.frontmostBundleIdentifier = Self.notes
+            fakeScreen.currentPageAddress = nil
+            fakeScreen.focusedFieldIsSecure = focusedFieldIsSecure
+            fakeScreen.secureEventInputActive = secureEventInputActive
+            fakeScreen.menuItemsByPath["Edit > Paste"] = FakeKitScreen.menuItem("Paste", shortcut: "cmd+v", inApplication: Self.notes)
+            let refused = try await Self.perform(["menu", "--app", Self.notes, "Edit", "Paste"], on: fakeScreen)
+            #expect(refused.error == KitScreenActionExecutor.passwordFieldKeysRefusal)
+            #expect(fakeScreen.actions.isEmpty)
+        }
     }
 
     // MARK: Waits and reads
