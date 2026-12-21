@@ -85,7 +85,7 @@ struct AskAnElfIntent: AppIntent {
         "Sends text to an Elf and returns its answer. Runs only while elfhub is open; the run shows in that Elf's chat."
     )
 
-    @Parameter(title: "Elf", description: "Leave empty for the main Elf.")
+    @Parameter(title: "Elf", description: "Leave empty for the Elf you have selected in elfhub.")
     var elf: ShortcutElfEntity?
 
     @Parameter(title: "Text")
@@ -108,7 +108,7 @@ struct StartAnElfTaskIntent: AppIntent {
         "Gives an Elf a task to work on in the background. Runs only while elfhub is open; the report shows in that Elf's chat."
     )
 
-    @Parameter(title: "Elf", description: "Leave empty for the main Elf.")
+    @Parameter(title: "Elf", description: "Leave empty for the Elf you have selected in elfhub.")
     var elf: ShortcutElfEntity?
 
     @Parameter(title: "Instruction")

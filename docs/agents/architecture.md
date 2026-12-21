@@ -309,7 +309,7 @@
   `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:onModelFailure:)`, which passes the shared ledger and
   `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
   wrapped provider is called (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat
-  titles, the task classifier, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
+  titles, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
   name (same `runTurn`, role `.sideElfForeground`, its own model) — is checked only when its model is chosen, in
   `CompanionTurnPipeline.runTurn`: right after `selection(primary:requirement:)` picks the model (through the fallback list, quietly),
   `SpendLimitRouting.admitTurn` makes the one notifying check, before the turn takes or sends a screenshot; its provider is made with
@@ -352,22 +352,15 @@
   watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't change
   isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a cancel,
   silently, except that "Update memory now" pressed at a limit shows "Not updated: …" with the reason on the memory card
-  (`updateNowStopReason`, cleared by the next press). Chat titles and the task classifier use `try?` and skip. A kit check returns
+  (`updateNowStopReason`, cleared by the next press). Chat titles use `try?` and skip. A kit check returns
   `.couldNotCheck` with the error's `shortReason` as a sentence (`KitAuditor`). An automatic kit repair (learning on) isn't asked for when
   the repairing Elf's worker setup is stopped (`KitRepairQueue.isHeldBackAtSpendLimit`, asked by the kit tools' `requestRepair` closure
   and again by `CompanionManager.startKitRepair`): no activity line or sentence promises it, the gate's reached notice is the only word,
   and `startKitRepair` returns false, so `KitRepairQueue.startWaitingRepairs` doesn't mark it as this code's one automatic repair
   (`automaticRepairStartedForCodeSHA256` is set only for one really queued) and a later failure asks again. A repair the user asked for
-  (`fix_command`) is always queued and pauses with the question above, so the repair the Elf promised is never dropped. A side Elf called
-  by name: `turnResultIfHandedToBackgroundTask` takes the worker's pick (`.callsTools`) and the turn's (`.answersTurn`), both quiet, and
-  when the worker's is stopped (every model it could use at a limit) compares it with the turn's
-  (`CompanionManager.longRequestHandOffAtSpendLimit`, before the classifier, which runs on the turn's model). The same model, another one at
-  a limit too, or none: the turn answers and its own check says why. Its turn's model allowed (its own model can't use tools, so its
-  background work would run on the main model): a long request throws the worker's stop from the check that tells the user
-  (`spendLimitCheckTellingTheUserAtAStop`), so the turn ends with the foreground stop (reply text, voice, banner and pill, "Switch model"
-  leading to the Elf's page, where a model that can use tools moves its background work off the main model), and a quick one is answered as
-  usual. Dictate cleanup checks its setup before the provider is made and types the words as
-  heard with the limit in the pill (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
+  (`fix_command`) is always queued and pauses with the question above, so the repair the Elf promised is never dropped. Dictate
+  cleanup checks its setup before the provider is made and types the words as heard with the limit in the pill
+  (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
   The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
   (`screenAccessForBackgroundTask`), whose model is picked through the list afresh for each sub-task (`screenAgentSelection`) and refused
   with `spendLimitCheckTellingTheUserAtAStop`, through
@@ -880,9 +873,8 @@
   voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with other Elfs' replies marked "[Name]"
   (`historyTurns(forSpeakingElfName:…)`). Chat shows who answered (`StoredChatMessage.speakingElfIdentifier`, emoji + name above the
   reply), the composer's elf picker (`ChatComposerElfSelection`) overrides the name and resets after sending, and the speech recognizer
-  listens for every elf's names (`ElfAddressRouter.dictationKeyterms`). A side elf called by name with something long
-  (`ElfTaskClassifier`: quick / long / screen) takes it on as a background task (`CompanionManager.turnResultIfHandedToBackgroundTask`,
-  "on it…"); quick questions and screen work are answered in the foreground (step by step when action mode is on). Queued tasks start
+  listens for every elf's names (`ElfAddressRouter.dictationKeyterms`). No code hands a request off before the model sees it (the
+  long-request classifier is gone): every Elf's own model decides, with `start_background_task`. Queued tasks start
   in the order they joined the queue (`lastActivityAt`, then `createdAt`, so a continued old session doesn't jump ahead), up to three
   running in all (`ElfTaskScheduler.tasksToStart`, `maximumConcurrentTasks`), and several may be one Elf's
   (two background copies of the main Elf, or a scheduled run beside a chat task); each task still runs one run at a time, a schedule
@@ -1003,14 +995,7 @@
   couldn't finish name such a task "task 3f2a9c1e" outside its chat, and continue_task's chat note says "Juniper carries on with task
   3f2a9c1e" unless the turn is in the chat the session came from. A title never sets `carriesElfWrittenText` or adds marks to the turn: only news does. The main prompt adds
   `ElfPromptAssembler.followUpRuleForMainElf` ("a follow-up to earlier work … → continue_task with its id; new work → assign_task.";
-  not for tag models, which have no continue tag). A side Elf called by name with long work: when it has a session from the same chat
-  that ended within 24 hours and that the user asked of it there (`ElfTaskClassifier.recentSessionToContinue`: `origin == .chat`, not
-  `wasAssignedByMainElf`, so never a schedule's run or the main Elf's hand-off reporting into that chat),
-  `classifyConsideringARecentSession` sends its fenced title
-  with the request and reads `"continues": true|false` in the same call (a shortcut's kind stands; only long work continues; no answer
-  in time = a new session); true calls `continueTask` in `turnResultIfHandedToBackgroundTask`, falling back to `enqueue` if it can't.
-  When a shortcut decides alone (`classificationDecidedByAShortcutAlone`: no recent session, or not long work) the route makes no
-  classifier model at all.
+  not for tag models, which have no continue tag).
   A side Elf's own `start_background_task` always starts a new session. Sessions age from `lastActivityAt`:
   `finishedTasksToForget` forgets reported ones idle for 30 days and any beyond an Elf's 50 most recently active; and
   `ElfTaskScheduler.deleteFinishedTask` (the Work tab's "Delete…") removes a finished one with its journal
@@ -1084,16 +1069,13 @@
   `[ASSIGN_TASK]` (`…ForMainElfWithTaskTags`, `ElfPromptContext.mainElfHandsOffWithTaskTags`: only when the user asks outright, since
   its notes are in its prompt); a refused tag adds one line to the reply (`CompanionTurnPipeline.runElfTags`,
   `ElfToolTags.lineWhenAHandOffIsRefused`, each refusal for the model said in plain words for the user). Neither tool's result goes
-  back to the model, so a hand-off takes one round (the main Elf's round cap is unchanged). Every hand-off — a side Elf's long request
-  (`turnResultIfHandedToBackgroundTask`), `assign_task`, `start_background_task` — takes `CompanionManager
+  back to the model, so a hand-off takes one round (the main Elf's round cap is unchanged). Every hand-off (`start_background_task`) takes
+  `CompanionManager
   .conversationHandOffForBackgroundTask`: the chat's last 3 exchanges, each side cut to 4,000 characters (`ElfTaskConversationHandOff`),
   stored as the task's `conversationExcerpt`, and the chat's outside-content mark, which the task carries as `influencedBy` (the kinds
   the chat read, `ChatConversation.outsideContentKindsRead`, so a chat that read the web passes `.web`; `.file` for a chat saved before
-  the kinds were kept; plus what the handing turn itself read, an Elf's report counting as what its task read). A side
-  Elf's request that needs the web is also long
-  (`ElfTaskClassifier`'s web words — look up, find out, research, latest news — after the schedule check, and not for "my …", an app
-  named after inside/using, a well-known app typed with a capital after in/with — not "in Lisbon", "with Alex" or "in mail order" —, or
-  "how do I …"). A worker whose Elf has folders and the web without both allowed is told to pick one
+  the kinds were kept; plus what the handing turn itself read, an Elf's report counting as what its task read). A worker whose Elf has
+  folders and the web without both allowed is told to pick one
   (`webOrFoldersRuleForWorkers`). Page watches read pages for the
   schedule runner (`ElfScheduleWatchReader`, the Elf's switch) and their runs are background tasks. A background session never writes
   user.md: the file tools refuse it for a `.task` origin with "user.md is kept by the main Elf in conversation; write what you found
@@ -1287,8 +1269,7 @@
   current zone at creation) and echoed back in fixed en_US_POSIX words (`ElfScheduleDescription`). A schedule is refused, not redacted,
   when its title, text, instruction or the user's sentence holds a key, token, secret field or card, health or insurance number
   (`ElfScheduleTextCheck`, via `ErrorReportRedactor`); emails, phone numbers and web addresses pass, and Bearer/Basic counts only for a
-  token-like word. `ElfTurnEffectLedger` keeps a fallback restart from making it twice. A request to a side Elf that asks outright for
-  a reminder or a repeat is `.quick` in `ElfTaskClassifier.shortcutKind`, so it reaches the foreground turn.
+  token-like word. `ElfTurnEffectLedger` keeps a fallback restart from making it twice.
   **A schedule's page**: a task or watch schedule's runs share one result page (`ElfHome.schedulePagePath`,
   `.elfhub/schedules/<id>.page.md`, its history `<id>.page-history/` beside it; `ElfHome.resultPagePath(for:)` gives a scheduled
   run's page as its schedule's). The scheduler sets `ElfToolContext.resultPagePath` for each run, so `update_result_page` edits that
@@ -1610,8 +1591,7 @@
   **Into the turn** (`CompanionTurnPipeline.runTurn(attachments:)`, typed chat only): the chat is marked `hasReadOutsideContent` (kind
   `.attachment`) at once and the turn's tool context gets `influencedBy: [.attachment]` (`turnToolContext(turnCarriesAttachments:)`), so memory, schedules
   and `assign_task` treat the turn as one that read a file, and a task it hands out carries the mark (the hand-off adds the turn's
-  `influencedBy`); no Elf report counts as the turn's only outside content (`taskWhoseReportIsTheOnlyOutsideContent` is nil); the user's words stay `userText` alone (consent, memory quotes, kit offers). A side Elf answers a message with files
-  in the foreground (`CompanionManager.mayHandLongRequestToBackgroundTask`): a task would get only the words, never the files.
+  `influencedBy`); no Elf report counts as the turn's only outside content (`taskWhoseReportIsTheOnlyOutsideContent` is nil); the user's words stay `userText` alone (consent, memory quotes, kit offers).
   Documents are read once per turn off the main thread (`ChatAttachmentTurnPreparation.documentReadings` →
   `AttachedDocumentTextReader`: PDFKit page by page, `NSAttributedString` for RTF and Word paragraph by paragraph, text, Markdown and CSV
   line by line or row by row, UTF-8 then UTF-16 then Western encodings; a locked or damaged file is unreadable, one with no text — a
@@ -1840,9 +1820,10 @@
   The reply that handed the work off keeps the task ids (`StoredChatMessage.startedTaskIdentifiers`), recorded as each
   hand-off happens (`ElfTurnEffectLedger.onTaskHandedOff` → the pipeline's `onTaskHandedOff` →
   `TextChatViewModel.recordStartedTask`, typed and spoken; a joined queued task too), so a reply stopped with Esc or one
-  that failed still shows it; also from `TurnResult.startedTaskIdentifiers` and the side Elf's long-request route; never
-  exported. It shows `ChatTaskResultPageCard` under it: the task's title and state, its parked question, its
-  page. The Work tab's row has a "Page" disclosure (`ElfTaskRow`, read only when opened). A parked question
+  that failed still shows it; also from `TurnResult.startedTaskIdentifiers`; never
+  exported. It shows `ChatTaskResultPageCard` under it: the task's title and state, a "Working on it in the background" line
+  (queued or working) with Stop (any unfinished session, `ElfTaskScheduler.cancel`), its parked question, its page. The Work tab's row has
+  a "Page" disclosure (`ElfTaskRow`, read only when opened). A parked question
   (`parkForAnswer`) shows as a question card (`ElfResultPageQuestion.card(for:)`, when the row would offer Answer) with the Work
   tab's field and Answer button (`ElfResultPageQuestionView`): only what the user types there answers it, and the task goes
   back in the queue as from the row.

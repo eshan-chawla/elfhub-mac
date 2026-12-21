@@ -353,7 +353,7 @@ One entry per test file, with what it covers.
   through the bus; the pill moves to a screen that is still there when displays change)
 - `HandsFreeWiringTests` (CompanionManager's hands-free decisions, pure, without the shared manager or a microphone: a hands-free
   sentence gives the consent gate no words, so "send it" brings the card where held-key words don't; it never answers a card, empty
-  words and words after the mode ended make no turn and cancel nothing, it's never handed to a background task; who holds the
+  words and words after the mode ended make no turn and cancel nothing; who holds the
   microphone (another take, Dictate, a run, a push-to-talk start pending); a spend-limit stop shows the hands-free line; losing the
   overlay ends the mode; the audio ring hands chunks over in order and drops whole ones when full; a hands-free turn's tool context
   says its words authorize nothing)
@@ -424,9 +424,7 @@ One entry per test file, with what it covers.
   model leading to Models), no key-up screenshot when the model that will answer is at a limit or can't see, the key-up screenshot following
   the fallback that will answer (`takesKeyUpScreenCapture` with the selection's quiet check), a heads-up never hiding a stop, a stop taken
   down by a turn let through on its provider or a paid one for the total, a notice taken down when its limit's value changes, the store's
-  wrapping on the shared gate before every request, a side Elf's long request refused with the limit only when its background model is
-  stopped and its turn's model isn't, `CompanionManager.longRequestHandOffAtSpendLimit`, a long request handed to the background on a
-  fallback that uses tools when the Elf's model is at its limit, a switch away from a model at its limit taking down that limit's banner
+  wrapping on the shared gate before every request, a switch away from a model at its limit taking down that limit's banner
   (matched by the limit, not the whole error) and no other, the switch banner's button passing its action and closing it)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
@@ -621,7 +619,7 @@ One entry per test file, with what it covers.
   default and never in an export; a brief run fired from its schedule carries the template and is offered exactly its worker tools,
   its page, the reading Mac data tools, `list_open_tasks` and the read-only connector tool — no file tools, changes, sends, screen,
   kits, web or Messages; Messages with the tick, web_search and fetch_page (never inspect_page) when its schedule has a typed host;
-  `list_open_tasks` lists unfinished tasks only, background workers only, reads only, carries the listed tasks' marks and lists a
+  `list_open_tasks` lists the brief's own Elf's unfinished sessions only (never another Elf's), background workers only, reads only, carries the listed tasks' marks and lists a
   Messages task only as "a task that reads Messages" for a brief without the tick; paused, edited and deleted like any schedule)
 - `ElfSchedulePageTests` (a schedule's runs share one page edited in place, the second run's report lists only what changed and the
   third says nothing changed; the difference section by section, a mark-only change not news; a continued run reports against the page
@@ -670,15 +668,12 @@ One entry per test file, with what it covers.
   a marked session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report continues that
   session)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
-  preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
-  requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;
+  preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, titles with quotes escaped;
   a continued session's budget line; the sessions that ended in the last day (`recentlyEndedSessions`, one not yet told included)
   listed by id, a title from outside content in «» only in its own chat and left out elsewhere, never marking the turn, on the still
   working, asking, finished and couldn't-finish lines too (`anOutsideTitleIsShownOnlyInItsOwnChatOnEveryLine`), news lines with
-  their task id; `"continues"` read leniently, asked with
-  the fenced title only for long work after a recent session (a shortcut's kind stands, no answer = new session, a shortcut deciding
-  alone needs no model), a side Elf's recent session its own from the same chat within a day and never a scheduled run or the main
-  Elf's hand-off; the Work tab row's actions by status and kind (`ElfTaskRowActions`: stop or answer while under way, continue and
+  their task id; the card under the reply that started a session: "Working on it in the background" while queued or working, Stop
+  until it finishes; the Work tab row's actions by status and kind (`ElfTaskRowActions`: stop or answer while under way, continue and
   delete once finished, delete only for a kit repair))
 - `ElfImporterTests` (export then import, unique names, switches reset (the web arrives off), model matching, chats under new ids and marked as imported,
   preview writes nothing)
@@ -833,8 +828,13 @@ One entry per test file, with what it covers.
   while a watch with no change still checks)
 - `ElfAttentionTests` (another Elf's report counts as unread until that Elf is selected, the selected Elf's never; cards and
   questions count from the tasks, stay while viewed and clear once answered; a parked card counts again after a relaunch; a deleted
-  Elf's badges go; another Elf's report or question notified without its words, leading to its message, a parked card not again; the
-  stream-message route round trip; a report for an Elf that isn't selected lands in its own stream and the selection stays)
+  Elf's badges go; an unread report still unread after a relaunch (a new attention on the same suite-named defaults) until viewed,
+  remembered reports kept only while their task and Elf exist and never dropped before the tasks load, a deleted Elf's forgotten;
+  another Elf's report never spoken nor on the pill (`ElfTaskReportPresentation`, not even asked whether to speak), the selected
+  Elf's spoken when idle; another Elf's parked card surviving a relaunch, still counted and answered only by its buttons, while its
+  stream's new session is unmarked and the one before keeps its mark; another Elf's report or question notified without its words,
+  leading to its message, a parked card not again; the stream-message route round trip; a report for an Elf that isn't selected
+  lands in its own stream and the selection stays)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a
   question only while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
@@ -1151,8 +1151,7 @@ One entry per test file, with what it covers.
   budget shared, a files-only message has text, each provider's request with an attached image, the five-file and size limits, which
   files are taken, names are never paths, a hostile file name reaches the model without quote marks, control or bidi characters, cut
   to 80 characters with its extension and labelled as a file name (in the message, the image label and the history), a drop's files gathered in order and taken together with every file left out named, the
-  turn's `.attachment` mark and the task `assign_task` hands out carries it, a side Elf keeps a
-  message with files in the foreground)
+  turn's `.attachment` mark and the task `start_background_task` hands out carries it)
 - `SQLiteDatabaseTests` (every value kind bound and read back, empty text and blobs kept, a transaction that throws rolled back, SQL
   errors with their code and words, bindings that don't match refused, a second statement refused, in-memory databases independent,
   user version, integrity check passing and failing (a body overwritten under an intact header), a file database in WAL kept across opens,
@@ -1196,7 +1195,8 @@ One entry per test file, with what it covers.
 - `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;
   deleting the selected Elf selects main, refuses steps while its stream goes, removes its folder and search hits, and drops a late report
   instead of making its stream again; a Shortcut with no Elf picked reaches the selected Elf, one naming another reports in that Elf's
-  stream marked, and the selection never changes)
+  stream marked, and the selection never changes; no code hands a long request to a user-made Elf off before its model: the
+  classifier and its route are gone, and CompanionManager starts no task itself but a kit repair)
 - `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
   move retried at the next launch, nothing else touched)
 - `ChatHistoryTests` (who answered, a task reported by its title never its code, file changes under replies, kit

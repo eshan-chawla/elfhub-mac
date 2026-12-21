@@ -6055,19 +6055,19 @@
         }
       }
     },
-    "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (the main Elf to begin with; side Elfs and imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it." : {
+    "A connector is a server that gives Elfs extra tools (it speaks the Model Context Protocol). elfhub only lists a connector's tools and calls them: Elfs whose own Connectors switch is on (every Elf you made, to begin with; imported Elfs start with it off) see each tool, and every call shows you its exact arguments and runs only if you allow it, until you choose Always allow for that tool. After an Elf read a page, a file or a connector's answer in that chat, it asks again. A token is kept only in your Keychain. Addresses must start with https (http only for a server on this Mac). A command on this Mac runs with your access: it's shown exactly as it will run, starts only while an Elf that uses it is working, stops when that Elf's turn or task ends (or when you press Stop, or quit elfhub), and gets a clean environment (a PATH, your home folder, a language and the variables you give it, a secret one's value kept in your Keychain), never elfhub's own keys. It runs in an empty folder of its own. A command changed outside elfhub is turned off. A package runner such as npx or uvx downloads its package each time it starts unless you pin a version, so its tools are listed again when an Elf first uses it and any that changed are refused until you press Refresh. Only a cleaned end of its error output (no secrets, tokens or personal numbers) is ever shown. A server that asks you to sign in opens its sign-in page in your browser; its tokens are kept only in your Keychain, renewed when they expire and deleted when you sign out or remove it." : {
       "comment" : "Settings › Connectors: info about what connectors are and how they run.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un conector es un servidor que da herramientas extra a los Elfs (habla el Model Context Protocol). elfhub solo enumera las herramientas de un conector y las llama: los Elfs con su propio interruptor de Conectores activado (de entrada, el Elf principal; los Elfs secundarios y los importados empiezan con él desactivado) ven cada herramienta, y cada llamada te muestra sus argumentos exactos y solo se ejecuta si la permites, hasta que eliges Permitir siempre para esa herramienta. Después de que un Elf lea una página, un archivo o la respuesta de un conector en ese chat, vuelve a preguntar. Un token se guarda solo en tu Llavero. Las direcciones deben empezar por https (http solo para un servidor en este Mac). Un comando en este Mac se ejecuta con tus permisos: se muestra exactamente como se ejecutará, solo arranca mientras trabaja un Elf que lo usa, se detiene cuando termina el turno o la tarea de ese Elf (o cuando pulsas Detener o sales de elfhub) y recibe un entorno limpio (un PATH, tu carpeta de inicio, un idioma y las variables que le des, con el valor de las secretas guardado en tu Llavero), nunca las claves de elfhub. Se ejecuta en una carpeta vacía propia. Un comando cambiado fuera de elfhub se desactiva. Un ejecutor de paquetes como npx o uvx descarga su paquete cada vez que arranca, salvo que fijes una versión, así que sus herramientas se vuelven a enumerar cuando un Elf lo usa por primera vez y las que cambiaron se rechazan hasta que pulses Actualizar. Solo se muestra un final depurado de su salida de errores (sin secretos, tokens ni números personales). Un servidor que te pide iniciar sesión abre su página de inicio de sesión en tu navegador; sus tokens se guardan solo en tu Llavero, se renuevan cuando caducan y se eliminan cuando cierras sesión o lo quitas."
+            "value" : "Un conector es un servidor que da herramientas extra a los Elfs (habla el Model Context Protocol). elfhub solo enumera las herramientas de un conector y las llama: los Elfs con su propio interruptor de Conectores activado (de entrada, todos los Elfs que creaste; los importados empiezan con él desactivado) ven cada herramienta, y cada llamada te muestra sus argumentos exactos y solo se ejecuta si la permites, hasta que eliges Permitir siempre para esa herramienta. Después de que un Elf lea una página, un archivo o la respuesta de un conector en ese chat, vuelve a preguntar. Un token se guarda solo en tu Llavero. Las direcciones deben empezar por https (http solo para un servidor en este Mac). Un comando en este Mac se ejecuta con tus permisos: se muestra exactamente como se ejecutará, solo arranca mientras trabaja un Elf que lo usa, se detiene cuando termina el turno o la tarea de ese Elf (o cuando pulsas Detener o sales de elfhub) y recibe un entorno limpio (un PATH, tu carpeta de inicio, un idioma y las variables que le des, con el valor de las secretas guardado en tu Llavero), nunca las claves de elfhub. Se ejecuta en una carpeta vacía propia. Un comando cambiado fuera de elfhub se desactiva. Un ejecutor de paquetes como npx o uvx descarga su paquete cada vez que arranca, salvo que fijes una versión, así que sus herramientas se vuelven a enumerar cuando un Elf lo usa por primera vez y las que cambiaron se rechazan hasta que pulses Actualizar. Solo se muestra un final depurado de su salida de errores (sin secretos, tokens ni números personales). Un servidor que te pide iniciar sesión abre su página de inicio de sesión en tu navegador; sus tokens se guardan solo en tu Llavero, se renuevan cuando caducan y se eliminan cuando cierras sesión o lo quitas."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कनेक्टर एक सर्वर है जो Elfs को अतिरिक्त टूल देता है (यह Model Context Protocol इस्तेमाल करता है)। elfhub सिर्फ़ कनेक्टर के टूल की सूची बनाता है और उन्हें कॉल करता है: जिन Elfs का अपना कनेक्टर स्विच चालू है (शुरुआत में मुख्य Elf; साइड Elfs और इम्पोर्ट किए गए Elfs में यह बंद रहता है) वे हर टूल देखते हैं, और हर कॉल आपको उसके सटीक आर्ग्युमेंट दिखाती है और तभी चलती है जब आप अनुमति दें, जब तक आप उस टूल के लिए हमेशा अनुमति दें न चुन लें। उस चैट में किसी Elf के पेज, फ़ाइल या कनेक्टर का जवाब पढ़ने के बाद, यह फिर से पूछता है। टोकन सिर्फ़ आपके Keychain में रखा जाता है। पते https से शुरू होने चाहिए (http सिर्फ़ इस Mac पर चल रहे सर्वर के लिए)। इस Mac पर कोई कमांड आपके ऐक्सेस के साथ चलती है: यह ठीक वैसे ही दिखाई जाती है जैसे चलेगी, तभी शुरू होती है जब इसे इस्तेमाल करने वाला Elf काम कर रहा हो, उस Elf की बारी या टास्क खत्म होने पर रुक जाती है (या जब आप रोकें दबाएँ, या elfhub बंद करें), और इसे एक साफ़ एनवायरनमेंट मिलता है (एक PATH, आपका होम फ़ोल्डर, एक भाषा और आपके दिए वेरिएबल, जिनमें सीक्रेट वेरिएबल की वैल्यू आपके Keychain में रहती है), elfhub की अपनी API कीज़ कभी नहीं। यह अपने एक अलग खाली फ़ोल्डर में चलती है। elfhub के बाहर बदली गई कमांड बंद कर दी जाती है। npx या uvx जैसा पैकेज रनर हर बार शुरू होने पर अपना पैकेज डाउनलोड करता है, जब तक आप वर्शन पिन न करें, इसलिए जब कोई Elf इसे पहली बार इस्तेमाल करता है तो इसके टूल की सूची फिर से बनती है और जो बदले हैं वे तब तक मना किए जाते हैं जब तक आप रीफ़्रेश न दबाएँ। इसके एरर आउटपुट का सिर्फ़ साफ़ किया गया आखिरी हिस्सा (बिना सीक्रेट, टोकन या निजी नंबर के) ही दिखाया जाता है। जिस सर्वर में साइन इन करना होता है, वह आपके ब्राउज़र में अपना साइन-इन पेज खोलता है; उसके टोकन सिर्फ़ आपके Keychain में रखे जाते हैं, समय खत्म होने पर नए किए जाते हैं और जब आप साइन आउट करें या उसे हटाएँ तो डिलीट कर दिए जाते हैं।"
+            "value" : "कनेक्टर एक सर्वर है जो Elfs को अतिरिक्त टूल देता है (यह Model Context Protocol इस्तेमाल करता है)। elfhub सिर्फ़ कनेक्टर के टूल की सूची बनाता है और उन्हें कॉल करता है: जिन Elfs का अपना कनेक्टर स्विच चालू है (शुरुआत में आपके बनाए सभी Elfs; इम्पोर्ट किए गए Elfs में यह बंद रहता है) वे हर टूल देखते हैं, और हर कॉल आपको उसके सटीक आर्ग्युमेंट दिखाती है और तभी चलती है जब आप अनुमति दें, जब तक आप उस टूल के लिए हमेशा अनुमति दें न चुन लें। उस चैट में किसी Elf के पेज, फ़ाइल या कनेक्टर का जवाब पढ़ने के बाद, यह फिर से पूछता है। टोकन सिर्फ़ आपके Keychain में रखा जाता है। पते https से शुरू होने चाहिए (http सिर्फ़ इस Mac पर चल रहे सर्वर के लिए)। इस Mac पर कोई कमांड आपके ऐक्सेस के साथ चलती है: यह ठीक वैसे ही दिखाई जाती है जैसे चलेगी, तभी शुरू होती है जब इसे इस्तेमाल करने वाला Elf काम कर रहा हो, उस Elf की बारी या टास्क खत्म होने पर रुक जाती है (या जब आप रोकें दबाएँ, या elfhub बंद करें), और इसे एक साफ़ एनवायरनमेंट मिलता है (एक PATH, आपका होम फ़ोल्डर, एक भाषा और आपके दिए वेरिएबल, जिनमें सीक्रेट वेरिएबल की वैल्यू आपके Keychain में रहती है), elfhub की अपनी API कीज़ कभी नहीं। यह अपने एक अलग खाली फ़ोल्डर में चलती है। elfhub के बाहर बदली गई कमांड बंद कर दी जाती है। npx या uvx जैसा पैकेज रनर हर बार शुरू होने पर अपना पैकेज डाउनलोड करता है, जब तक आप वर्शन पिन न करें, इसलिए जब कोई Elf इसे पहली बार इस्तेमाल करता है तो इसके टूल की सूची फिर से बनती है और जो बदले हैं वे तब तक मना किए जाते हैं जब तक आप रीफ़्रेश न दबाएँ। इसके एरर आउटपुट का सिर्फ़ साफ़ किया गया आखिरी हिस्सा (बिना सीक्रेट, टोकन या निजी नंबर के) ही दिखाया जाता है। जिस सर्वर में साइन इन करना होता है, वह आपके ब्राउज़र में अपना साइन-इन पेज खोलता है; उसके टोकन सिर्फ़ आपके Keychain में रखे जाते हैं, समय खत्म होने पर नए किए जाते हैं और जब आप साइन आउट करें या उसे हटाएँ तो डिलीट कर दिए जाते हैं।"
           }
         }
       }
@@ -23736,19 +23736,19 @@
         }
       }
     },
-    "Leave empty for the main Elf." : {
+    "Leave empty for the Elf you have selected in elfhub." : {
       "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déjalo vacío para el Elf principal."
+            "value" : "Déjalo vacío para el Elf que tengas seleccionado en elfhub."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "मुख्य Elf के लिए खाली छोड़ें।"
+            "value" : "elfhub में चुने हुए Elf के लिए खाली छोड़ें।"
           }
         }
       }
@@ -27991,23 +27991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub पर"
-          }
-        }
-      }
-    },
-    "on it. i'll let you know when it's done." : {
-      "comment" : "Spoken reply when a side Elf starts a background task.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "me pongo con ello. te aviso cuando termine."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "मैं इस पर लग गया। हो जाने पर बता दूँगा।"
           }
         }
       }
@@ -46848,6 +46831,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आपके Elf ने जो काम की जानकारी सीखी — काम पर चीज़ें कैसे होती हैं, आपके टूल, आपके तौर-तरीके। एक्सपोर्ट में शामिल होती है।"
+          }
+        }
+      }
+    },
+    "Working on it in the background" : {
+      "comment" : "Shown by ChatTaskResultPageCard in ElfResultPageViews.swift.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabajando en ello en segundo plano"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बैकग्राउंड में इस पर काम चल रहा है"
           }
         }
       }

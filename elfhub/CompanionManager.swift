@@ -745,15 +745,14 @@ final class CompanionManager: ObservableObject {
         return nil
     }
 
-    /// Why a hand-off to this elf can't start now, as the long-request route
-    /// decides it: no model that can work in the background, or that model
+    /// Why a hand-off to this elf can't start now: no model that can work in the background, or that model
     /// is at a spend limit (in the same words the turn's own stop uses).
     /// Nil when it can start.
     private func refusalForBackgroundWork(of workingElf: Elf) -> String? {
         guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf) else {
             return ElfTaskScheduler.noModelForBackgroundWorkReason
         }
-        // The same check and words as the long-request route (`longRequestHandOffAtSpendLimit`).
+        // In the same words the turn's own stop uses.
         guard case .stopped(let spendLimitReachedError) = workerSelection.answeringSpendLimitCheck else { return nil }
         return spendLimitReachedError.localizedDescription
     }
@@ -954,10 +953,11 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Tells the user about a background task that finished or asks
-    /// something: a soft sound and a pill line always, a bubble in the chat
-    /// it came from, and — when the user is idle and spoken reports are on —
-    /// the main elf says it. Otherwise the main elf mentions it at the start
-    /// of its next reply (its status block).
+    /// something: a soft sound and a bubble in its Elf's stream always. For
+    /// the selected Elf, a pill line and — when the user is idle and spoken
+    /// reports are on — the Elf says it; otherwise it mentions it at the start
+    /// of its next reply (its status block). Another Elf's report is never
+    /// spoken: it counts as unread and is notified (ElfTaskReportPresentation).
     private func reportBackgroundTask(_ reportedTask: ElfTask) {
         guard reportedTask.status != .cancelled else { return }
         let elfName = reportedTask.elfIdentifier == ElfManager.mainElfIdentifier
@@ -971,28 +971,31 @@ final class CompanionManager: ObservableObject {
         }
         let appendedReport = textChatViewModel.appendTaskReport(reportText, for: reportedTask)
         // Only the selected Elf speaks: another Elf's report waits, unread, in its own stream, and is notified.
-        if elfAttention.recordReport(of: reportedTask) == .unreadForAnElfNotSelected {
-            if let notification = ElfNotificationPolicy.notification(
-                forReportOfAnElfNotSelected: reportedTask, elfName: elfName, reportMessageIdentifier: appendedReport?.messageIdentifier
-            ) {
-                Task { _ = await notificationPoster.post(notification) }
+        let reportPresentation = ElfTaskReportPresentation.plan(
+            for: reportedTask,
+            elfName: elfName,
+            attentionDelivery: elfAttention.recordReport(of: reportedTask),
+            reportMessageIdentifier: appendedReport?.messageIdentifier,
+            isAppActive: NSApp.isActive,
+            selectedElfsDelivery: { [self] in
+                ElfTaskReportPlanner.plan(
+                    isVoiceIdle: isUserIdleForTaskReports,
+                    isRecording: buddyDictationManager.isDictationInProgress,
+                    isReplyStreaming: textChatViewModel.isResponding,
+                    areActionsRunning: screenActionCoordinator.isRunningActions,
+                    speaksReports: speaksTaskReports
+                )
             }
-            return
-        }
-        if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
+        )
+        if let notification = reportPresentation.notification {
             Task { _ = await notificationPoster.post(notification) }
         }
-        let reportDelivery = ElfTaskReportPlanner.plan(
-            isVoiceIdle: isUserIdleForTaskReports,
-            isRecording: buddyDictationManager.isDictationInProgress,
-            isReplyStreaming: textChatViewModel.isResponding,
-            areActionsRunning: screenActionCoordinator.isRunningActions,
-            speaksReports: speaksTaskReports
-        )
         // The pill line waits while the user is talking, waiting on a reply
         // or watching actions, so it never covers that pill.
-        showTaskReportHintWhenIdle(reportText)
-        guard reportDelivery == .speakNow,
+        if reportPresentation.showsPillLine {
+            showTaskReportHintWhenIdle(reportText)
+        }
+        guard reportPresentation.speaksNow,
               let mainElfSpeechProvider = speechProviderForCurrentSettings() else { return }
         // After anything already being said, never cutting it off.
         streamingSpeechPlayer.speakAfterCurrentUtterance(reportText, using: mainElfSpeechProvider)
@@ -1048,38 +1051,10 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// What a side Elf does with a request at a spend limit, decided before
-    /// the request is classified. `turnSpendLimitCheck` is the check of the
-    /// model its turn would answer on (nil: no model), asked only when the
-    /// background model is stopped.
-    enum LongRequestHandOffAtSpendLimit: Equatable {
-        /// Its background model may be used: a long request becomes a background task.
-        case handOver
-        /// The turn's own check says why (the same model, another one at a limit too, or none): answer as usual.
-        case leaveToTheTurn
-        /// The background model is at a limit while the turn's own model isn't: a long request ends the turn with
-        /// this error, so the user reads and hears which limit held it back; a quick one is answered as usual.
-        case refuseALongRequest(SpendLimitReachedError)
-    }
-
-    /// A side Elf whose own model can't use tools works in the background on
-    /// the main model, while its turn answers on its own: when only the main
-    /// model is at a limit, a long request would otherwise be answered in the
-    /// foreground with no word about the limit.
-    static func longRequestHandOffAtSpendLimit(
-        backgroundWorkSpendLimitCheck: SpendLimitCheck,
-        turnSpendLimitCheck: () -> SpendLimitCheck?
-    ) -> LongRequestHandOffAtSpendLimit {
-        guard case .stopped(let backgroundWorkSpendLimitReachedError) = backgroundWorkSpendLimitCheck else { return .handOver }
-        guard case .allowed = turnSpendLimitCheck() else { return .leaveToTheTurn }
-        return .refuseALongRequest(backgroundWorkSpendLimitReachedError)
-    }
-
     /// What a task handed off from a chat takes from it: what was said just
     /// before in the chat the request came from (the elf's own chat when
     /// the user talked to it, else the one open), and that chat's
-    /// outside-content mark. One place for every hand-off: a side elf's long
-    /// request and start_background_task.
+    /// outside-content mark. One place for every hand-off (start_background_task).
     func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
         let originConversation = originConversationIdentifier
             .flatMap(textChatViewModel.streamIdentifier(forConversationIdentifier:))
@@ -1107,117 +1082,6 @@ final class CompanionManager: ObservableObject {
             excerpt: recentExchanges,
             chatHasReadOutsideContent: originConversation.hasReadOutsideContent,
             chatOutsideContentKinds: originConversation.outsideContentKindsRead
-        )
-    }
-
-    /// When the user calls a side elf by name with something long ("Juniper,
-    /// research flights to Lisbon"), the elf takes it on as a background
-    /// task and says so; returns that short reply, or nil to answer the turn
-    /// as usual (quick questions, and screen work — done in the foreground,
-    /// step by step when action mode is on). Throws the spend limit that
-    /// holds back a long request's background work when the turn's own model
-    /// could still answer, so the turn ends with the foreground stop (its
-    /// reply text, voice, banner and pill).
-    /// A message carrying files is answered in the foreground, where the
-    /// files are: a background task gets only the instruction's words, never
-    /// the files (nor would it be told what they held).
-    static func mayHandLongRequestToBackgroundTask(messageCarriesAttachments: Bool) -> Bool {
-        !messageCarriesAttachments
-    }
-
-    private func turnResultIfHandedToBackgroundTask(
-        speakingElf: Elf?,
-        userText: String,
-        originConversationIdentifier: UUID?
-    ) async throws -> CompanionTurnPipeline.TurnResult? {
-        guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
-        // Without a model that can use tools, the elf answers now instead
-        // of promising work it can't do.
-        guard let workerSelection = workerSelectionForBackgroundWork(of: speakingElf) else { return nil }
-        // The model the turn answers on, as the pipeline picks it.
-        let turnSelection = providerConfigurationStore.selection(
-            preferredConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier,
-            requirement: .answersTurn
-        )
-        // Not at a spend limit, where the task would only pause at once. Both picks checked quietly, past any model at
-        // its limit to a fallback that isn't: only a stop the user then meets tells them.
-        let handOffAtSpendLimit = Self.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: workerSelection.answeringSpendLimitCheck,
-            turnSpendLimitCheck: { turnSelection?.answeringSpendLimitCheck }
-        )
-        guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
-        let requestText = userText
-        // Its own session from this chat that ended in the last day, which long work may continue.
-        let recentSession = ElfTaskClassifier.recentSessionToContinue(
-            forElfIdentifier: speakingElf.id,
-            originConversationIdentifier: originConversationIdentifier,
-            among: elfTaskScheduler.tasks,
-            now: Date()
-        )
-        let requestClassification: ElfTaskClassification
-        if let decidedClassification = ElfTaskClassifier.classificationDecidedByAShortcutAlone(
-            requestText: requestText, recentSessionTitle: recentSession?.displayTitle
-        ) {
-            // Long work with no session to follow (or quick work): no classifier model is made.
-            requestClassification = decidedClassification
-        } else if let classifierConfiguration = turnSelection?.answering,
-           let classifierProvider = try? providerConfigurationStore.makeProvider(for: classifierConfiguration) {
-            requestClassification = await ElfTaskClassifier.classifyConsideringARecentSession(
-                requestText: requestText,
-                languageModelProvider: classifierProvider,
-                recentSessionTitle: recentSession?.displayTitle
-            )
-        } else {
-            requestClassification = ElfTaskClassification(
-                kind: ElfTaskClassifier.shortcutKind(for: requestText) ?? .quick, continuesRecentSession: false
-            )
-        }
-        guard requestClassification.kind == .long else { return nil }
-        // Long, and only the background model is at its limit: say so plainly rather than answer as if taken on.
-        if case .refuseALongRequest = handOffAtSpendLimit,
-           case .stopped(let spendLimitReachedError) = providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: workerSelection) {
-            throw spendLimitReachedError
-        }
-        let conversationHandOff = conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier)
-        // A follow-up to its recent session continues it; anything else, or a session that can't be continued, is new work.
-        if requestClassification.continuesRecentSession, let recentSession,
-           let continuedTask = try? elfTaskScheduler.continueTask(
-               taskIdentifier: recentSession.id,
-               followUp: userText,
-               usersOwnWords: userText,
-               originConversationIdentifier: originConversationIdentifier,
-               influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
-           ) {
-            return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: continuedTask.id)
-        }
-        let startedTask: ElfTask
-        do {
-            startedTask = try elfTaskScheduler.enqueue(
-                elfIdentifier: speakingElf.id,
-                instruction: userText,
-                conversationExcerpt: conversationHandOff.excerpt,
-                originConversationIdentifier: originConversationIdentifier,
-                influencedBy: conversationHandOff.taskInfluence(addingTurnInfluence: [])
-            )
-        } catch {
-            return nil
-        }
-        return Self.backgroundTaskTurnResult(elfIdentifier: speakingElf.id, startedTaskIdentifier: startedTask.id)
-    }
-
-    /// The side elf's short reply when it took the request on in the
-    /// background; the task's result page shows under it.
-    private static func backgroundTaskTurnResult(elfIdentifier: String, startedTaskIdentifier: UUID) -> CompanionTurnPipeline.TurnResult {
-        CompanionTurnPipeline.TurnResult(
-            spokenText: String(localized: "on it. i'll let you know when it's done.",
-                comment: "Spoken reply when a side Elf starts a background task."),
-            consentCardIsPending: false,
-            originalScreenshotJPEGData: nil,
-            shownUserInk: nil,
-            shownScreenGuidance: nil,
-            shownNotepad: nil,
-            elfIdentifier: elfIdentifier,
-            startedTaskIdentifiers: [startedTaskIdentifier]
         )
     }
 
@@ -1840,12 +1704,14 @@ final class CompanionManager: ObservableObject {
     }()
 
     /// What each Elf has waiting — parked cards, questions, reports that came while another Elf was selected
-    /// (ElfAttention.swift) — for the switcher's badges. Selecting an Elf reads its reports.
+    /// (ElfAttention.swift) — for the switcher's badges. Selecting an Elf reads its reports. Unread reports are
+    /// remembered across launches, never in the app's defaults in the unit-test host.
     lazy var elfAttention: ElfAttention = ElfAttention(
         tasksPublisher: elfTaskScheduler.$tasks.eraseToAnyPublisher(),
         selectedElfIdentifierPublisher: selectedElfStore.$selectedElfIdentifier.eraseToAnyPublisher(),
         initiallySelectedElfIdentifier: selectedElfStore.selectedElfIdentifier,
-        isOnTheRoster: { [selectedElfStore] elfIdentifier in selectedElfStore.isOnTheRoster(elfIdentifier) }
+        isOnTheRoster: { [selectedElfStore] elfIdentifier in selectedElfStore.isOnTheRoster(elfIdentifier) },
+        userDefaults: Self.isRunningUnitTests ? nil : .standard
     )
 
     /// Manages the in-app text-chat window (the no-voice experience).
@@ -2722,6 +2588,8 @@ final class CompanionManager: ObservableObject {
                 self?.errorReportPresenter.offerReport(for: error, origin: .backgroundTask)
             }
             elfTaskScheduler.loadTasksAndResumeInterruptedOnes()
+            // Its remembered unread reports are checked against the loaded tasks.
+            _ = elfAttention
             // After the tasks load, so a run requeued at launch counts as active.
             elfScheduleRunner.start()
             mainElfMemoryKeeper.start()
@@ -4268,13 +4136,6 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// Pure: a hands-free turn is answered in the turn, never handed to a
-    /// background task, whose worker would judge its instruction as the
-    /// user's words for consent.
-    static func mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: Bool) -> Bool {
-        !cameFromHandsFree
-    }
-
     /// A hands-free sentence's words: a turn, as push-to-talk's would be —
     /// except that they never answer a card waiting for a yes (that stays
     /// the key's or a click), and authorize no consequential screen step.
@@ -4382,19 +4243,7 @@ final class CompanionManager: ObservableObject {
             var rawReplyText = ""
             var languageModelSwitchNotice: LanguageModelSwitchNotice?
             do {
-                // A long request to a side elf becomes a background task:
-                // the elf says it's on it, and the turn ends there.
-                var turnResult: CompanionTurnPipeline.TurnResult
-                if Self.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: cameFromHandsFree),
-                   let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
-                    speakingElf: speakingElf,
-                    userText: transcript,
-                    originConversationIdentifier: recordedVoiceExchange.conversationIdentifier
-                ) {
-                    streamingReplyPresenter.receive(replyTextDelta: backgroundTaskTurnResult.spokenText)
-                    turnResult = backgroundTaskTurnResult
-                } else {
-                turnResult = try await companionTurnPipeline.runTurn(
+                var turnResult = try await companionTurnPipeline.runTurn(
                     userText: transcript,
                     pendingHeldScreenCapture: pendingHeldScreenCapture,
                     userInkStrokes: userInkStrokes,
@@ -4460,7 +4309,6 @@ final class CompanionManager: ObservableObject {
                         streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
                 )
-                }
                 // Esc can land as a run ends on its own: the turn returns
                 // instead of throwing. Nothing more is said after Esc, and
                 // the reply is marked where it stopped.
@@ -4573,21 +4421,7 @@ final class CompanionManager: ObservableObject {
         // Kept for the presenter a fallback model's answer gets.
         var holdsSpeechForScreenWork = false
         do {
-            var turnResult: CompanionTurnPipeline.TurnResult
-            // A message quoting another app's text is answered in the turn,
-            // never handed to a background task, whose request would carry
-            // the quote as if the user had asked for it; so is one with files.
-            if !quotesOutsideText, Self.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: !attachments.isEmpty),
-               let backgroundTaskTurnResult = try await turnResultIfHandedToBackgroundTask(
-                speakingElf: speakingElf,
-                userText: userText,
-                originConversationIdentifier: conversationIdentifier ?? textChatViewModel.activeConversation.id
-            ) {
-                streamingReplyPresenter.receive(replyTextDelta: backgroundTaskTurnResult.spokenText)
-                onTextChunk(backgroundTaskTurnResult.spokenText)
-                turnResult = backgroundTaskTurnResult
-            } else {
-            turnResult = try await companionTurnPipeline.runTurn(
+            var turnResult = try await companionTurnPipeline.runTurn(
                 userText: userText,
                 pendingHeldScreenCapture: nil,
                 speakingElf: speakingElf,
@@ -4626,7 +4460,6 @@ final class CompanionManager: ObservableObject {
                     onLanguageModelSwitched(switchNotice)
                 }
             )
-            }
             streamingReplyPresenter.finish(finalSpokenText: turnResult.spokenText)
             if turnResult.consentCardIsPending {
                 screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()

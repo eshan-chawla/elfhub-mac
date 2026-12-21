@@ -199,7 +199,6 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         #expect(!ElfScheduleRequest.asksForAWatch("watch a movie tonight"))
         #expect(!ElfScheduleRequest.asksForAWatch("what is notes.txt"))
         #expect(ElfScheduleRequest.asksForAWatch("let me know if https://example.com/a changes"))
-        #expect(ElfTaskClassifier.shortcutKind(for: "watch https://example.com/status") == .quick)
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         // After the file was read, only words that ask outright count.

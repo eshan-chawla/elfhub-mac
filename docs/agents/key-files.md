@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,765 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,600 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -263,11 +263,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   out, through its `ElfChangeLog`; the flag is set only when every copy was written. An unmarked Elf with its web saved off is taken
   for an import from before imports were marked (`mayHaveBeenImportedBeforeImportsWereMarked`: marked, no copy). Called by
   CompanionManager outside the test host.
-- **`ElfAttention.swift`** (~125 lines) — What each Elf has waiting, for the switcher's badges: `ElfAttentionCounts` (waiting approvals,
+- **`ElfAttention.swift`** (~225 lines) — What each Elf has waiting, for the switcher's badges: `ElfAttentionCounts` (waiting approvals,
   waiting questions, unread reports, total) and `ElfAttention` (`counts(forElf:)`, `anyOtherElfNeedsAttention`): cards and questions
-  counted from the scheduler's tasks (so a parked card counts again after a relaunch and clears once answered), unread reports in memory
-  only — `recordReport` counts a report of an Elf that isn't selected (never spoken; CompanionManager notifies it instead), selecting
-  that Elf reads them, `elfWasDeleted` drops them.
+  counted from the scheduler's tasks (so a parked card counts again after a relaunch and clears once answered); unread reports —
+  `recordReport` counts a report of an Elf that isn't selected — remembered per Elf in UserDefaults (`elfUnreadReportTaskIdentifiers`,
+  task ids only; none in the unit-test host), counted only while their task is on the list, pruned to existing tasks and Elfs on the
+  roster once the tasks have loaded, cleared when that Elf is selected and by `elfWasDeleted`; never touches `reportedToUser`.
+  `ElfTaskReportPresentation.plan`: the selected Elf's report goes on the pill, is notified as before and spoken when the user is idle;
+  another Elf's is never spoken nor on the pill, and is notified with fixed words.
 - **`SelectedElfStore.swift`** (~105 lines) — Which Elf the user is talking to, the one source every way in reads (typing,
   push-to-talk, hands-free, Services, a Shortcut with no Elf picked): `select` (refused with `.workIsRunning` while a turn or screen work
   runs, `.noSuchElf` off the roster), remembered under `selectedElfIdentifier`, back to the main Elf when the remembered or selected Elf is
@@ -1069,7 +1072,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfMorningBrief` (`title`, `instruction`, `toolsForRun`: the allow list a brief's run keeps — report_progress, ask_user, finish_task,
   update_result_page, the Mac data tools that only read, connector tools whose server marks them read-only, `list_open_tasks`, and
   web_search / fetch_page only when its schedule allows the web — `existingBrief`, and `OpenTasksTool`, `list_open_tasks`, which
-  carries the listed tasks' marks and hides the words of tasks that read Messages from a brief without the tick).
+  lists only the brief's own Elf's unfinished sessions, carries the listed tasks' marks and hides the words of tasks that read Messages from a brief without the tick).
 - **`ElfScheduleFiring.swift`** (~270 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model;
   a task: `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` /
   `.checkFailed` with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved),
@@ -1126,7 +1129,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   change events; "Undo last change"; a unique id per drawn section).
 - **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
   place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
-  (under the reply that started a task: title, state, question, page).
+  (under the reply that started a task: title, state, a "Working on it in the background" line with Stop while it hasn't finished,
+  question, page).
 - **`ElfEffectApproval.swift`** (~790 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
   Codable payload, its payload-free plain words, the card's text rendered from the payload, `runsCommands`, its Always allow pattern and
   matcher), `ElfEffectStructuredPayload`, `ElfEffectAlwaysAllowProposal` / `ElfEffectAlwaysAllowOffer` (an encoded pattern and its label),
@@ -1239,13 +1243,6 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   carry the task id too; on every line a title from outside content is in «» only in the chat it came from and left out elsewhere,
   `titleShown(for:inConversation:)`, never marking the turn), `ElfTaskRowAction` / `ElfTaskRowActions` (what a task's row
   in the Work tab offers for its state: stop, answer, continue, delete).
-- **`ElfTaskClassifier.swift`** (~290 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first
-  (schedules quick; web words — look up, find out, research, latest news — long unless about the screen, "my …", an app or
-  "how do I"), else one
-  small model call (`{"kind":…}`) with about a second to answer; unclear means quick. With the Elf's session from the same chat that
-  ended in the last day and that the user asked of it there (`recentSessionToContinue`: a chat task, not the main Elf's hand-off),
-  `classifyConsideringARecentSession` also asks `"continues"` (title fenced; only long work continues; no answer = a new session),
-  `classificationDecidedByAShortcutAlone` (no model needed), `ElfTaskClassification`.
 - **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
   turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
   link-local addresses; http(s) only. Also `addresses(writtenIn:)` and `comparableHost`, shared with `ElfScheduleAddressCheck`.

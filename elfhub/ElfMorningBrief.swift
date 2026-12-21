@@ -174,7 +174,7 @@ enum ElfMorningBrief {
         let resultFeedsBackToModel = true
         let definition = LanguageModelToolDefinition(
             name: ElfMorningBrief.openTasksToolName,
-            description: "List the Elfs' background tasks that haven't finished: queued, working, or waiting on the user.",
+            description: "List your own background tasks that haven't finished: queued, working, or waiting on the user.",
             inputSchema: ["type": "object", "properties": [:]]
         )
 
@@ -188,7 +188,10 @@ enum ElfMorningBrief {
                 if case .task(let taskIdentifier) = context.origin { return taskIdentifier }
                 return nil
             }()
-            let openTasks = scheduler.tasks.filter { !$0.status.isFinished && $0.id != ownTaskIdentifier }
+            // Only this Elf's own sessions: no Elf sees another's (and each listed line calls the session the Elf's own).
+            let openTasks = scheduler.tasks.filter { openTask in
+                openTask.elfIdentifier == context.elf.id && !openTask.status.isFinished && openTask.id != ownTaskIdentifier
+            }
             guard !openTasks.isEmpty else { return ElfToolOutcome(resultText: "no open tasks.") }
             // A task's question and title are an Elf's words, which may carry what it read:
             // the brief's run carries what each listed task read (the web, a connector, Mac data).

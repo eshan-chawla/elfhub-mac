@@ -459,9 +459,4 @@ struct ChatAttachmentTurnContentTests {
         #expect(assignedTask.influencedBy.contains(.attachment))
         await scheduler.waitUntilIdle()
     }
-
-    @Test func aSideElfAnswersAMessageWithFilesInTheForegroundWhereTheFilesAre() {
-        #expect(CompanionManager.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: false))
-        #expect(!CompanionManager.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: true))
-    }
 }

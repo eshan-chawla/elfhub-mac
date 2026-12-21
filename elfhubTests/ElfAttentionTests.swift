@@ -21,6 +21,10 @@ struct ElfAttentionTests {
         let tasks = CurrentValueSubject<[ElfTask], Never>([])
         let selectedElfIdentifier = CurrentValueSubject<String, Never>(ElfManager.mainElfIdentifier)
         var roster: Set<String> = [ElfManager.mainElfIdentifier, "juniper", "fern"]
+        /// Suite-named defaults of their own, shared by an attention made again for a "relaunch".
+        let userDefaultsSuiteName = "elfhub-elf-attention-tests-\(UUID().uuidString)"
+        var userDefaults: UserDefaults { UserDefaults(suiteName: userDefaultsSuiteName)! }
+        func removeDefaults() { UserDefaults(suiteName: userDefaultsSuiteName)?.removePersistentDomain(forName: userDefaultsSuiteName) }
     }
 
     private func makeAttention(_ inputs: Inputs) -> ElfAttention {
@@ -28,7 +32,8 @@ struct ElfAttentionTests {
             tasksPublisher: inputs.tasks.eraseToAnyPublisher(),
             selectedElfIdentifierPublisher: inputs.selectedElfIdentifier.eraseToAnyPublisher(),
             initiallySelectedElfIdentifier: inputs.selectedElfIdentifier.value,
-            isOnTheRoster: { inputs.roster.contains($0) }
+            isOnTheRoster: { inputs.roster.contains($0) },
+            userDefaults: inputs.userDefaults
         )
     }
 
@@ -70,13 +75,19 @@ struct ElfAttentionTests {
 
     @Test func anotherElfsReportCountsAsUnreadUntilItsStreamIsViewed() {
         let inputs = Inputs()
+        defer { inputs.removeDefaults() }
         let attention = makeAttention(inputs)
-        #expect(attention.recordReport(of: finishedTask(of: ElfManager.mainElfIdentifier)) == .toTheSelectedElf)
+        let mainReport = finishedTask(of: ElfManager.mainElfIdentifier)
+        let juniperReport = finishedTask(of: "juniper")
+        let juniperFailure = finishedTask(of: "juniper", .failed)
+        let laterJuniperReport = finishedTask(of: "juniper")
+        inputs.tasks.send([mainReport, juniperReport, juniperFailure, laterJuniperReport])
+        #expect(attention.recordReport(of: mainReport) == .toTheSelectedElf)
         #expect(attention.counts(forElf: ElfManager.mainElfIdentifier).total == 0, "the selected Elf's own report isn't unread")
         #expect(!attention.anyOtherElfNeedsAttention)
 
-        #expect(attention.recordReport(of: finishedTask(of: "juniper")) == .unreadForAnElfNotSelected)
-        #expect(attention.recordReport(of: finishedTask(of: "juniper", .failed)) == .unreadForAnElfNotSelected)
+        #expect(attention.recordReport(of: juniperReport) == .unreadForAnElfNotSelected)
+        #expect(attention.recordReport(of: juniperFailure) == .unreadForAnElfNotSelected)
         #expect(attention.counts(forElf: "juniper") == ElfAttentionCounts(waitingApprovals: 0, waitingQuestions: 0, unreadReports: 2))
         #expect(attention.counts(forElf: "juniper").total == 2)
         #expect(attention.anyOtherElfNeedsAttention)
@@ -85,12 +96,13 @@ struct ElfAttentionTests {
         inputs.selectedElfIdentifier.send("juniper")
         #expect(attention.counts(forElf: "juniper").total == 0)
         #expect(!attention.anyOtherElfNeedsAttention)
-        #expect(attention.recordReport(of: finishedTask(of: "juniper")) == .toTheSelectedElf)
+        #expect(attention.recordReport(of: laterJuniperReport) == .toTheSelectedElf)
         #expect(attention.counts(forElf: "juniper").total == 0)
     }
 
     @Test func cardsAndQuestionsCountFromTheTasksAndClearWhenAnswered() throws {
         let inputs = Inputs()
+        defer { inputs.removeDefaults() }
         let attention = makeAttention(inputs)
         var juniperQuestion = askingTask(of: "juniper")
         let juniperCard = try parkedTask(of: "juniper")
@@ -117,6 +129,7 @@ struct ElfAttentionTests {
         let storedTaskData = try JSONEncoder().encode(try parkedTask(of: "juniper"))
         let relaunchedTask = try JSONDecoder().decode(ElfTask.self, from: storedTaskData)
         let inputs = Inputs()
+        defer { inputs.removeDefaults() }
         inputs.tasks.send([relaunchedTask])
         let attentionAfterRelaunch = makeAttention(inputs)
         #expect(attentionAfterRelaunch.counts(forElf: "juniper").waitingApprovals == 1)
@@ -125,15 +138,78 @@ struct ElfAttentionTests {
 
     @Test func aDeletedElfsBadgesGo() throws {
         let inputs = Inputs()
+        defer { inputs.removeDefaults() }
         let attention = makeAttention(inputs)
-        inputs.tasks.send([try parkedTask(of: "fern")])
-        _ = attention.recordReport(of: finishedTask(of: "fern"))
+        let fernReport = finishedTask(of: "fern")
+        inputs.tasks.send([try parkedTask(of: "fern"), fernReport])
+        _ = attention.recordReport(of: fernReport)
         #expect(attention.counts(forElf: "fern").total == 2)
         inputs.roster.remove("fern")
         attention.elfWasDeleted(withIdentifier: "fern")
         #expect(attention.counts(forElf: "fern").total == 0)
         #expect(attention.countsByElfIdentifier["fern"] == nil)
         #expect(!attention.anyOtherElfNeedsAttention)
+    }
+
+    @Test func anUnreadReportIsStillUnreadAfterARelaunchUntilViewed() {
+        let inputs = Inputs()
+        defer { inputs.removeDefaults() }
+        let juniperReport = finishedTask(of: "juniper")
+        inputs.tasks.send([juniperReport])
+        let attentionBeforeRelaunch = makeAttention(inputs)
+        #expect(attentionBeforeRelaunch.recordReport(of: juniperReport) == .unreadForAnElfNotSelected)
+        #expect(juniperReport.reportedToUser == false, "the status block's own record is left as it was")
+
+        // A relaunch: a new attention on the same defaults, the same tasks loaded.
+        let attentionAfterRelaunch = makeAttention(inputs)
+        #expect(attentionAfterRelaunch.counts(forElf: "juniper").unreadReports == 1)
+        #expect(attentionAfterRelaunch.anyOtherElfNeedsAttention)
+
+        // Viewing it reads it, for good.
+        inputs.selectedElfIdentifier.send("juniper")
+        #expect(attentionAfterRelaunch.counts(forElf: "juniper").total == 0)
+        inputs.selectedElfIdentifier.send(ElfManager.mainElfIdentifier)
+        #expect(makeAttention(inputs).counts(forElf: "juniper").total == 0)
+        #expect(inputs.userDefaults.object(forKey: ElfAttention.unreadReportsUserDefaultsKey) == nil)
+    }
+
+    @Test func rememberedReportsAreKeptOnlyWhileTheirTaskAndTheirElfExist() {
+        let inputs = Inputs()
+        defer { inputs.removeDefaults() }
+        let juniperReport = finishedTask(of: "juniper")
+        let forgottenJuniperReport = finishedTask(of: "juniper")
+        let fernReport = finishedTask(of: "fern")
+        inputs.tasks.send([juniperReport, forgottenJuniperReport, fernReport])
+        let attention = makeAttention(inputs)
+        for reportedTask in [juniperReport, forgottenJuniperReport, fernReport] {
+            _ = attention.recordReport(of: reportedTask)
+        }
+        #expect(attention.counts(forElf: "juniper").unreadReports == 2)
+
+        // An old finished task is forgotten, and Fern goes off the roster (its folder removed by hand).
+        inputs.roster.remove("fern")
+        inputs.tasks.send([juniperReport, fernReport])
+        let attentionAfterRelaunch = makeAttention(inputs)
+        #expect(attentionAfterRelaunch.counts(forElf: "juniper").unreadReports == 1)
+        #expect(attentionAfterRelaunch.counts(forElf: "fern").total == 0)
+        let storedUnreadReports = inputs.userDefaults.dictionary(forKey: ElfAttention.unreadReportsUserDefaultsKey) as? [String: [String]]
+        #expect(storedUnreadReports == ["juniper": [juniperReport.id.uuidString]])
+
+        // Before the tasks load, nothing remembered is dropped.
+        inputs.tasks.send([])
+        _ = makeAttention(inputs)
+        #expect((inputs.userDefaults.dictionary(forKey: ElfAttention.unreadReportsUserDefaultsKey) as? [String: [String]]) == storedUnreadReports)
+    }
+
+    @Test func deletingAnElfForgetsItsRememberedReports() {
+        let inputs = Inputs()
+        defer { inputs.removeDefaults() }
+        let fernReport = finishedTask(of: "fern")
+        inputs.tasks.send([fernReport])
+        let attention = makeAttention(inputs)
+        _ = attention.recordReport(of: fernReport)
+        attention.elfWasDeleted(withIdentifier: "fern")
+        #expect(inputs.userDefaults.object(forKey: ElfAttention.unreadReportsUserDefaultsKey) == nil)
     }
 
     // MARK: Notifications
@@ -171,6 +247,104 @@ struct ElfAttentionTests {
         #expect(ElfNotificationRoute(userInfo: ["route": "streamMessage", "elfIdentifier": "juniper"]) == nil)
     }
 
+    // MARK: Spoken only by the selected Elf
+
+    @Test func aReportForAnElfNotSelectedIsNeverSpokenNorPutOnThePill() throws {
+        let inputs = Inputs()
+        defer { inputs.removeDefaults() }
+        inputs.selectedElfIdentifier.send("fern")
+        let attention = makeAttention(inputs)
+        let juniperReport = finishedTask(of: "juniper")
+        inputs.tasks.send([juniperReport])
+        var askedWhetherToSpeak = false
+        let presentation = ElfTaskReportPresentation.plan(
+            for: juniperReport,
+            elfName: "Juniper",
+            attentionDelivery: attention.recordReport(of: juniperReport),
+            reportMessageIdentifier: UUID(),
+            isAppActive: true,
+            selectedElfsDelivery: { askedWhetherToSpeak = true; return .speakNow }
+        )
+        #expect(!presentation.speaksNow)
+        #expect(!presentation.showsPillLine)
+        #expect(!askedWhetherToSpeak, "even with the user idle and spoken reports on")
+        #expect(try #require(presentation.notification).body == ElfNotificationPolicy.reportOfAnElfNotSelectedNotificationBody)
+        #expect(attention.counts(forElf: "juniper").unreadReports == 1)
+
+        // The selected Elf's own report is spoken when the user is idle, as before.
+        let fernReport = finishedTask(of: "fern")
+        let fernPresentation = ElfTaskReportPresentation.plan(
+            for: fernReport,
+            elfName: "Fern",
+            attentionDelivery: attention.recordReport(of: fernReport),
+            reportMessageIdentifier: UUID(),
+            isAppActive: true,
+            selectedElfsDelivery: { .speakNow }
+        )
+        #expect(fernPresentation.speaksNow)
+        #expect(fernPresentation.showsPillLine)
+        #expect(fernPresentation.notification == nil, "an ordinary task's result isn't notified while elfhub is in front")
+    }
+
+    // MARK: After a relaunch
+
+    /// Juniper's background card parked, and its stream's session had read a page; elfhub quits and opens again. The
+    /// card still waits, still counts, and is still answered only by its buttons; Juniper's stream starts a new
+    /// session with no mark, while the session before keeps its own.
+    @Test func aParkedCardOfAnElfNotSelectedSurvivesARelaunchAndItsNewSessionIsUnmarked() async throws {
+        let rootDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-elf-attention-relaunch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootDirectory) }
+        let elfManager = ElfManager(elfsDirectory: rootDirectory.appendingPathComponent("Elfs", isDirectory: true), deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        var juniperParkedTask = try parkedTask(of: juniper.id)
+        juniperParkedTask.pendingQuestion = nil
+        try ElfTaskStore(home: juniper.home).save(juniperParkedTask)
+        let streamsDirectoryURL = rootDirectory.appendingPathComponent("Streams", isDirectory: true)
+
+        // Before the quit: Juniper's session read a page.
+        let streamLibraryBeforeQuit = ElfStreamLibrary(streamsDirectoryURL: streamsDirectoryURL, savesChats: true)
+        let sessionBeforeQuit = try await streamLibraryBeforeQuit.perform(onStreamOf: juniper.id) { store in
+            let pageQuestion = try await store.append(StoredChatMessage(role: .user, text: "what does this page say?"))
+            try await store.markTurnReadOutsideContent(messageIdentifiers: [pageQuestion.message.id], kinds: [.web])
+            let markedSession = try await store.currentSession()
+            await store.close()
+            return markedSession
+        }
+        #expect(sessionBeforeQuit.hasReadOutsideContent)
+
+        // The relaunch.
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        scheduler.loadTasksAndResumeInterruptedOnes()
+        let reloadedTask = try #require(scheduler.task(withIdentifier: juniperParkedTask.id))
+        #expect(reloadedTask.status == .needsInput)
+        let reloadedRequest = try #require(reloadedTask.pendingEffectApproval)
+        let parkedCard = ElfEffectApprovalCard(request: reloadedRequest, waitingTaskIdentifier: reloadedTask.id)
+        for typedAnswer in ["yes", "allow", "always allow"] {
+            #expect(ElfEffectApprovalTypedAnswer.cardAnswered(byTypedText: typedAnswer, visibleCards: [parkedCard]) == nil)
+        }
+        let selectedElfStore = SelectedElfStore(userDefaults: nil, elfExists: { elfManager.elf(withIdentifier: $0) != nil })
+        let attention = ElfAttention(
+            tasksPublisher: scheduler.$tasks.eraseToAnyPublisher(),
+            selectedElfIdentifierPublisher: selectedElfStore.$selectedElfIdentifier.eraseToAnyPublisher(),
+            initiallySelectedElfIdentifier: selectedElfStore.selectedElfIdentifier,
+            isOnTheRoster: selectedElfStore.isOnTheRoster,
+            userDefaults: nil
+        )
+        #expect(attention.counts(forElf: juniper.id).waitingApprovals == 1)
+        #expect(attention.anyOtherElfNeedsAttention)
+
+        let streamLibraryAfterRelaunch = ElfStreamLibrary(streamsDirectoryURL: streamsDirectoryURL, savesChats: true)
+        let (sessionAfterRelaunch, earlierSessions) = try await streamLibraryAfterRelaunch.perform(onStreamOf: juniper.id) { store in
+            (try await store.currentSession(), try await store.sessions(fromSequence: 0))
+        }
+        #expect(sessionAfterRelaunch.identifier != sessionBeforeQuit.identifier)
+        #expect(!sessionAfterRelaunch.hasReadOutsideContent)
+        #expect(sessionAfterRelaunch.outsideContentKindsRead.isEmpty)
+        #expect(earlierSessions.first { $0.identifier == sessionBeforeQuit.identifier }?.hasReadOutsideContent == true)
+        scheduler.cancel(taskIdentifier: juniperParkedTask.id)
+    }
+
     // MARK: Its own stream
 
     @Test func aReportForAnElfNotSelectedLandsInItsOwnStream() async throws {
@@ -193,15 +367,16 @@ struct ElfAttentionTests {
         let textChatViewModel = TextChatViewModel(
             companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore, selectedElfStore: selectedElfStore
         )
+        let juniperTask = finishedTask(of: juniper.id)
         let attention = ElfAttention(
-            tasksPublisher: Just([]).eraseToAnyPublisher(),
+            tasksPublisher: Just([juniperTask]).eraseToAnyPublisher(),
             selectedElfIdentifierPublisher: selectedElfStore.$selectedElfIdentifier.eraseToAnyPublisher(),
             initiallySelectedElfIdentifier: selectedElfStore.selectedElfIdentifier,
-            isOnTheRoster: selectedElfStore.isOnTheRoster
+            isOnTheRoster: selectedElfStore.isOnTheRoster,
+            userDefaults: nil
         )
         #expect(selectedElfStore.selectedElfIdentifier == ElfManager.mainElfIdentifier)
 
-        let juniperTask = finishedTask(of: juniper.id)
         let appendedReport = try #require(textChatViewModel.appendTaskReport("Juniper finished it.", for: juniperTask))
         #expect(attention.recordReport(of: juniperTask) == .unreadForAnElfNotSelected)
         #expect(appendedReport.streamIdentifier == juniper.id)

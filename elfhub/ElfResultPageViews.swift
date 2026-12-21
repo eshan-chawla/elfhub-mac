@@ -204,11 +204,23 @@ struct ElfTaskTellControl: View {
     }
 }
 
-/// Under the chat reply that started a task: the task's name and state, its
-/// question when it waits on one, and its page, updating as it works.
+/// Under the chat reply that started a task: the task's name and state, a
+/// "working in the background" line with Stop while it works, its question
+/// when it waits on one, and its page, updating as it works. The reply keeps
+/// the task's identifier in the Elf's stream, so the card comes back with it.
 struct ChatTaskResultPageCard: View {
     let taskIdentifier: UUID
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
+
+    /// The line shows while the session is queued or working; a question it waits on has its own view.
+    static func showsWorkingInTheBackgroundLine(for elfTask: ElfTask) -> Bool {
+        elfTask.status == .queued || elfTask.status == .running
+    }
+
+    /// Stop is offered while the session hasn't finished, as on the Work tab.
+    static func offersStop(for elfTask: ElfTask) -> Bool {
+        ElfTaskRowActions.available(for: elfTask).contains(.stop)
+    }
 
     var body: some View {
         if let elfTask = elfTaskScheduler.task(withIdentifier: taskIdentifier),
@@ -226,6 +238,21 @@ struct ChatTaskResultPageCard: View {
                         .lineLimit(2)
                     Spacer()
                     DSStatusBadge(text: elfTask.status.statusText, tone: elfTask.status.statusTone)
+                }
+                if Self.offersStop(for: elfTask) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if Self.showsWorkingInTheBackgroundLine(for: elfTask) {
+                            Text("Working on it in the background")
+                                .font(DS.Typography.interface(size: 12))
+                                .foregroundColor(DS.Colors.textSecondary)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Button("Stop") { elfTaskScheduler.cancel(taskIdentifier: elfTask.id) }
+                            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+                            .pointerCursor()
+                            .help("Stop this task")
+                    }
                 }
                 ElfResultPageQuestionView(
                     elfTask: elfTask,

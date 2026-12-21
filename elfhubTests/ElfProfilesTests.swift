@@ -176,6 +176,31 @@ struct ElfProfilesTests {
         #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path))
     }
 
+    // MARK: One role
+
+    /// A long request to an Elf the user made goes to its model like the main Elf's, which decides with
+    /// start_background_task; no code classifies the request and hands it off before the model sees it. (A turn
+    /// can't run here without a model, so this reads the source: the classifier and its route are gone, and the
+    /// only task CompanionManager starts itself is a kit repair.)
+    @Test func aLongRequestToAUserMadeElfIsLeftToItsModel() throws {
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let appSourceDirectoryURL = repositoryRootURL.appendingPathComponent("elfhub", isDirectory: true)
+        let appSourceFileURLs = try FileManager.default.contentsOfDirectory(at: appSourceDirectoryURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(!appSourceFileURLs.isEmpty)
+        for appSourceFileURL in appSourceFileURLs {
+            let sourceText = try String(contentsOf: appSourceFileURL, encoding: .utf8)
+            #expect(!sourceText.contains("ElfTaskClassifier"), "\(appSourceFileURL.lastPathComponent)")
+        }
+        let companionManagerSource = try String(
+            contentsOf: appSourceDirectoryURL.appendingPathComponent("CompanionManager.swift"), encoding: .utf8
+        )
+        #expect(!companionManagerSource.contains("turnResultIfHandedToBackgroundTask"))
+        let tasksCompanionManagerStartsItself = companionManagerSource.components(separatedBy: "elfTaskScheduler.enqueue(").count - 1
+        #expect(tasksCompanionManagerStartsItself == 1, "only the kit repair")
+        #expect(companionManagerSource.contains("let repairTask = try? elfTaskScheduler.enqueue("))
+    }
+
     // MARK: Shortcuts
 
     @Test func aShortcutReachesTheSelectedElfOrTheOneItNamesAndNeverChangesTheSelection() async throws {
