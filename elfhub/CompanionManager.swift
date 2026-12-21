@@ -191,6 +191,10 @@ final class CompanionManager: ObservableObject {
         onScreenOrPageCommandStarting: { [weak self] in self?.focusedFieldDictationController.stopWatchingCorrections() }
     )
 
+    /// Runs a high-impact kit command (publish, message, purchase, delete,
+    /// account) once the user allowed it on its approval card.
+    lazy var kitCommandRunPerformer = KitCommandRunPerformer(library: kitLibrary, runner: kitCommandRunner)
+
     /// Checks kits that aren't elfhub's own with the user's own language
     /// model (never in the unit-test host, which makes no requests).
     lazy var kitAuditor = KitAuditor(
@@ -290,7 +294,8 @@ final class CompanionManager: ObservableObject {
                         // Held back at a spend limit (automatic only): false, so no activity line or sentence promises it.
                         guard let self, !self.isKitRepairHeldBackAtSpendLimit(repairRequest) else { return false }
                         return self.kitRepairQueue.request(repairRequest)
-                    }
+                    },
+                    highImpactApprovals: self.map { KitHighImpactApprovals(gate: $0.effectApprovalGate, performer: $0.kitCommandRunPerformer) }
                 )
             }
         )
@@ -3485,8 +3490,11 @@ final class CompanionManager: ObservableObject {
         effectApprovalGate.register(ConnectorToolCallPerformer(services: connectorServices))
         // A3: a command line, run exactly as its card showed it; a stopped task's command is stopped with it.
         effectApprovalGate.register(RunCommandPerformer(runner: elfCommandRunner))
+        // A kit command that asks every run, allowed on its card.
+        effectApprovalGate.register(kitCommandRunPerformer)
         elfTaskScheduler.stopEffectBeingCarriedOut = { [weak self] requestIdentifier in
             self?.elfCommandRunner.stop(runIdentifier: requestIdentifier)
+            self?.kitCommandRunPerformer.stop(requestIdentifier: requestIdentifier)
         }
         // Asked again just before a command starts: a task stopped meanwhile never runs it.
         elfCommandRunner.isRunStopped = { [weak self] requestIdentifier in

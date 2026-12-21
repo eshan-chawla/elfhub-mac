@@ -4017,6 +4017,23 @@
         }
       }
     },
+    "%@: ●●●● (hidden)" : {
+      "comment" : "Kit command approval card: a secret input's value, never shown; the input's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: ●●●● (oculto)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: ●●●● (छिपा हुआ)"
+          }
+        }
+      }
+    },
     "%@: at least %@" : {
       "comment" : "Usage and limits: month total, some usage unreadable.",
       "localizations" : {
@@ -6593,6 +6610,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "रिमाइंडर अब भी बोला जाता है, पर कोई बैनर नहीं दिखता। जब आप दूर हों तब पता चलने के लिए इन्हें चालू करें।"
+          }
+        }
+      }
+    },
+    "a screen step presses “%@”" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the control's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un paso en pantalla pulsa “%@”"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्क्रीन का एक स्टेप “%@” दबाता है"
+          }
+        }
+      }
+    },
+    "a screen step presses %@, which moves things to the Trash" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the keys (⌘⌫).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un paso en pantalla pulsa %@, que mueve cosas a la Papelera"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्क्रीन का एक स्टेप %@ दबाता है, जिससे चीज़ें ट्रैश में चली जाती हैं"
           }
         }
       }
@@ -9519,6 +9570,23 @@
         }
       }
     },
+    "Apps: %@" : {
+      "comment" : "Kit command approval card: the apps the kit works in (bundle identifiers).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps: %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऐप्स: %@"
+          }
+        }
+      }
+    },
     "Arguments:" : {
       "comment" : "Connector tool approval card: heading above the tool's arguments.",
       "localizations" : {
@@ -9914,6 +9982,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "इस प्रोवाइडर की API कीज़ से सर्विस से पूछता है कि आपके अकाउंट में कितना बचा है"
+          }
+        }
+      }
+    },
+    "Asks you each run: it %@." : {
+      "comment" : "Settings › Kits: a command that asks on the approval card every run; a list like “sends messages and deletes things”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te pregunta en cada ejecución: %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हर रन पर आपसे पूछती है: यह %@।"
           }
         }
       }
@@ -11545,6 +11630,23 @@
         }
       }
     },
+    "changes account settings" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cambia ajustes de la cuenta"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अकाउंट सेटिंग्स बदलती है"
+          }
+        }
+      }
+    },
     "Chart" : {
       "comment" : "Reply card: VoiceOver label of an untitled chart.\nTitle of a reply card that has no title of its own.",
       "localizations" : {
@@ -13138,19 +13240,42 @@
         }
       }
     },
-    "Commands run without asking; screen ones need action mode. None type passwords." : {
-      "comment" : "Settings › Kits: caption of Your kits.",
+    "Command: %@ (%@)" : {
+      "comment" : "Kit command approval card: the command's name and kit/command.",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Command: %1$@ (%2$@)"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin preguntar; los de pantalla, con modo de acción. Ninguno escribe contraseñas."
+            "value" : "Comando: %1$@ (%2$@)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कमांड बिना पूछे चलती हैं; स्क्रीन वाली को ऐक्शन मोड चाहिए। कोई पासवर्ड टाइप नहीं करती।"
+            "value" : "कमांड: %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "Commands that send, post, buy or delete ask each run; others don't." : {
+      "comment" : "Settings › Kits: caption of Your kits.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los comandos que envían, publican, compran o borran preguntan cada vez."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "भेजने, पोस्ट करने, खरीदने या डिलीट करने वाली कमांड हर रन पर पूछती हैं।"
           }
         }
       }
@@ -15369,6 +15494,23 @@
         }
       }
     },
+    "deletes things" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elimina cosas"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चीज़ें डिलीट करती है"
+          }
+        }
+      }
+    },
     "Demo %lld of %lld" : {
       "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift.",
       "localizations" : {
@@ -16327,6 +16469,23 @@
         }
       }
     },
+    "downloads files" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "descarga archivos"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ाइलें डाउनलोड करती है"
+          }
+        }
+      }
+    },
     "DuckDuckGo (no key)" : {
       "comment" : "Settings › Tools: web search service name.",
       "localizations" : {
@@ -16816,6 +16975,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "elfhub के पास फ़ुल डिस्क ऐक्सेस नहीं है। इसे सिस्टम सेटिंग्स में चालू करें, फिर elfhub दोबारा खोलें।"
+          }
+        }
+      }
+    },
+    "elfhub found: %@." : {
+      "comment" : "Settings › Kits: tooltip, why elfhub counts effects a kit's files may not say; reasons like “its page code presses “Send””.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub encontró: %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub ने पाया: %@।"
           }
         }
       }
@@ -18166,6 +18342,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "फ़ाइलें"
+          }
+        }
+      }
+    },
+    "fills in fields" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rellena campos"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ील्ड भरती है"
           }
         }
       }
@@ -21441,6 +21634,23 @@
         }
       }
     },
+    "Inputs:" : {
+      "comment" : "Kit command approval card: heading before the input values, one per line.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entradas:"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इनपुट:"
+          }
+        }
+      }
+    },
     "Inspected %@" : {
       "comment" : "Kit activity card header: a page was inspected.",
       "localizations" : {
@@ -21658,6 +21868,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Issue"
+          }
+        }
+      }
+    },
+    "It %@." : {
+      "comment" : "Kit command approval card: what the command does; a list like “sends messages”.\nSettings › Kits: a command's effects; a list like “reads and opens pages”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este comando %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह कमांड %@।"
+          }
+        }
+      }
+    },
+    "It also %@." : {
+      "comment" : "Settings › Kits: a command's other effects after the ones that ask; a list like “reads and opens pages”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "साथ ही यह %@।"
           }
         }
       }
@@ -22067,6 +22311,57 @@
         }
       }
     },
+    "its AppleScript says “%@”" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the AppleScript's word.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su AppleScript dice “%@”"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी AppleScript में “%@” लिखा है"
+          }
+        }
+      }
+    },
+    "its brief says “%@”" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the brief's word.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sus instrucciones dicen “%@”"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसके ब्रीफ़ में “%@” लिखा है"
+          }
+        }
+      }
+    },
+    "Its files say it %@." : {
+      "comment" : "Settings › Kits: tooltip, the effects a kit's files declare; a list like “reads and opens pages”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus archivos dicen que %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी फ़ाइलों के अनुसार यह %@।"
+          }
+        }
+      }
+    },
     "its fingerprint couldn't be saved in the Keychain, so the connector wasn't added." : {
       "comment" : "Settings › Connectors add card: saving the command's fingerprint failed.",
       "localizations" : {
@@ -22262,6 +22557,23 @@
         }
       }
     },
+    "its page code presses “%@”" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the control's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su código de página pulsa “%@”"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसका पेज कोड “%@” दबाता है"
+          }
+        }
+      }
+    },
     "Its result and record go. Files it saved stay in the Elf's folder." : {
       "comment" : "Shown by ElfTaskRow in ElfHubViews.swift.",
       "localizations" : {
@@ -22292,6 +22604,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "इसका स्क्रीनशॉट और आवाज़ इस Mac से हटा दिए जाते हैं। जवाब बना रहता है।"
+          }
+        }
+      }
+    },
+    "its script removes files with %@" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the program (rm).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su script elimina archivos con %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी स्क्रिप्ट %@ से फ़ाइलें हटाती है"
+          }
+        }
+      }
+    },
+    "its script runs %@" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the command (git push).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su script ejecuta %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी स्क्रिप्ट %@ चलाती है"
+          }
+        }
+      }
+    },
+    "its script sends a DELETE request with %@" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the program (curl).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su script envía una solicitud DELETE con %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी स्क्रिप्ट %@ से DELETE अनुरोध भेजती है"
+          }
+        }
+      }
+    },
+    "its script sends mail with %@" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect; the program (mail).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su script envía correo con %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसकी स्क्रिप्ट %@ से मेल भेजती है"
           }
         }
       }
@@ -22351,6 +22731,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "its step %@ does" : {
+      "comment" : "Settings › Kits: why elfhub counts an effect of a chain; the step (kit/command).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su paso %@ lo hace"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसका स्टेप %@ ऐसा करता है"
           }
         }
       }
@@ -22801,6 +23198,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "प्रकार"
+          }
+        }
+      }
+    },
+    "Kit: %@ (%@)" : {
+      "comment" : "Kit command approval card: the kit's name and its short name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Kit: %1$@ (%2$@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kit: %1$@ (%2$@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kit: %1$@ (%2$@)"
           }
         }
       }
@@ -26127,6 +26547,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub अकाउंट की ज़रूरत नहीं। ठीक होने पर ख़बर पाने के लिए अपना ईमेल छोड़ें।"
+          }
+        }
+      }
+    },
+    "No inputs." : {
+      "comment" : "Kit command approval card: the command runs with no input values.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin entradas."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कोई इनपुट नहीं।"
           }
         }
       }
@@ -29560,6 +29997,23 @@
         }
       }
     },
+    "opens pages" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abre páginas"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पेज खोलती है"
+          }
+        }
+      }
+    },
     "Opens Settings › %@" : {
       "comment" : "Shown by GuidedTutorialPane in GuidedTutorialPane.swift.",
       "localizations" : {
@@ -30484,6 +30938,23 @@
         }
       }
     },
+    "posts publicly" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "publica"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सार्वजनिक रूप से पोस्ट करती है"
+          }
+        }
+      }
+    },
     "Premium" : {
       "comment" : "Voice chooser: badge on an Apple Premium voice.",
       "localizations" : {
@@ -31181,6 +31652,23 @@
         }
       }
     },
+    "reaches the internet" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "se conecta a internet"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इंटरनेट से जुड़ती है"
+          }
+        }
+      }
+    },
     "Read again" : {
       "comment" : "Shown by ConnectorSettingsSection in ConnectorSettingsViews.swift.",
       "localizations" : {
@@ -31296,6 +31784,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "पढ़ा जा रहा है…"
+          }
+        }
+      }
+    },
+    "reads" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lee"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पढ़ती है"
           }
         }
       }
@@ -32936,6 +33441,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अपने Mac पर कमांड चलाएँ"
+          }
+        }
+      }
+    },
+    "Run a kit command that %@" : {
+      "comment" : "Approval card and status pill: a kit command that asks every run; a list like “sends messages and deletes things”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecutar un comando de kit que %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऐसी kit कमांड चलाएँ जो %@"
           }
         }
       }
@@ -34668,6 +35190,23 @@
         }
       }
     },
+    "sends messages" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "envía mensajes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मैसेज भेजती है"
+          }
+        }
+      }
+    },
     "Sends text to an Elf and returns its answer. Runs only while elfhub is open; the run shows in that Elf's chat." : {
       "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift.",
       "localizations" : {
@@ -35031,19 +35570,19 @@
         }
       }
     },
-    "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password." : {
+    "Shared by every Elf. Elfs run a kit's commands without asking each time, except ones that post publicly, send messages, spend money, delete things or change account settings: those ask you on a card every run, showing exactly what they'll use, and never offer Always allow. elfhub reads each command's code for these as well as what its kit says. Ones that act on your screen need action mode on, and none ever types a password." : {
       "comment" : "Settings › Kits: info of Your kits.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los comparten todos los Elfs. Los Elfs ejecutan los comandos de un kit sin preguntar cada vez; los que actúan en tu pantalla necesitan el modo de acción activado, y ninguno escribe nunca una contraseña."
+            "value" : "Los comparten todos los Elfs. Los Elfs ejecutan los comandos de un kit sin preguntar cada vez, salvo los que publican, envían mensajes, gastan dinero, eliminan cosas o cambian ajustes de la cuenta: esos te preguntan en una tarjeta en cada ejecución, muestran exactamente lo que usarán y nunca ofrecen Permitir siempre. elfhub lee el código de cada comando para detectarlos, además de lo que dice su kit. Los que actúan en tu pantalla necesitan el modo de acción activado, y ninguno escribe nunca una contraseña."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "हर Elf के लिए साझा। Elfs हर बार पूछे बिना kit की कमांड चलाते हैं; जो कमांड आपकी स्क्रीन पर काम करती हैं, उनके लिए ऐक्शन मोड चालू होना ज़रूरी है, और कोई भी कमांड कभी पासवर्ड टाइप नहीं करती।"
+            "value" : "हर Elf के लिए साझा। Elfs हर बार पूछे बिना kit की कमांड चलाते हैं, सिवाय उनके जो सार्वजनिक रूप से पोस्ट करती हैं, मैसेज भेजती हैं, पैसे खर्च करती हैं, चीज़ें डिलीट करती हैं या अकाउंट सेटिंग्स बदलती हैं: वे हर रन पर एक कार्ड पर आपसे पूछती हैं, ठीक वही दिखाती हैं जो वे इस्तेमाल करेंगी, और कभी “हमेशा अनुमति दें” नहीं देतीं। elfhub इनके लिए हर कमांड का कोड भी पढ़ता है, सिर्फ़ उसके kit की बात नहीं मानता। जो कमांड आपकी स्क्रीन पर काम करती हैं, उनके लिए ऐक्शन मोड चालू होना ज़रूरी है, और कोई भी कमांड कभी पासवर्ड टाइप नहीं करती।"
           }
         }
       }
@@ -35515,6 +36054,23 @@
         }
       }
     },
+    "Shows its page in front." : {
+      "comment" : "Kit command approval card: a page command whose page is shown in front.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra su página delante."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इसका पेज सामने दिखाती है।"
+          }
+        }
+      }
+    },
     "Shows what your Elf says at the top of the screen, word by word." : {
       "comment" : "Settings: detail of “Show live captions”.",
       "localizations" : {
@@ -35800,6 +36356,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बिना आवाज़: जवाब सिर्फ़ कैप्शन के रूप में दिखते हैं।"
+          }
+        }
+      }
+    },
+    "Sites: %@" : {
+      "comment" : "Kit command approval card: the websites the kit works on.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitios: %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "वेबसाइटें: %@"
           }
         }
       }
@@ -36384,6 +36957,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "खर्च सीमा पूरी"
+          }
+        }
+      }
+    },
+    "spends money" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gasta dinero"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पैसे खर्च करती है"
           }
         }
       }
@@ -37367,6 +37957,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अटके हैं, कोई बग मिला या कोई आइडिया है? जवाब पाने का सबसे तेज़ तरीका Discord है।"
+          }
+        }
+      }
+    },
+    "submits forms" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "envía formularios"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ॉर्म सबमिट करती है"
           }
         }
       }
@@ -44140,6 +44747,23 @@
         }
       }
     },
+    "uploads files" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sube archivos"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ाइलें अपलोड करती है"
+          }
+        }
+      }
+    },
     "US dollars a month" : {
       "comment" : "Spend limit sheet: amount field label.",
       "localizations" : {
@@ -44539,6 +45163,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ के लिए इस्तेमाल होती है। हर %2$@ सेटअप अपनी API की यहीं से लेता है।"
+          }
+        }
+      }
+    },
+    "uses files on your Mac" : {
+      "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "usa archivos de tu Mac"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपके Mac की फ़ाइलें इस्तेमाल करती है"
           }
         }
       }

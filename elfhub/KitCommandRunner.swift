@@ -88,6 +88,16 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     static let maximumSummaryCharacters = 600
 }
 
+/// The user's yes on the approval card for one run of a high-impact
+/// command (`KitCommandRunEffect`): which command, the kit's files as the
+/// card showed them and the exact inputs it showed. The runner runs it only
+/// while all three hold.
+nonisolated struct KitHighImpactRunApproval: Equatable, Sendable {
+    let commandReference: KitCommandReference
+    let kitFingerprint: String
+    let inputs: [String: String]
+}
+
 /// Who started a run, for the action log.
 nonisolated enum KitRunStarter: Equatable, Sendable {
     /// The user's own press on a button that runs a built-in command.
@@ -438,6 +448,7 @@ final class KitCommandRunner {
         stopSignal: KitRunStopSignal = KitRunStopSignal(),
         loadsWholePageFirst: Bool = false,
         showsPageInFront: Bool = false,
+        highImpactApproval: KitHighImpactRunApproval? = nil,
         onProgress: @escaping (String) -> Void = { _ in }
     ) async -> KitCommandResult {
         let readCommand = library.command(commandReference)
@@ -461,12 +472,15 @@ final class KitCommandRunner {
         let result = await runCommand(
             readCommand: readCommand,
             commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
-            stopSignal: stopSignal, onProgress: onProgress
+            highImpactApproval: highImpactApproval, stopSignal: stopSignal, onProgress: onProgress
         )
         // Nothing started, so nothing is counted or logged.
         if result.wasRefusedBeforeStarting { return result }
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
-        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        // A run the user allowed on its card has the card's one entry (ElfEffectApprovalGate), never a second.
+        if highImpactApproval == nil {
+            recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        }
         return result
     }
 
@@ -477,6 +491,7 @@ final class KitCommandRunner {
         inputs: [String: String],
         loadsWholePageFirst: Bool,
         showsPageInFront: Bool,
+        highImpactApproval: KitHighImpactRunApproval?,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
@@ -494,6 +509,19 @@ final class KitCommandRunner {
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
         guard missingInputNames.isEmpty else {
             return Self.refusedBeforeStarting("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+        }
+        // A command that publishes, messages, purchases, deletes or changes an account runs only with the user's yes
+        // on its card for this run: these inputs, the kit's files as the card showed them. Every caller passes here
+        // (chains, the saver's trial runs, repairs, the user's own buttons), so none runs one around the card.
+        let highImpactEffects = KitEffectInference.effects(of: command, in: kit, library: library).highImpact
+        if !highImpactEffects.isEmpty {
+            let kitFingerprintNow = try? library.contents(ofKitSlug: commandReference.kitSlug).fingerprint
+            if let reasonItMayNotRun = Self.reasonAHighImpactRunMayNotStart(
+                commandReference, kitName: kit.name, highImpactEffects: highImpactEffects,
+                inputs: inputs, kitFingerprintNow: kitFingerprintNow, approval: highImpactApproval
+            ) {
+                return Self.refusedBeforeStarting(reasonItMayNotRun)
+            }
         }
         if command.kind == .page {
             guard let pageCode = library.readScript(of: commandReference),
@@ -626,14 +654,48 @@ final class KitCommandRunner {
     }
 
     /// Counts and logs a run that wasn't a script (an agent's brief done by
-    /// the screen agent, a chain), as a script's run is.
+    /// the screen agent, a chain), as a script's run is. A run the user
+    /// allowed on its card isn't logged again (`recordsActionLogEntry`).
     func recordRunWithoutScript(
         of commandReference: KitCommandReference,
         result: KitCommandResult,
-        startedBy runStarter: KitRunStarter
+        startedBy runStarter: KitRunStarter,
+        recordsActionLogEntry: Bool = true
     ) {
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
-        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        if recordsActionLogEntry {
+            recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        }
+    }
+
+    /// Why a high-impact command may not run now, or nil when the user's yes
+    /// covers exactly this run: no yes (it's asked on the card first, by the
+    /// kit tool), other inputs than the card showed, or the kit's files
+    /// changed since (a changed or unreadable fingerprint).
+    static func reasonAHighImpactRunMayNotStart(
+        _ commandReference: KitCommandReference,
+        kitName: String,
+        highImpactEffects: [KitEffect],
+        inputs: [String: String],
+        kitFingerprintNow: String?,
+        approval: KitHighImpactRunApproval?
+    ) -> String? {
+        guard let approval else {
+            // Read by whoever called the runner (the kit tool never gets here without the card's yes; a save's trial
+            // run or a repair might): true for each of them, and never an invitation to try again.
+            return "\(commandReference) \(KitEffectInference.plainWordsList(highImpactEffects)), so it runs only after the user allows it on its card, "
+                + "every run. It wasn't run, and trying again the same way won't run it."
+        }
+        guard approval.commandReference == commandReference else {
+            return "\(commandReference) wasn't run: the user's yes on the card was for \(approval.commandReference)."
+        }
+        guard approval.inputs == inputs else {
+            return "\(commandReference) wasn't run: its inputs aren't the ones the user allowed on the card."
+        }
+        guard let kitFingerprintNow, kitFingerprintNow == approval.kitFingerprint else {
+            return "the \(kitName) kit's files changed since the card showed it, so \(commandReference) wasn't run."
+        }
+        return nil
     }
 
     // MARK: Pure helpers

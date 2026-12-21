@@ -683,12 +683,12 @@ struct KitAuditTests {
             #expect(instruction.contains(runtimeName), "\(runtimeName)")
         }
         #expect(instruction.contains("does more than its command's declared effects say"))
-        // Until elfhub asks before an effect runs, the review is told only what holds: it checks the effects against the code.
-        #expect(!instruction.contains("decide whether to let a command run"))
+        // The review checks the effects against the code, and knows what they decide: the high-impact ones ask every run.
         #expect(instruction.contains("this review checks them against its code"))
         // The menu step, by its path, is one of the screen steps it knows.
         #expect(instruction.contains("menu (an app's menu command by its path"))
         #expect(instruction.contains("logs out, locks, shuts down, restarts or sleeps the Mac"))
+        #expect(instruction.contains("publish, message, purchase, delete or account asks the user on a card before every run"))
     }
 
     // MARK: The auditor

@@ -107,6 +107,10 @@ final class ElfToolContext {
     /// (`KitToolOffer.savesWereNotAskedFor`): one that isn't kept leaves no
     /// card and tells the Elf not to mention it. False in background runs.
     var kitSavesWereNotAskedFor = false
+    /// A background run repairing a kit command: it never runs a command
+    /// whose effects ask the user every run (publish, message, purchase,
+    /// delete, account), so no repair can send, buy or delete anything.
+    var isKitRepairRun = false
     /// A hands-free turn (the only kind whose words may not authorize screen
     /// effects): like a turn after outside content, only outright words make
     /// or change a schedule, and `remember` keeps only the user's own words.

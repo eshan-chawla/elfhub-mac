@@ -97,9 +97,10 @@ nonisolated enum KitFormat: Equatable, Sendable {
     }
 }
 
-/// What a Kit Spec command says it does to the world (Kit Spec §5). Only
-/// described for now: elfhub doesn't ask by effect yet, and the check fails
-/// a kit whose code does more than its effects say.
+/// What a Kit Spec command says it does to the world (Kit Spec §5). The
+/// check fails a kit whose code does more than its effects say; elfhub adds
+/// what it finds in the code itself (KitEffectInference), and a command with
+/// a high-impact effect asks on the approval card every run (KitCommandRunEffect).
 nonisolated enum KitEffect: String, CaseIterable, Codable, Sendable {
     case read
     case navigate
@@ -153,6 +154,27 @@ nonisolated struct KitCommandInput: Equatable, Sendable {
     /// format-1 input, whose description says it.
     var isRequiredBySchema: Bool? = nil
     var valueType: KitInputValueType = .string
+    /// A Kit Spec input's schema `format` ("password", "date"…); nil for format 1.
+    var declaredFormat: String? = nil
+
+    /// A value the approval card shows masked: a Kit Spec input whose format
+    /// says password or secret, or one named like a password, passcode,
+    /// secret, token, API key, one-time code or PIN ("pin", "pin-code",
+    /// "pin_number"; never "pin-a-post"). Kit Spec says kits must not ask for
+    /// passwords; one that does is still never shown.
+    var isSecret: Bool {
+        if let declaredFormat, ["password", "secret"].contains(declaredFormat.lowercased()) { return true }
+        let nameWords = name
+            .replacingOccurrences(of: #"([a-z0-9])([A-Z])"#, with: "$1 $2", options: .regularExpression)
+            .lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+        let secretWords: Set<String> = ["password", "passwd", "passphrase", "passcode", "secret", "token", "apikey", "otp"]
+        if !Set(nameWords).isDisjoint(with: secretWords) { return true }
+        let joinedNameWords = " " + nameWords.joined(separator: " ") + " "
+        if joinedNameWords.contains(" api key ") || joinedNameWords.contains(" one time code ") { return true }
+        return [["pin"], ["pin", "code"], ["pin", "number"]].contains(nameWords)
+    }
 
     var isOptional: Bool {
         if let isRequiredBySchema { return !isRequiredBySchema }
