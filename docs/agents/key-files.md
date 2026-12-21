@@ -1447,14 +1447,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
-- **`KitRegistry.swift`** (~460 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
-  (index.json), `KitRegistryProblem`, `KitRegistryLocation` (the elfhub-kits repo, its upload page), `KitRegistryDownloading` /
-  `LiveKitRegistryDownloader`, `KitRegistryClient` (index, download checked against the entry's size and SHA-256),
-  `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each added file's SHA-256), `KitOfficialInstallResult`,
-  `KitRegistryEntryStatus`, `KitVersionOrder`, `KitOfficialInstaller` (status, add or update through the merge).
-- **`KitOfficialMerge.swift`** (~180 lines) — how an update goes in without undoing the user's work: `KitOfficialMergePlan` and
+- **`KitRegistry.swift`** (~480 lines) — elfhub's official kit registry (unsigned): `KitRegistryProblem`, `KitRegistryLocation` (the
+  elfhub-kits repo, its upload page, a package's address relative to index.json), `KitRegistryDownloading` /
+  `LiveKitRegistryDownloader`, `KitRegistryClient` (index in either format, download checked against the entry's size and
+  SHA-256 and a Kit Spec entry's copied fields), `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each
+  added file's SHA-256), `KitOfficialInstallResult`, `KitRegistryEntryStatus`, `KitOfficialInstaller` (status, add or update
+  through the merge, either kit format).
+- **`KitRegistryIndexReading.swift`** (~500 lines) — Foundation only, because `scripts/kits/kit-registry.sh` also compiles it into
+  the registry tool: `KitRegistryEntry` / `KitRegistryIndex` (elfhub's own `com.elfhub.kit-registry`, read leniently),
+  `KitRegistryIndexFormat`, `KitRegistryCopiedFields`, `KitRegistryIndexReading` (either format one entry at a time, Kit Spec's
+  `kit-registry` checked against its schema; no `url`; a package path inside the registry named after its kit; a package's
+  disagreements with its entry's copied fields) and `KitVersionOrder` (semantic versions).
+- **`KitOfficialMerge.swift`** (~195 lines) — how an update goes in without undoing the user's work: `KitOfficialMergePlan` and
   `KitOfficialMerge` (pure: parts — a command's folder or a file —, the user's changed and added parts kept, the rest taking the new
-  version, new commands like the user's own left out by slug or name).
+  version, new commands like the user's own left out by slug or name from COMMAND.md or command.json; in either format and across a
+  change from one to the other).
 - **`KitRegistryUpdater.swift`** (~190 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
   default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
   what to add or update, leaving out deleted and same-named kits; notes on what an update kept) and `KitRegistryUpdater` (the hourly
@@ -1905,8 +1912,9 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   (`--check` writes nothing and exits 1 when it would change).
 - **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are
   rebuilt.
-- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`): `index` and `check` for the
-  official kit registry repo; `registry-template/` holds that repo's first files.
+- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks` and `KitRegistryIndexReading`):
+  `--check` (a Kit Spec index against the schema's required fields) and `check` (and every package as elfhub verifies it) for the
+  official kit registry repo, `index` for a registry in elfhub's own 0.2.0 format; `registry-template/` holds that format's first files.
 - **`scripts/strings/`** — `update-string-catalog.swift`: syncs `elfhub/Localizable.xcstrings` from the `.stringsdata` the unit-test build
   writes, removes stale untranslated entries, comments uncommented literals and adds English plural variants (`--english-plurals`).
 - **`scripts/sparkle/`** — `make-appcast.swift`: writes the Sparkle `appcast.xml` for one release (run by `release.sh`).

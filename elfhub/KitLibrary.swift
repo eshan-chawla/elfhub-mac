@@ -524,8 +524,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return readDecision(isRegularFile: resourceValues?.isRegularFile == true, fileSize: resourceValues?.fileSize) == .read
     }
 
-    /// Adds an official kit's files as `kitSlug`, or puts them in place of
-    /// that kit's files when `replacingExistingKit` (an update). They're
+    /// Adds an official kit's files as `kitSlug` (with `kitMarkdown` as its
+    /// KIT.md when given; a Kit Spec kit's files go in as they are), or puts
+    /// them in place of that kit's files when `replacingExistingKit` (an
+    /// update). They're
     /// staged first like an import, with the kit's record (.official.json),
     /// so the kit is never in place without it. An update swaps the staged
     /// folder in, in one step, moves into it what filesForOfficialMerge
@@ -536,7 +538,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// and a failure before the swap leaves the kit as it was.
     func installOfficialKit(
         files kitFiles: [(path: String, data: Data)],
-        kitMarkdown: String,
+        kitMarkdown: String?,
         officialRecord: KitOfficialRecord,
         asSlug kitSlug: String,
         replacingExistingKit: Bool,

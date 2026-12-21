@@ -17,7 +17,7 @@ import Testing
 @testable import elfhub
 
 /// Serves fixed files by address and remembers every address asked for.
-private final class FakeRegistryDownloader: KitRegistryDownloading, @unchecked Sendable {
+final class FakeRegistryDownloader: KitRegistryDownloading, @unchecked Sendable {
     private let lock = NSLock()
     private var filesByAddress: [URL: Data]
     private var requestedAddresses: [URL] = []
@@ -862,6 +862,20 @@ struct KitRegistryTests {
         #expect(!KitVersionOrder.isVersion("1.0", newerThan: "1"))
         #expect(!KitVersionOrder.isVersion("1.9", newerThan: "1.10"))
         #expect(KitVersionOrder.isVersion("1.0-beta2", newerThan: "1.0-beta1"))
+        // Semantic versions: a missing part is 0, so a kit published as 1.1.0 updates one added as 1.0, and 1.0.0
+        // is 1.0 (which is why Kit Spec's LinkedIn goes out as 1.1.0).
+        #expect(KitVersionOrder.isVersion("1.1.0", newerThan: "1.0"))
+        #expect(!KitVersionOrder.isVersion("1.0.0", newerThan: "1.0") && !KitVersionOrder.isVersion("1.0", newerThan: "1.0.0"))
+        #expect(KitVersionOrder.isSameVersion("1.0.0", "1.0") && KitVersionOrder.isSameVersion("1", "1.0.0"))
+        // A pre-release comes before its release; build metadata doesn't count.
+        #expect(KitVersionOrder.isVersion("1.0.0", newerThan: "1.0.0-beta"))
+        #expect(!KitVersionOrder.isVersion("1.0.0-rc.1", newerThan: "1.0.0"))
+        #expect(KitVersionOrder.isVersion("1.0.0-alpha.1", newerThan: "1.0.0-alpha"))
+        #expect(KitVersionOrder.isVersion("1.0.0-beta", newerThan: "1.0.0-alpha.1"))
+        #expect(KitVersionOrder.isVersion("1.0.0-10", newerThan: "1.0.0-2"))
+        #expect(KitVersionOrder.isVersion("1.0.0-beta", newerThan: "1.0.0-10"))
+        #expect(KitVersionOrder.isSameVersion("1.0.0+build.7", "1.0.0"))
+        #expect(KitVersionOrder.isVersion("1.0.1+build.1", newerThan: "1.0.0+build.9"))
     }
 
     @Test func elfsLeaveBuiltInAndOfficialKitsAsTheyAre() {

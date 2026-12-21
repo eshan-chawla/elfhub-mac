@@ -38277,6 +38277,23 @@
         }
       }
     },
+    "That kit's files describe it differently than the registry lists, so it wasn't added. Try again later." : {
+      "comment" : "Settings › Kits: an official kit's kit.json disagrees with what the registry lists about it.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos de ese kit lo describen de otra forma que el registro, así que no se añadió. Vuelve a intentarlo más tarde."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "उस kit की फ़ाइलें उसे रजिस्ट्री से अलग बताती हैं, इसलिए इसे जोड़ा नहीं गया। बाद में फिर से कोशिश करें।"
+          }
+        }
+      }
+    },
     "That model isn't set up on this Mac any more, so %@'s is used." : {
       "comment" : "Shown by ElfModelAndVoiceSummarySection in ElfHubViews.swift.",
       "localizations" : {

@@ -18,18 +18,45 @@ Draws the one-colour igloo glyph (22 × 22 pt, the tallest that fits the menu ba
 
 The icon artwork is all rights reserved, not AGPL — see `brand/LICENSE.md`.
 
-## `kits/kit-registry.sh` — Index the official kit registry
+## `kits/kit-registry.sh` — Check the official kit registry as elfhub reads it
 
 ```bash
-scripts/kits/kit-registry.sh index <elfhub-kits repo>   # after reviewing kits: rewrites index.json
-scripts/kits/kit-registry.sh check <elfhub-kits repo>   # before pushing
+scripts/kits/kit-registry.sh --check <elfhub-kits repo>   # index.json against the Kit Spec schema's required fields
+scripts/kits/kit-registry.sh check <elfhub-kits repo>     # that, and every listed package as elfhub 0.3.0 verifies it
+scripts/kits/kit-registry.sh index <registry folder>      # only a registry in elfhub's own 0.2.0 format
 ```
 
-elfhub's official kits live in their own repo (`eshan-chawla/elfhub-kits`): `index.json` plus one `kits/<slug>.kit` per
-kit. elfhub reads it once a day while "Keep official kits up to date" is on (the default) and adds or updates the kits it
-lists, checking each against the size and SHA-256 in `index.json`. Kits aren't signed, so what's on `main` reaches every
-elfhub within a day: review before adding. `index` refuses a kit that changed without a new version, since elfhub updates
-by version. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and review.
+elfhub's official kits live in their own repo (`eshan-chawla/elfhub-kits`). elfhub reads its `index.json` from
+`raw.githubusercontent.com/eshan-chawla/elfhub-kits/main/` once a day while "Keep official kits up to date" is on (the
+default) and adds or updates the kits it lists. Kits aren't signed, so what's on `main` reaches every elfhub within a day:
+review before adding.
+
+elfhub reads `index.json` in either format, one entry at a time (`KitRegistryIndexReading`, which this tool compiles in
+together with `KitStaticChecks`, so the tool and the app can't drift apart):
+
+- **Kit Spec's `kit-registry`** (elfhub 0.3.0 and later; what the repo holds now): each kit at a path inside the repo
+  relative to `index.json`, named `<slug>.kit` or `<slug>-<version>.kit` (the repo uses `packages/<slug>-<version>.kit`),
+  with kit.json's fields copied beside its size and SHA-256. elfhub refuses a package whose size, SHA-256, manifest,
+  name, version or any copied field (description, kitSpec, publisher, sites, apps, effects, commands, categories)
+  disagrees with its entry, and never follows an entry's `url`. The repo's own build (`scripts/build.py` there) writes
+  this index and the packages; this tool never writes it.
+- **elfhub's own `com.elfhub.kit-registry`** (0.2.0): `index.json` and `kits/<slug>.kit`. `index` writes it exactly as
+  before and refuses a folder holding a Kit Spec index or `packages/`. 0.2.0 reads only this format at the top of the
+  repo, so it gets no updates from a Kit Spec registry (the kits it already has keep working).
+  `kits/registry-template/` holds that format's first files.
+
+`--check` reads no package: it checks the schema's required fields, their types and patterns (one of `file` and `url`,
+lowercase SHA-256, known effects) and lists the entries elfhub leaves out and why. `check` adds, for every entry, the
+package as elfhub will verify it, elfhub's blocking rules (`look at` lines are for the reviewer, not errors), and that no
+newer `<slug>-<version>.kit` sits beside the one listed. Both write nothing and exit 1 on any problem.
+
+### Publishing (the maintainer's step)
+
+1. Change the kit in `kits/<slug>/` in the elfhub-kits repo and raise `version` in its `kit.json` (elfhub updates by
+   version, semantically: `1.0.0` is `1.0`, so a kit that Macs hold as `1.0` must go out as `1.1.0` or later).
+2. Build there: `.venv/bin/python scripts/build.py` (writes `packages/<slug>-<version>.kit` and `index.json`).
+3. From this repo: `scripts/kits/kit-registry.sh check <elfhub-kits repo>`, then try the kit in elfhub.
+4. Commit the kit folder, its new package and `index.json` together, and push to `main`.
 
 ## `extension/embed-browser-extension.swift` — Embed the browser extension
 

@@ -19,6 +19,14 @@
 //      the user's own (the same name or slug, in other words): that one is
 //      left out, so the kit never holds two commands for the same job.
 //
+//  Either kit format, and an update from one to the other: a part is a
+//  whole command folder or file whatever its files are called, so an
+//  update to Kit Spec removes the KIT.md and COMMAND.md folders the user
+//  never changed (a command left as added takes the new version's
+//  command.json folder whole) and keeps, and lists, the ones they did,
+//  which then load beside the new files (kit.json wins over a kept KIT.md;
+//  a kept command folder is the user's COMMAND.md command).
+//
 //  Pure: it reads and writes nothing (KitOfficialInstaller does).
 //
 
@@ -55,9 +63,10 @@ nonisolated enum KitOfficialMerge {
         return partIdentifier.hasPrefix(commandPrefix) ? String(partIdentifier.dropFirst(commandPrefix.count)) : partIdentifier
     }
 
-    /// Words two commands are compared by: their slug and their name,
-    /// lowercased with everything but letters and digits as spaces, so
-    /// "List pending invitations" is like "list-pending-invitations".
+    /// Words two commands are compared by: their slug and their name (from
+    /// COMMAND.md or Kit Spec's command.json), lowercased with everything but
+    /// letters and digits as spaces, so "List pending invitations" is like
+    /// "list-pending-invitations".
     static func comparableNames(ofCommandPart partIdentifier: String, files: [String: Data]) -> Set<String> {
         let commandSlug = displayName(ofPart: partIdentifier)
         var comparableNames: Set<String> = [normalizedName(commandSlug)]
@@ -65,6 +74,11 @@ nonisolated enum KitOfficialMerge {
            let commandMarkdown = String(data: commandMarkdownData, encoding: .utf8),
            let command = KitCommand.parse(slug: commandSlug, commandMarkdown: commandMarkdown) {
             comparableNames.insert(normalizedName(command.name))
+        }
+        if let commandJSONData = files["\(partIdentifier)/\(KitSpecFormat.commandFileName)"],
+           let commandObject = (try? JSONSerialization.jsonObject(with: commandJSONData)) as? [String: Any],
+           let commandName = commandObject["name"] as? String {
+            comparableNames.insert(normalizedName(commandName))
         }
         comparableNames.remove("")
         return comparableNames
@@ -165,12 +179,14 @@ nonisolated enum KitOfficialMerge {
             takeRegistryVersion(of: partIdentifier)
         }
 
-        // A kit can't be without its KIT.md: the registry's, if the user
-        // deleted theirs.
-        if mergePlan.files[Kit.fileName] == nil, let registryKitMarkdown = registryFiles[Kit.fileName] {
-            mergePlan.files[Kit.fileName] = registryKitMarkdown
-            mergePlan.addedFileSHA256s[Kit.fileName] = registrySHA256s[Kit.fileName]
-            mergePlan.keptUserChanges.removeAll { $0 == Kit.fileName }
+        // A kit can't be without the file that describes it in the new
+        // version's format (kit.json for Kit Spec, else KIT.md): the
+        // registry's, if the user deleted theirs.
+        let describingFileName = registryFiles[KitSpecFormat.kitFileName] != nil ? KitSpecFormat.kitFileName : Kit.fileName
+        if mergePlan.files[describingFileName] == nil, let registryDescribingFile = registryFiles[describingFileName] {
+            mergePlan.files[describingFileName] = registryDescribingFile
+            mergePlan.addedFileSHA256s[describingFileName] = registrySHA256s[describingFileName]
+            mergePlan.keptUserChanges.removeAll { $0 == describingFileName }
         }
         mergePlan.leftOutAsSimilar.sort()
         return mergePlan

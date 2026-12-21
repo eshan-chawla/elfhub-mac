@@ -1580,8 +1580,18 @@ other events, the visibility helper only in tabs
   off the deleted list, a command the user changed kept through two updates while the rest and a new command go in (and the kit
   then checked like any other); the merge's rules part by part
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
-  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
-  and official kits; the section's labels and report sentences)
+  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number, as semantic versions
+  (1.1.0 after 1.0, 1.0.0 as 1.0, pre-releases, build metadata); Elfs leaving built-in and official kits; the section's labels and
+  report sentences)
+- `KitSpecRegistryTests` (the registry in Kit Spec's format: a `kit-registry` index read with each package at its path inside the
+  registry, never a path out of it, another kit's file or a `url`; one bad entry left out alone in either format (a 0.2.0-format entry
+  without a description or commands still read); a newer format version or neither format refused; a package refused when its
+  kit.json disagrees with any field its entry copies (sets in any order agree; an entry with only the required fields; a 0.2.0-format
+  package listed as Kit Spec); a Kit Spec kit added as official exactly as published, only the index and its package asked for; its
+  update keeping a command the user changed; a 0.2.0-format official kit updated to Kit Spec only when its version goes up (1.0.0
+  doesn't, 1.1.0 does) with nothing of the old format left; a format change keeping and listing the user's changed KIT.md and
+  command while kit.json and the new commands load; the merge comparing command.json names and putting back a deleted kit.json;
+  Kit Spec's effects matching `KitEffect`)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, a script naming elfhub's own
   data (its data folder, also in Python or AppleScript, a `com.elfhub.` id, a kit's records) or climbing three `/..` out of its kit
   (from `$ELFHUB_COMMAND_FOLDER` or the script's folder by any common `dirname`) blocked (once a line, beside "writes outside the kit")

@@ -3266,12 +3266,26 @@
     from `raw.githubusercontent.com/eshan-chawla/elfhub-kits/main/` (`KitRegistryLocation`) once a day while "Keep official kits up to
     date" is on (`KitRegistryUpdateSettings`, on by default) and when the user presses Browse (or Check again), Add or Update;
     `CompanionManager.kitRegistryClient` and `kitRegistryUpdater` are nil in the unit-test host. Kits aren't signed: whatever is on the
-    repo's main branch is official. `KitRegistryClient.fetchIndex` reads `index.json` (`KitRegistryIndex`, `com.elfhub.kit-registry`
-    version 1, at most 1 MB) and keeps only entries with a slug, the file `kits/<slug>.kit`, a size within the .kit limit, a SHA-256, a
-    version, and no earlier entry with the same slug. `downloadVerifiedPackage` downloads that file (`LiveKitRegistryDownloader`: HTTPS
+    repo's main branch is official. `KitRegistryClient.fetchIndex` reads `index.json` (at most 1 MB) in either format
+    (`KitRegistryIndexReading`, Foundation only and compiled into the registry tool too): Kit Spec's `kit-registry` (what the
+    repo holds since 0.3.0; Kit Spec's registry.md names the file) or elfhub's own `com.elfhub.kit-registry` (0.2.0's), both
+    version 1 (a newer version: `madeByANewerElfhub`), decoded one entry at a time so an incomplete entry drops only itself
+    (a 0.2.0-format entry without a description or commands still reads). A Kit Spec entry needs the schema's slug, name,
+    version (MAJOR.MINOR[.PATCH]), size, lowercase SHA-256 and exactly one of `file` and `url`; an entry giving `url` is left
+    out (an index may only point inside its own repo), and `file` must be a plain relative path of at most four parts naming
+    `<slug>.kit` or `<slug>-<version>.kit` (the repo's `packages/<slug>-<version>.kit`); its copied fields (description,
+    kitSpec, publisher, sites, apps, effects, commands, categories) are kept as listed (`KitRegistryCopiedFields`). A
+    0.2.0-format entry's file must be `kits/<slug>.kit`. Then entries need a slug, a size within the .kit limit, a SHA-256, a
+    version and no earlier entry with the same slug. `downloadVerifiedPackage` downloads the file
+    (`KitRegistryLocation.packageURL(for:)`, relative to `index.json`; `LiveKitRegistryDownloader`: HTTPS
     GET, ephemeral session, no cookies or cache, stopped past the limit) and checks, before anything is written: its size and SHA-256
-    against the entry, every .kit check (`KitPackage.validate`), and that its manifest names the same slug and version.
-    `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug or, when another kit has it, a
+    against the entry, every .kit check (`KitPackage.validate`), that its manifest names the same slug and version and, for a
+    Kit Spec entry, that it holds a kit.json agreeing with every field the entry gives
+    (`KitRegistryIndexReading.fieldsThePackageDisagreesWith`: name, version, description when kit.json has one, kitSpec and
+    the publisher's given fields exactly; sites, apps, effects and categories as sets; commands with the command folders
+    holding a command.json), else `packageDisagreesWithItsEntry`.
+    `KitOfficialInstaller.install` adds it (a format-1 kit with KIT.md's source set to official, a Kit Spec kit's files exactly as
+    published; the source is `.official.json`'s either way), under the registry slug or, when another kit has it, a
     free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged with its `.official.json`,
     swapped in one step (`swapInStagedKitFolder`: `replaceItemAt`, or the two moves it stands for if that fails with both folders as
     they were; if it stops part way, the earlier folder is moved from where it was left back to the kit's place if that's empty, else
@@ -3283,10 +3297,16 @@
     part is one command's folder or one other file): a part left as added takes the new version (or goes, if the new version dropped
     it); a part the user changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next
     update compares it with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is
-    added unless it's a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's
+    added unless it's a command like one of the user's own (the same slug or name from COMMAND.md or command.json, compared as
+    words), which is left out; the kit keeps the file describing it in the new version's format (kit.json, else KIT.md), the
+    registry's if the user deleted theirs. An update that changes the format (0.2.0's KIT.md/COMMAND.md kit to Kit Spec)
+    works part by part the same way: every old-format part the user never changed goes (a command left as added takes the
+    new command.json folder whole), and a part they changed stays and is listed (a kept KIT.md is no longer read, since
+    kit.json wins; a kept command folder loads as their COMMAND.md command beside the new ones). The record's
     fingerprint is the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check
     other kits get before it runs; Settings says what was kept or left out (`KitOfficialInstallResult`,
-    `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: numeric parts) or Added.
+    `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: semantic versions, a
+    missing part 0 so `1.0.0` is `1.0` and `1.1.0` is newer, a pre-release before its release, build metadata ignored) or Added.
     The daily update (`KitRegistryUpdater`, started in `CompanionManager.start`: 30 s after launch, then a look every hour whether a
     day has passed; turning the switch on looks at once; Update now checks at once, switch on or off) reads the index and, by
     `KitRegistryUpdatePlanning.plannedChanges`, adds every kit not added yet unless the user deleted it (`KitLibrary.moveKitToTrash`
@@ -3294,9 +3314,11 @@
     one with a newer version (merged as above). A check counts whether or not GitHub answered, so the registry is asked at most once a
     day; Settings shows when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
-    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
-    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/`
-    holds the repo's first files.
+    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` and `KitRegistryIndexReading` into `kit-registry.swift`)
+    checks a Kit Spec `index.json` against the schema's required fields (`--check`) and every listed package as elfhub
+    verifies it, with the blocking rules (`check`); the elfhub-kits repo's own build writes that index. `index` still writes a
+    0.2.0-format `index.json` byte for byte as before and refuses a Kit Spec registry; `scripts/kits/registry-template/` holds
+    that format's first files.
   - **Which kit tools a turn offers** (`KitToolOffer`, from `KitsForTurn.offer(for:)` with a `KitToolAsker`): decided once when a turn
     or a background run begins and kept for all its rounds (a tool added or dropped between rounds would change the cached prefix of a
     request that only grows). `kit`: at least one kit in use. `inspect_page`: action mode on and the extension connected
