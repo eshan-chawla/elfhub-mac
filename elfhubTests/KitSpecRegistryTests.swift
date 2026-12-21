@@ -340,6 +340,29 @@ struct KitSpecRegistryTests {
             == "That kit's files describe it differently than the registry lists, so it wasn't added. Try again later.")
     }
 
+    /// registry.md: an entry's copied field must be kit.json's. A description listed for a kit.json without one is no copy.
+    @Test func anEntryDescribingAKitWhoseKitJSONHasNoDescriptionIsRefused() throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        var kitFiles = Self.specLinkedInFiles(version: "1.1.0")
+        let kitJSONText = try #require(kitFiles["kit.json"])
+        var kitObject = try #require(try JSONSerialization.jsonObject(with: Data(kitJSONText.utf8)) as? [String: Any])
+        kitObject["description"] = nil
+        kitFiles["kit.json"] = String(decoding: try JSONSerialization.data(withJSONObject: kitObject, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
+        let publishedPackage = try Self.packageData(kitFiles: kitFiles, into: workspace.publisherLibrary)
+        let entryObject = Self.specEntryObject(version: "1.1.0", packageData: publishedPackage)
+        #expect(entryObject["description"] != nil)
+        let registryEntry = try #require(try KitRegistryClient.entries(fromIndexData: try Self.specIndexData([entryObject])).first)
+        #expect(throws: KitRegistryProblem.packageDisagreesWithItsEntry) {
+            try KitRegistryClient.verifiedPackage(packageData: publishedPackage, registryEntry: registryEntry)
+        }
+        // Without a description in the entry either, the two agree.
+        var undescribedEntry = entryObject
+        undescribedEntry["description"] = nil
+        let undescribedRegistryEntry = try #require(try KitRegistryClient.entries(fromIndexData: try Self.specIndexData([undescribedEntry])).first)
+        #expect(try KitRegistryClient.verifiedPackage(packageData: publishedPackage, registryEntry: undescribedRegistryEntry).registryEntry.version == "1.1.0")
+    }
+
     // MARK: Adding and updating
 
     @Test func aKitSpecKitIsAddedAsOfficialExactlyAsPublished() async throws {

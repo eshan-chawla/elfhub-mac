@@ -353,8 +353,8 @@ nonisolated enum KitRegistryIndexReading {
 
         if (kitObject["name"] as? String) != registryEntry.name { disagreements.append("name") }
         if (kitObject["version"] as? String) != registryEntry.version { disagreements.append("version") }
-        if let listedDescription = copiedFields.description, let kitDescription = kitObject["description"] as? String,
-           kitDescription != listedDescription {
+        // registry.md: a copied field is kit.json's, so a description listed for a kit.json without one disagrees too.
+        if let listedDescription = copiedFields.description, (kitObject["description"] as? String) != listedDescription {
             disagreements.append("description")
         }
         if let listedKitSpec = copiedFields.kitSpec, (kitObject["kitSpec"] as? String) != listedKitSpec {
