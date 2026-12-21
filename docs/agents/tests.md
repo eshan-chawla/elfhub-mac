@@ -1148,10 +1148,12 @@ One entry per test file, with what it covers.
   message with files in the foreground)
 - `SQLiteDatabaseTests` (every value kind bound and read back, empty text and blobs kept, a transaction that throws rolled back, SQL
   errors with their code and words, bindings that don't match refused, a second statement refused, in-memory databases independent,
-  user version, integrity check, a file database in WAL kept across opens, a file that isn't a database refusing to open)
+  user version, integrity check passing and failing (a body overwritten under an intact header), a file database in WAL kept across opens,
+  a file that isn't a database refusing to open, a trailing comment not counted as a second statement, real numbers read back, the busy
+  timeout, a file that can't use WAL refused)
 - `ElfStreamSchemaTests` (tables and version made once, a second migrate changes nothing, a newer elfhub's file refused and left alone,
   a file database kept, sequences never reused, one summary row, the full-text index finding words whatever the case or accents and
-  following updates and deletes)
+  following updates and deletes, a failing migration leaving no version and no tables)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply

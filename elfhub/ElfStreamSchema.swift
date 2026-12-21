@@ -25,7 +25,8 @@ nonisolated enum ElfStreamSchema {
     /// Raise this and add the upgrade step to `migrate` whenever the tables change after a release.
     static let currentVersion = 1
 
-    /// Brings `database` to `currentVersion`, all or nothing: a new database gets every table, a current one is left as it is.
+    /// Brings `database` to `currentVersion`, all or nothing: a new database gets every table, an older one each step it
+    /// is missing, a current one is left as it is.
     static func migrate(_ database: SQLiteDatabase) throws {
         let foundVersion = try database.userVersion
         guard foundVersion <= currentVersion else {
@@ -33,11 +34,16 @@ nonisolated enum ElfStreamSchema {
         }
         guard foundVersion < currentVersion else { return }
 
-        // The version number is part of the same transaction as the tables, so a failure never leaves tables with no version.
+        // Every step and the version number share one transaction, so a step that fails leaves the file exactly as it
+        // was found: never tables with no version, and never a half-upgraded layout.
         try database.inTransaction {
-            for statement in versionOneStatements {
-                try database.execute(statement)
+            if foundVersion < 1 {
+                for statement in versionOneStatements {
+                    try database.execute(statement)
+                }
             }
+            // A later release adds its step here, after raising `currentVersion`:
+            // if foundVersion < 2 { try applyVersionTwoChanges(to: database) }
             try database.setUserVersion(currentVersion)
         }
     }

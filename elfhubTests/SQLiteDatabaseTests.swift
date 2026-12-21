@@ -186,6 +186,109 @@ struct SQLiteDatabaseTests {
         #expect(try database.rows("SELECT * FROM notes").count == 1)
     }
 
+    @Test func aTrailingCommentOrBlankTailIsNotASecondStatement() throws {
+        let database = try SQLiteDatabase(location: .inMemory)
+        try makeNotesTable(in: database)
+
+        try database.execute("INSERT INTO notes (title) VALUES ('a') -- a note to the next reader")
+        try database.execute("INSERT INTO notes (title) VALUES ('b'); -- done")
+        try database.execute("INSERT INTO notes (title) VALUES ('c'); /* done */")
+        try database.execute("INSERT INTO notes (title) VALUES ('d');\n\n   \t")
+        #expect(try database.rows("SELECT * FROM notes").count == 4)
+
+        // Text after the statement that is neither blank nor a comment is still refused, parsable or not.
+        #expect(throws: SQLiteError.self) {
+            try database.execute("INSERT INTO notes (title) VALUES ('e'); nonsense that is no statement")
+        }
+        #expect(throws: SQLiteError.self) {
+            try database.execute("INSERT INTO notes (title) VALUES ('f'); -- fine\nINSERT INTO notes (title) VALUES ('g')")
+        }
+        #expect(try database.rows("SELECT * FROM notes").count == 4, "a refused text runs none of its statements")
+    }
+
+    @Test func aRowReadsItsRealNumbers() throws {
+        let database = try SQLiteDatabase(location: .inMemory)
+        try makeNotesTable(in: database)
+        try database.execute("INSERT INTO notes (note_number, title, amount) VALUES (?, ?, ?)", [.integer(1), .text("a"), .real(1_700_000_000.25)])
+        try database.execute("INSERT INTO notes (note_number, title, amount) VALUES (?, ?, ?)", [.integer(2), .text("b"), .null])
+
+        let rows = try database.rows("SELECT * FROM notes ORDER BY note_number")
+        #expect(rows[0].double("amount") == 1_700_000_000.25)
+        #expect(rows[1].double("amount") == nil, "a NULL column has no number")
+        #expect(rows[0].double("title") == nil, "text is not a number")
+        #expect(rows[0].double("no_such_column") == nil)
+    }
+
+    @Test func aRowsDuplicateColumnNamesCollapseToTheLastSoTheyMustBeAliased() throws {
+        let database = try SQLiteDatabase(location: .inMemory)
+        try makeNotesTable(in: database)
+        try database.execute("INSERT INTO notes (note_number, title) VALUES (?, ?)", [.integer(1), .text("a")])
+
+        let collapsedRow = try #require(try database.rows("SELECT note_number, note_number + 10 AS note_number FROM notes").first)
+        #expect(collapsedRow.int64("note_number") == 11, "the later column wins; the first is no longer reachable")
+        let aliasedRow = try #require(try database.rows("SELECT note_number AS first_number, note_number + 1 AS second_number FROM notes").first)
+        #expect(aliasedRow.int64("first_number") == 1)
+        #expect(aliasedRow.int64("second_number") == 2)
+    }
+
+    @Test func waitsForALockedDatabaseInsteadOfFailingAtOnce() throws {
+        let throwawayFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SQLiteDatabaseTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: throwawayFolderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: throwawayFolderURL) }
+
+        let fileDatabase = try SQLiteDatabase(location: .file(throwawayFolderURL.appendingPathComponent("test.sqlite")))
+        let memoryDatabase = try SQLiteDatabase(location: .inMemory)
+        for database in [fileDatabase, memoryDatabase] {
+            let timeoutRow = try #require(try database.rows("PRAGMA busy_timeout").first)
+            #expect(timeoutRow.int64("timeout") == SQLiteDatabase.busyTimeoutInMilliseconds)
+        }
+        #expect(SQLiteDatabase.busyTimeoutInMilliseconds == 2_000)
+    }
+
+    @Test func aFileThatCannotBeInWALModeIsRefused() throws {
+        try SQLiteDatabase.requireWriteAheadLogging(reportedJournalMode: "wal")
+        try SQLiteDatabase.requireWriteAheadLogging(reportedJournalMode: "WAL")
+
+        let refusal = #expect(throws: SQLiteError.self) {
+            try SQLiteDatabase.requireWriteAheadLogging(reportedJournalMode: "delete")
+        }
+        #expect(refusal?.message.contains("delete") == true, "it says which mode the file answered with")
+    }
+
+    @Test func aDamagedDatabaseFailsItsIntegrityCheck() throws {
+        let throwawayFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SQLiteDatabaseTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: throwawayFolderURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: throwawayFolderURL) }
+        let databaseFileURL = throwawayFolderURL.appendingPathComponent("test.sqlite")
+
+        // Many rows so the table spans several pages; closing the only connection folds the WAL into the file.
+        do {
+            let database = try SQLiteDatabase(location: .file(databaseFileURL))
+            try makeNotesTable(in: database)
+            try database.inTransaction {
+                for noteNumber in 1 ... 400 {
+                    try database.execute(
+                        "INSERT INTO notes (note_number, title) VALUES (?, ?)",
+                        [.integer(Int64(noteNumber)), .text(String(repeating: "note \(noteNumber) ", count: 20))]
+                    )
+                }
+            }
+            #expect(database.integrityCheckPasses())
+        }
+
+        // Keep the first page (the header and the schema) and overwrite everything after it.
+        let intactBytes = try Data(contentsOf: databaseFileURL)
+        #expect(intactBytes.count > 4_096 * 3)
+        var damagedBytes = intactBytes.prefix(4_096)
+        damagedBytes.append(Data(repeating: 0xA7, count: intactBytes.count - 4_096))
+        try damagedBytes.write(to: databaseFileURL)
+
+        let damagedDatabase = try SQLiteDatabase(location: .file(databaseFileURL))
+        #expect(!damagedDatabase.integrityCheckPasses())
+    }
+
     @Test func inMemoryDatabasesAreIndependent() throws {
         let firstDatabase = try SQLiteDatabase(location: .inMemory)
         let secondDatabase = try SQLiteDatabase(location: .inMemory)

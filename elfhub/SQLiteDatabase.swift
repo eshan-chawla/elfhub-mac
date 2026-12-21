@@ -41,6 +41,19 @@ nonisolated struct SQLiteRow: Sendable {
         return nil
     }
 
+    /// The column's real number, or nil when it is NULL, missing or not a number. An integer reads as its Double, because
+    /// a value SQLite stored as a whole number in a number column is still a number to the caller.
+    func double(_ column: String) -> Double? {
+        switch self[column] {
+        case let .real(realValue):
+            return realValue
+        case let .integer(integerValue):
+            return Double(integerValue)
+        default:
+            return nil
+        }
+    }
+
     /// The column's text, or nil when it is NULL, missing or not text.
     func string(_ column: String) -> String? {
         if case let .text(textValue) = self[column] { return textValue }
@@ -72,6 +85,21 @@ nonisolated final class SQLiteDatabase {
     /// SQLite copies a bound value (SQLITE_TRANSIENT), so nothing handed to a statement has to outlive the call.
     private static let copyBoundValue = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+    /// How long a statement waits for a lock another connection holds (a second elfhub on the same file, a backup tool
+    /// reading it) before it fails with "database is locked". Without it the answer is an immediate failure.
+    static let busyTimeoutInMilliseconds: Int64 = 2_000
+
+    /// A file database must really be in WAL mode: SQLite answers "delete" (or another mode) when it can't switch, for
+    /// example on a file system without shared memory, and every promise built on WAL would then be false.
+    static func requireWriteAheadLogging(reportedJournalMode: String) throws {
+        guard reportedJournalMode.lowercased() == "wal" else {
+            throw SQLiteError(
+                resultCode: SQLITE_ERROR,
+                message: "The database file can't use write-ahead logging (it answered \"\(reportedJournalMode)\")."
+            )
+        }
+    }
+
     /// Opens the database, creating a file that isn't there yet (its folder must exist). A file that isn't a SQLite
     /// database throws here, so the caller can set it aside instead of writing over it.
     init(location: SQLiteDatabaseLocation) throws {
@@ -93,15 +121,18 @@ nonisolated final class SQLiteDatabase {
             throw SQLiteError(resultCode: openResult, message: reason)
         }
 
+        sqlite3_busy_timeout(openedHandle, Int32(Self.busyTimeoutInMilliseconds))
+
         // WAL: a write never blocks on readers and a crash mid-write can't leave a half-written page behind. It is a
         // property of the file, so it is set once at open; asking for it on an in-memory database does nothing useful.
         // This is also the first read of the file, which is where "file is not a database" shows up.
         if case .file = location {
-            let walResult = sqlite3_exec(openedHandle, "PRAGMA journal_mode = WAL", nil, nil, nil)
-            guard walResult == SQLITE_OK else {
-                let reason = String(cString: sqlite3_errmsg(openedHandle))
+            do {
+                let reportedJournalMode = try Self.journalModeAfterRequestingWriteAheadLogging(of: openedHandle)
+                try Self.requireWriteAheadLogging(reportedJournalMode: reportedJournalMode)
+            } catch {
                 sqlite3_close_v2(openedHandle)
-                throw SQLiteError(resultCode: walResult, message: reason)
+                throw error
             }
         }
 
@@ -125,7 +156,8 @@ nonisolated final class SQLiteDatabase {
         }
     }
 
-    /// Runs one query and returns all its rows, in order.
+    /// Runs one query and returns all its rows, in order. Rows are read by column name, so two result columns with the
+    /// same name collapse to the later one: give each an `AS` alias when a query selects the same name twice.
     func rows(_ query: String, _ bindings: [SQLiteValue] = []) throws -> [SQLiteRow] {
         try withPreparedStatement(query, bindings) { preparedStatement in
             let columnCount = sqlite3_column_count(preparedStatement)
@@ -201,14 +233,19 @@ nonisolated final class SQLiteDatabase {
     ) throws -> T {
         var preparedStatement: OpaquePointer?
         var prepareResult: Int32 = SQLITE_OK
-        var leftoverText = ""
+        var textAfterStatementIsMoreSQL = false
         // The tail pointer SQLite hands back points into the C string, so it is only read while that string is alive.
         statementText.withCString { statementCString in
             var textAfterStatement: UnsafePointer<CChar>?
             prepareResult = sqlite3_prepare_v2(databaseHandle, statementCString, -1, &preparedStatement, &textAfterStatement)
-            if let textAfterStatement {
-                leftoverText = String(cString: textAfterStatement)
-            }
+            guard prepareResult == SQLITE_OK, let textAfterStatement else { return }
+            // SQLite prepares only the first statement of a text and leaves the rest unread, which would silently drop
+            // a second insert. Preparing the rest tells SQL from nothing: blank space, semicolons and comments prepare to
+            // no statement at all and are fine; anything else (a statement, or text that isn't one) is a mistake.
+            var statementAfterThisOne: OpaquePointer?
+            let prepareAfterResult = sqlite3_prepare_v2(databaseHandle, textAfterStatement, -1, &statementAfterThisOne, nil)
+            textAfterStatementIsMoreSQL = prepareAfterResult != SQLITE_OK || statementAfterThisOne != nil
+            sqlite3_finalize(statementAfterThisOne)
         }
         guard prepareResult == SQLITE_OK else {
             sqlite3_finalize(preparedStatement)
@@ -219,9 +256,7 @@ nonisolated final class SQLiteDatabase {
         }
         defer { sqlite3_finalize(preparedStatement) }
 
-        // SQLite prepares only the first statement of a text and leaves the rest unread, which would silently drop
-        // a second insert; refuse it. A trailing semicolon or blank space is fine.
-        guard leftoverText.trimmingCharacters(in: CharacterSet(charactersIn: "; \t\r\n")).isEmpty else {
+        guard !textAfterStatementIsMoreSQL else {
             throw SQLiteError(resultCode: SQLITE_MISUSE, message: "Only one statement can be run at a time.")
         }
 
@@ -289,6 +324,25 @@ nonisolated final class SQLiteDatabase {
         default:
             return .null
         }
+    }
+
+    /// Asks for WAL and returns the mode SQLite says the file is in afterwards. Runs on a bare handle because it happens
+    /// during `init`, before the object exists.
+    private static func journalModeAfterRequestingWriteAheadLogging(of openedHandle: OpaquePointer) throws -> String {
+        var preparedStatement: OpaquePointer?
+        let prepareResult = sqlite3_prepare_v2(openedHandle, "PRAGMA journal_mode = WAL", -1, &preparedStatement, nil)
+        defer { sqlite3_finalize(preparedStatement) }
+        guard prepareResult == SQLITE_OK, let preparedStatement else {
+            throw SQLiteError(resultCode: prepareResult, message: String(cString: sqlite3_errmsg(openedHandle)))
+        }
+        let stepResult = sqlite3_step(preparedStatement)
+        guard stepResult == SQLITE_ROW else {
+            throw SQLiteError(resultCode: stepResult, message: String(cString: sqlite3_errmsg(openedHandle)))
+        }
+        guard case let .text(reportedJournalMode) = value(inColumn: 0, of: preparedStatement) else {
+            throw SQLiteError(resultCode: SQLITE_ERROR, message: "SQLite didn't say which journal mode the file is in.")
+        }
+        return reportedJournalMode
     }
 
     private func currentError(resultCode: Int32) -> SQLiteError {

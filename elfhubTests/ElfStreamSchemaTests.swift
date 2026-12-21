@@ -82,6 +82,22 @@ struct ElfStreamSchemaTests {
         #expect(try database.userVersion == ElfStreamSchema.currentVersion + 1)
     }
 
+    @Test func aFailingMigrationLeavesNoVersionAndNoTables() throws {
+        // A database that already has a table named like one of ours, but no version: not ours to build on.
+        let database = try SQLiteDatabase(location: .inMemory)
+        try database.execute("CREATE TABLE sessions (something_else TEXT)")
+
+        #expect(throws: SQLiteError.self) {
+            try ElfStreamSchema.migrate(database)
+        }
+
+        #expect(try database.userVersion == 0, "no version was recorded")
+        let names = try tableNames(in: database)
+        #expect(!names.contains("messages"), "the table made before the failure was undone")
+        #expect(names.contains("sessions"), "what was there before is untouched")
+        #expect(try database.rows("PRAGMA table_info(sessions)").compactMap { $0.string("name") } == ["something_else"])
+    }
+
     @Test func aFileDatabaseIsMigratedOnceAndStaysInWAL() throws {
         let throwawayFolderURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("ElfStreamSchemaTests-\(UUID().uuidString)", isDirectory: true)
