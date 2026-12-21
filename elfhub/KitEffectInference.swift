@@ -29,8 +29,8 @@
 //     as one, a heredoc as the input of the command that opened it, or as
 //     commands for `sh <<EOF`): rm, rmdir, unlink, srm, shred or trash
 //     (also through xargs or find -exec, and find -delete) on a path outside
-//     its own scratch folder (anything but a plain relative path or
-//     $TMPDIR); mail, mailx, sendmail; git push, npm/yarn/pnpm publish, gh …
+//     its own scratch folder (anything but a plain relative path, $TMPDIR,
+//     /tmp, /private/tmp or a file it made with mktemp); mail, mailx, sendmail; git push, npm/yarn/pnpm publish, gh …
 //     create/comment (publish) and delete; curl -X DELETE; an osascript whose
 //     words say send or delete;
 //   - an agent command's brief and description, by the same words.
@@ -465,14 +465,29 @@ nonisolated enum KitEffectInference {
 
     private static func inferredFromScript(_ script: String, readsScreenSteps: Bool) -> [KitInferredEffect] {
         var inferredEffects: [KitInferredEffect] = []
+        let scratchVariableNames = variablesHoldingATemporaryFile(inScript: script)
         for commandWords in shellCommands(inScript: script) {
             if readsScreenSteps, let actStepWords = actStepWords(commandWords) {
                 inferredEffects += inferredFromScreenStep(actStepWords)
                 continue
             }
-            inferredEffects += inferredFromShellCommand(commandWords)
+            inferredEffects += inferredFromShellCommand(commandWords, scratchVariableNames: scratchVariableNames)
         }
         return inferredEffects
+    }
+
+    private static let temporaryFileAssignmentExpression = try! NSRegularExpression(
+        pattern: #"(?:^|[\s;&|(])(?:local\s+|export\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)="?(?:\$\(\s*|`\s*)mktemp\b"#,
+        options: [.anchorsMatchLines]
+    )
+
+    /// Variables the script set from mktemp (`TMP=$(mktemp)`): the files and
+    /// folders they name are the script's own to remove.
+    private static func variablesHoldingATemporaryFile(inScript script: String) -> Set<String> {
+        let wholeRange = NSRange(script.startIndex..., in: script)
+        return Set(temporaryFileAssignmentExpression.matches(in: script, range: wholeRange).compactMap { assignmentMatch in
+            Range(assignmentMatch.range(at: 1), in: script).map { String(script[$0]) }
+        })
     }
 
     /// Programs whose heredoc is a script of their own, read as the script's commands.
@@ -675,22 +690,30 @@ nonisolated enum KitEffectInference {
         return operandWords
     }
 
-    /// A path inside the run's own scratch folder: a plain relative path
-    /// (the script runs in a folder made for the run), or one in $TMPDIR.
-    private static func isInsideTheScratchFolder(_ pathWord: String) -> Bool {
-        if pathWord.hasPrefix("$TMPDIR") || pathWord.hasPrefix("${TMPDIR}") { return !pathWord.contains("..") }
-        guard !pathWord.isEmpty, !pathWord.hasPrefix("/"), !pathWord.hasPrefix("~"), !pathWord.hasPrefix("$") else { return false }
-        return !pathWord.split(separator: "/").contains("..")
+    /// A path the script may clean up: a plain relative path (the script
+    /// runs in a folder made for the run), one in $TMPDIR, /tmp or
+    /// /private/tmp, or a file or folder it made with mktemp — never one
+    /// that climbs out with "..".
+    private static func isInsideTheScratchFolder(_ pathWord: String, scratchVariableNames: Set<String>) -> Bool {
+        guard !pathWord.isEmpty, !pathWord.split(separator: "/").contains("..") else { return false }
+        let temporaryFolderPrefixes = ["$TMPDIR", "${TMPDIR}", "/tmp/", "/private/tmp/"]
+            + scratchVariableNames.flatMap { ["$\($0)", "${\($0)}"] }
+        for temporaryFolderPrefix in temporaryFolderPrefixes where pathWord.hasPrefix(temporaryFolderPrefix) {
+            let restOfPath = pathWord.dropFirst(temporaryFolderPrefix.count)
+            // "$TMPFILE" isn't "$TMP" followed by more: only the end, or a slash after a variable, counts.
+            if temporaryFolderPrefix.hasSuffix("/") || restOfPath.isEmpty || restOfPath.hasPrefix("/") { return true }
+        }
+        return !pathWord.hasPrefix("/") && !pathWord.hasPrefix("~") && !pathWord.hasPrefix("$")
     }
 
-    private static func inferredFromShellCommand(_ commandWords: [String]) -> [KitInferredEffect] {
+    private static func inferredFromShellCommand(_ commandWords: [String], scratchVariableNames: Set<String>) -> [KitInferredEffect] {
         guard let firstWord = commandWords.first else { return [] }
         let name = commandName(firstWord)
         let argumentWords = commandWords.dropFirst()
 
         if fileRemovingCommandNames.contains(name) {
             let pathWords = operands(argumentWords)
-            guard pathWords.contains(where: { !isInsideTheScratchFolder($0) }) else { return [] }
+            guard pathWords.contains(where: { !isInsideTheScratchFolder($0, scratchVariableNames: scratchVariableNames) }) else { return [] }
             return [KitInferredEffect(effect: .delete, rule: .scriptRemovesFilesOutsideItsScratchFolder, evidence: name)]
         }
         if name == "find" {
@@ -699,7 +722,7 @@ nonisolated enum KitEffectInference {
                 || zip(argumentWords, argumentWords.dropFirst()).contains { optionWord, nextWord in
                     ["-exec", "-execdir", "-ok", "-okdir"].contains(optionWord) && fileRemovingCommandNames.contains(commandName(nextWord))
                 }
-            guard deletesWhatItFinds, searchRoots.isEmpty || searchRoots.contains(where: { !isInsideTheScratchFolder($0) }) else { return [] }
+            guard deletesWhatItFinds, searchRoots.isEmpty || searchRoots.contains(where: { !isInsideTheScratchFolder($0, scratchVariableNames: scratchVariableNames) }) else { return [] }
             return [KitInferredEffect(effect: .delete, rule: .scriptRemovesFilesOutsideItsScratchFolder, evidence: "find")]
         }
         if mailSendingCommandNames.contains(name) {

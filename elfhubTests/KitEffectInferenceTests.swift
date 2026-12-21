@@ -126,6 +126,15 @@ struct KitEffectInferenceTests {
         #expect(Self.inferred(.screen, code: "\"$ELFHUB_ACT\" click --app com.apple.mail \\\n  --role AXButton \\\n  --title \"Send\"\n") == [.message])
     }
 
+    @Test func filesTheScriptMadeForItselfAreItsToRemove() {
+        #expect(Self.inferred(.terminal, code: "TMP=$(mktemp)\necho hi > \"$TMP\"\nrm -f \"$TMP\"\n").isEmpty)
+        #expect(Self.inferred(.terminal, code: "WORK=`mktemp -d`\nrm -rf \"${WORK}/parts\"\n").isEmpty)
+        #expect(Self.inferred(.terminal, code: "rm -f /tmp/elfhub-x.txt\nrm -rf /private/tmp/elfhub-y\nrm -f \"$TMPDIR/z\"\n").isEmpty)
+        // Another variable, or climbing out of /tmp, is still a delete.
+        #expect(Self.inferred(.terminal, code: "TMP=$(mktemp)\nrm -f \"$OTHER\"\n") == [.delete])
+        #expect(Self.inferred(.terminal, code: "rm -rf /tmp/../Users/me\n") == [.delete])
+    }
+
     @Test func aScriptWhoseWordsOnlyMentionSuchThingsHasNone() {
         // Its own scratch folder (the run's working folder) and $TMPDIR are its to clean.
         #expect(Self.inferred(.terminal, code: "rm -f out.txt\nrm -rf \"$TMPDIR/elfhub-x\"\n").isEmpty)
