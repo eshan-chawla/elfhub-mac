@@ -1146,6 +1146,12 @@ One entry per test file, with what it covers.
   to 80 characters with its extension and labelled as a file name (in the message, the image label and the history), a drop's files gathered in order and taken together with every file left out named, the
   turn's `.attachment` mark and the task `assign_task` hands out carries it, a side Elf keeps a
   message with files in the foreground)
+- `SQLiteDatabaseTests` (every value kind bound and read back, empty text and blobs kept, a transaction that throws rolled back, SQL
+  errors with their code and words, bindings that don't match refused, a second statement refused, in-memory databases independent,
+  user version, integrity check, a file database in WAL kept across opens, a file that isn't a database refusing to open)
+- `ElfStreamSchemaTests` (tables and version made once, a second migrate changes nothing, a newer elfhub's file refused and left alone,
+  a file database kept, sequences never reused, one summary row, the full-text index finding words whatever the case or accents and
+  following updates and deletes)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply

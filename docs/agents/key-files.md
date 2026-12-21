@@ -218,6 +218,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
   (`Lessons/<conversation id>/<lesson id>/`, in memory while "Save chats" is off; size for the total cap; removed with the chat);
   a question's `attachments` and their `ChatAttachmentStore`.
+- **`SQLiteDatabase.swift`** (~300 lines) — The small read-write layer over the system's SQLite (C API, no package) under the Elf
+  streams: `SQLiteValue`, `SQLiteRow` (read by column name), `SQLiteDatabaseLocation` (file, WAL, or in memory), `SQLiteError`,
+  `SQLiteDatabase` (not thread safe: one owning actor; statements bound by position and always finalized, one statement at a time,
+  `inTransaction` rolls back when its work throws, the file header's `userVersion`, `integrityCheckPasses`). Messages' read-only
+  reader in `ContactsAndMessagesSources.swift` is separate.
+- **`ElfStreamSchema.swift`** (~120 lines) — The tables of an Elf's stream database: `messages` (`sequence` never reused), `sessions`,
+  `summary` (one row), `messages_fts` (FTS5 over `messages.text`, case and accents ignored, kept by triggers), and
+  `ElfStreamSchema.migrate` (creates them in a new database, nothing to a current one; `ElfStreamSchemaError` for a newer elfhub's file).
 - **`ChatAttachment.swift`** (~445 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
   system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
   names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),
