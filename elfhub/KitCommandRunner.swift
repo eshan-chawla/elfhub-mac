@@ -681,8 +681,10 @@ final class KitCommandRunner {
         approval: KitHighImpactRunApproval?
     ) -> String? {
         guard let approval else {
+            // Read by whoever called the runner (the kit tool never gets here without the card's yes; a save's trial
+            // run or a repair might): true for each of them, and never an invitation to try again.
             return "\(commandReference) \(KitEffectInference.plainWordsList(highImpactEffects)), so it runs only after the user allows it on its card, "
-                + "every run: run it with the kit tool while the user is here."
+                + "every run. It wasn't run, and trying again the same way won't run it."
         }
         guard approval.commandReference == commandReference else {
             return "\(commandReference) wasn't run: the user's yes on the card was for \(approval.commandReference)."

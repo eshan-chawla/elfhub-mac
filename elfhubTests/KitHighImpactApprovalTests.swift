@@ -305,6 +305,9 @@ struct KitHighImpactApprovalTests {
         #expect(unapproved.outcome == .failed)
         #expect(unapproved.wasRefusedBeforeStarting)
         #expect(unapproved.summary.contains("only after the user allows it on its card"))
+        // True for every caller (a save's trial run included): it says it wasn't run and won't be by trying again.
+        #expect(unapproved.summary.contains("It wasn't run, and trying again the same way won't run it."))
+        #expect(!unapproved.summary.contains("run it with the kit tool"))
 
         let fingerprint = try fixture.library.contents(ofKitSlug: "messenger").fingerprint
         let otherInputs = await fixture.runner.run(
