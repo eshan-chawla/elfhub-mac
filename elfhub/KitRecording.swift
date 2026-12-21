@@ -81,13 +81,13 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
     /// checked against its role; nil when none would find it again.
     var locator: KitElementLocator? {
         if let domIdentifier, !domIdentifier.isEmpty {
-            // Found by the id alone (`AccessibilityElementMatching` looks no further); its role and name go with it so
-            // the script says what the control is, which a command's effects are read from (a Send or Delete button).
-            return KitElementLocator(
-                domIdentifier: domIdentifier,
-                role: role.flatMap { $0.isEmpty ? nil : $0 },
-                title: name.flatMap { $0.isEmpty ? nil : $0 }
-            )
+            // Found by the id alone (`AccessibilityElementMatching` looks no further). A control's role and name go with
+            // it so the script says what it is, which a command's effects are read from (a Send or Delete button); a
+            // row's, link's, cell's or text's name is content (a contact, a thread), never written into a script.
+            guard let role, Self.controlRolesNamedByTheirLabels.contains(role) else {
+                return KitElementLocator(domIdentifier: domIdentifier)
+            }
+            return KitElementLocator(domIdentifier: domIdentifier, role: role, title: name.flatMap { $0.isEmpty ? nil : $0 })
         }
         if let role, !role.isEmpty, let name, !name.isEmpty {
             // Where the control was, so of several with this name the same one is found again.
@@ -98,6 +98,12 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
         }
         return nil
     }
+
+    /// Roles whose names are labels, not content: buttons, menu items, checkboxes, radio buttons and tabs, pop-ups.
+    static let controlRolesNamedByTheirLabels: Set<String> = [
+        "AXButton", "AXMenuItem", "AXMenuBarItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTab",
+        "AXDisclosureTriangle",
+    ]
 
     /// The locator as it finds the control, without where it was: two
     /// same-named controls at different spots are found "the same way".
@@ -383,6 +389,9 @@ nonisolated struct KitCommandDraft: Equatable, Sendable {
     /// Apps it worked in that aren't browsers (a browser's pages are sites).
     var applicationBundleIdentifiers: [String]
     var websiteHosts: [String]
+    /// What a recording's controls' names say it does, whether or not the name is in the script
+    /// (`KitCommandWriter.effectsOfRecordedSteps`).
+    var effectsOfRecordedSteps: [KitEffect] = []
 }
 
 nonisolated enum KitCommandWriterProblem: Error, Equatable, Sendable {
@@ -415,6 +424,53 @@ nonisolated enum KitCommandWriter {
     /// A paste whose text the recording doesn't hold: after a copy or cut, or of what the clipboard had before the run.
     /// Typed again it would be stale text, and pressed again it would paste whatever the user's clipboard holds then.
     static let pasteOfUnknownClipboardDescription = "pasting text the recording doesn't hold (copied or cut on screen, or already on the clipboard)"
+    static let menuTitleWithTypedTextDescription = "a menu command named after text the run typed (written into the script, it would keep this time's text)"
+
+    /// Typed text shorter than this ("1", "ok") is too common to tell inside a longer menu title.
+    static let shortestTypedTextFoundInsideATitle = 3
+
+    /// A menu step whose title is, or holds, text the run typed or an input's value can't be written: a title equal to
+    /// an input's value is that input (`KitShell.menuTitleArgument`), any other is unrepeatable, never literal text.
+    static func withMenuTitlesHoldingTypedTextUnrepeatable(_ recordedSteps: [KitRecordedStep], inputs: [KitSaveInput]) -> [KitRecordedStep] {
+        func compared(_ text: String) -> String { oneLine(text).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let inputValues = Set(inputs.map { compared($0.valueThisTime) }.filter { !$0.isEmpty })
+        var typedTexts = inputValues
+        for recordedStep in recordedSteps {
+            if case let .type(text, _, _) = recordedStep, !compared(text).isEmpty { typedTexts.insert(compared(text)) }
+        }
+        return recordedSteps.map { recordedStep in
+            guard case let .menuCommand(path, _) = recordedStep else { return recordedStep }
+            let holdsTypedText = path.contains { title in
+                let comparedTitle = compared(title)
+                guard !inputValues.contains(comparedTitle) else { return false }
+                return typedTexts.contains { typedText in
+                    comparedTitle == typedText || (typedText.count >= shortestTypedTextFoundInsideATitle && comparedTitle.contains(typedText))
+                }
+            }
+            return holdsTypedText ? .unrepeatable(menuTitleWithTypedTextDescription) : recordedStep
+        }
+    }
+
+    /// What the recorded controls' and menu items' own names say the command does (a link named Delete found by its
+    /// id, whose name isn't written into the script): a Kit Spec command declares them.
+    static func effectsOfRecordedSteps(_ recordedSteps: [KitRecordedStep]) -> [KitEffect] {
+        var namedTexts: [String] = []
+        for recordedStep in recordedSteps {
+            switch recordedStep {
+            case let .click(target, _), let .hover(target):
+                if let name = target.name { namedTexts.append(name) }
+            case let .drag(from: startTarget, onto: dropTarget, _):
+                namedTexts += [startTarget.name, dropTarget?.name].compactMap { $0 }
+            case let .menuCommand(path, _):
+                namedTexts += path
+            default:
+                continue
+            }
+        }
+        return KitEffect.ordered(Array(namedTexts.reduce(into: Set<KitEffect>()) { effects, namedText in
+            effects.formUnion(KitDeclaredEffects.effects(ofControlTitle: namedText))
+        }))
+    }
 
     /// The steps with each paste (⌘V and the other paste keys) of text the run itself put on the clipboard written as
     /// typing that text, so the text becomes an input like any typed text and the script never holds it. The clipboard
@@ -462,7 +518,7 @@ nonisolated enum KitCommandWriter {
         doneWhen: String,
         recordedOn recordingDate: Date
     ) -> Result<KitCommandDraft, KitCommandWriterProblem> {
-        let recordedSteps = withClipboardPastesAsTyping(stepsAsRecorded)
+        let recordedSteps = withMenuTitlesHoldingTypedTextUnrepeatable(withClipboardPastesAsTyping(stepsAsRecorded), inputs: saveRequest.inputs)
         guard !recordedSteps.isEmpty else { return .failure(.nothingToSave) }
         for (stepIndex, recordedStep) in recordedSteps.enumerated() {
             if case let .unrepeatable(description) = recordedStep {
@@ -609,7 +665,8 @@ nonisolated enum KitCommandWriter {
             command: command,
             script: scriptLines.joined(separator: "\n") + "\n",
             applicationBundleIdentifiers: applicationBundleIdentifiers,
-            websiteHosts: websiteHosts
+            websiteHosts: websiteHosts,
+            effectsOfRecordedSteps: effectsOfRecordedSteps(recordedSteps)
         ))
     }
 

@@ -97,6 +97,12 @@ final class KitCommandSaver {
         return nil
     }
 
+    /// Why a command whose recording clicked something that sends, deletes or buys, found by an id that doesn't say so,
+    /// isn't saved into a kit in elfhub's own format.
+    static func unstatedHighImpactEffectReason(_ effects: [KitEffect]) -> String {
+        "it clicks something that \(KitEffectInference.plainWordsList(effects)) by an id that doesn't say so, and a kit in elfhub's own format can't declare it, so its runs wouldn't ask first."
+    }
+
     /// Why a screen command on a site isn't saved into a Kit Spec kit: Kit Spec's screen commands name the app they act
     /// in, and a browser is never a kit's app.
     static func siteScreenCommandInAKitSpecKitReason(kitName: String) -> String {
@@ -207,6 +213,16 @@ final class KitCommandSaver {
         if writesKitSpec, draft.command.kind == .page, draft.command.pageAddress.lowercased().hasPrefix("http://") {
             return .notSaved(reason: "the \(kit.name) kit is in the Kit Spec format, whose page commands open https addresses only.")
         }
+        // A control found by its id whose name isn't in the script (a link or row named Delete) is known by the
+        // recording alone: a Kit Spec command declares it, and elfhub's format 1, which declares nothing, can't keep it
+        // (its first run wouldn't ask).
+        let highImpactEffectsOnlyTheRecordingNames = KitEffect.ordered(draft.effectsOfRecordedSteps.filter { recordedEffect in
+            KitEffect.highImpactEffects.contains(recordedEffect)
+                && !KitEffectInference.effects(of: draft.command, code: draft.script).highImpact.contains(recordedEffect)
+        })
+        if !writesKitSpec, !highImpactEffectsOnlyTheRecordingNames.isEmpty {
+            return .notSaved(reason: Self.unstatedHighImpactEffectReason(highImpactEffectsOnlyTheRecordingNames))
+        }
         if writesKitSpec, draft.command.kind == .screen, draft.command.applicationIdentifier.isEmpty,
            Self.firstApplicationActedIn(script: draft.script) == nil {
             return .notSaved(reason: Self.siteScreenCommandInAKitSpecKitReason(kitName: kit.name))
@@ -250,7 +266,9 @@ final class KitCommandSaver {
         var specFilesToWrite: (commandJSON: Data?, kitJSON: Data, skillMarkdown: String)?
         if writesKitSpec {
             commandToWrite.format = .kitSpec(version: KitSpecWriter.specVersion)
-            commandToWrite.effects = KitDeclaredEffects.effects(of: commandToWrite, code: draft.script)
+            commandToWrite.effects = KitEffect.ordered(Array(
+                Set(KitDeclaredEffects.effects(of: commandToWrite, code: draft.script)).union(draft.effectsOfRecordedSteps)
+            ))
             if commandToWrite.kind == .screen, commandToWrite.applicationIdentifier.isEmpty,
                let actingApplication = Self.firstApplicationActedIn(script: draft.script) {
                 commandToWrite.applicationIdentifier = actingApplication

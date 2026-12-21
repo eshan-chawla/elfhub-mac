@@ -165,6 +165,48 @@ struct KitRecordingTests {
         }
     }
 
+    /// A menu title made of what the run typed (a note's title in Window, a document named after the text) is never
+    /// written into a script: it is the input whose value it is, or the recording can't be repeated.
+    @Test func aMenuTitleHoldingTypedTextIsNeverWrittenLiterally() throws {
+        let typedThenChosen: [KitRecordedStep] = [
+            .openApplication(bundleIdentifier: Self.notes),
+            .type(text: "Groceries", applicationBundleIdentifier: Self.notes, fieldName: "Title"),
+            .menuCommand(path: ["Window", "Groceries — Notes"], applicationBundleIdentifier: Self.notes),
+        ]
+        let request = KitSaveRequest(kitName: nil, commandName: "find note", description: "", inputs: [])
+        guard case let .failure(.unrepeatableStep(stepNumber, description)) = KitCommandWriter.screenCommand(
+            from: typedThenChosen, saveRequest: request, doneWhen: "", recordedOn: Date()
+        ) else {
+            Issue.record("a menu title holding typed text was written into the script")
+            return
+        }
+        #expect(stepNumber == 3)
+        #expect(description == KitCommandWriter.menuTitleWithTypedTextDescription)
+        #expect(!description.contains("Groceries"))
+
+        // Equal to typed text that isn't one of the inputs: the same.
+        let equalToTyped = typedThenChosen.prefix(2) + [.menuCommand(path: ["Window", "groceries"], applicationBundleIdentifier: Self.notes)]
+        guard case .failure(.unrepeatableStep) = KitCommandWriter.screenCommand(from: Array(equalToTyped), saveRequest: request, doneWhen: "", recordedOn: Date()) else {
+            Issue.record("a menu title equal to typed text was written into the script")
+            return
+        }
+        // Equal to an input's value: that input.
+        let withInput = KitSaveRequest(kitName: nil, commandName: "find note", description: "", inputs: [
+            KitSaveInput(name: "note", description: "the note", valueThisTime: "Groceries"),
+        ])
+        let draft = try KitCommandWriter.screenCommand(from: Array(equalToTyped), saveRequest: withInput, doneWhen: "", recordedOn: Date()).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Window' \"$ELFHUB_INPUT_NOTE\"\n"))
+        #expect(!script.lowercased().contains("groceries"))
+        // Short typed text ("1", "ok") doesn't make every title holding it unrepeatable.
+        let shortTyping: [KitRecordedStep] = [
+            .openApplication(bundleIdentifier: Self.notes),
+            .type(text: "1", applicationBundleIdentifier: Self.notes, fieldName: nil),
+            .menuCommand(path: ["Format", "Heading 1"], applicationBundleIdentifier: Self.notes),
+        ]
+        #expect((try? KitCommandWriter.screenCommand(from: shortTyping, saveRequest: request, doneWhen: "", recordedOn: Date()).get()) != nil)
+    }
+
     @Test func aMenuPasteOfTheRunsClipboardTextIsWrittenAsTyping() throws {
         let draft = try KitCommandWriter.screenCommand(
             from: [
@@ -193,6 +235,33 @@ struct KitRecordingTests {
         let request = try Self.parsedRequest(fromActLine: clickLine)
         #expect(request.locator?.domIdentifier == "send-btn")
         #expect(request.locator?.title == "Send")
+    }
+
+    /// Only a control's role and name go beside its DOM id (buttons, menu items, checkboxes, tabs: their names are
+    /// labels). A row, link, cell or text found by its id is written by the id alone, so a contact's or a thread's name
+    /// never lands in a script; what clicking it does still reaches the command's declared effects.
+    @Test func aRowOrLinkFoundByItsIdKeepsItsNameOutOfTheScript() throws {
+        for (role, name) in [("AXRow", "Jane Doe"), ("AXLink", "Jane Doe"), ("AXCell", "Jane Doe"), ("AXStaticText", "Jane Doe"), ("AXGroup", "Jane Doe")] {
+            let target = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "thread-7", role: role, name: name, webPageHost: "www.linkedin.com")
+            let actLines = try Self.writtenActLines(for: [.click(target)])
+            let clickLine = try #require(actLines.first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+            #expect(clickLine.hasSuffix("--dom-id 'thread-7'"), "\(role): \(clickLine)")
+            #expect(!actLines.joined().contains("Jane"), "\(role)")
+        }
+        for role in ["AXButton", "AXMenuItem", "AXCheckBox", "AXRadioButton", "AXTab", "AXPopUpButton"] {
+            let target = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "control", role: role, name: "Archive", webPageHost: "www.linkedin.com")
+            let clickLine = try #require(try Self.writtenActLines(for: [.click(target)]).first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+            #expect(clickLine.contains("--dom-id 'control' --role '\(role)' --title 'Archive'"), "\(role)")
+        }
+        // A link named Delete, by its id: its name stays out, and the draft still says it deletes.
+        let deleteLink = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "del", role: "AXLink", name: "Delete conversation", webPageHost: "www.linkedin.com")
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/")), browserBundleIdentifier: Self.chrome), .click(deleteLink)],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "clean up", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        #expect(draft.script?.contains("Delete") == false)
+        #expect(draft.effectsOfRecordedSteps == [.delete])
     }
 
     @Test func aBrowserFieldFilledOrScrolledToByItsNumberStaysUnrepeatable() {

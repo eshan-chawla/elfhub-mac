@@ -61,21 +61,26 @@ enum KitDeclaredEffects {
         case "click", "menu":
             var stepEffects: Set<KitEffect> = []
             for quotedTitle in singleQuotedWords(in: trimmedLine) {
-                guard let sensitiveEffect = ConsentPolicy.sensitiveEffect(forTargetText: quotedTitle) else { continue }
-                switch sensitiveEffect {
-                case .send:
-                    let publishingWords = ["post", "publish", "share", "tweet"]
-                    let lowercasedTitle = quotedTitle.lowercased()
-                    stepEffects.insert(publishingWords.contains { lowercasedTitle.contains($0) } ? .publish : .message)
-                case .delete: stepEffects.insert(.delete)
-                case .purchase: stepEffects.insert(.purchase)
-                case .submit: stepEffects.insert(.submit)
-                case .closeOrQuit: break
-                }
+                stepEffects.formUnion(effects(ofControlTitle: quotedTitle))
             }
             return stepEffects
         default:
             return []
+        }
+    }
+
+    /// What pressing a control or choosing a menu item with this name does, as the consent gate reads it.
+    static func effects(ofControlTitle controlTitle: String) -> Set<KitEffect> {
+        guard let sensitiveEffect = ConsentPolicy.sensitiveEffect(forTargetText: controlTitle) else { return [] }
+        switch sensitiveEffect {
+        case .send:
+            let publishingWords = ["post", "publish", "share", "tweet"]
+            let lowercasedTitle = controlTitle.lowercased()
+            return [publishingWords.contains { lowercasedTitle.contains($0) } ? .publish : .message]
+        case .delete: return [.delete]
+        case .purchase: return [.purchase]
+        case .submit: return [.submit]
+        case .closeOrQuit: return []
         }
     }
 

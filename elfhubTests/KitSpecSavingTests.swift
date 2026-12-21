@@ -359,6 +359,46 @@ struct KitSpecSavingTests {
         #expect(refused.resultSentence.contains(KitCommandSaver.siteScreenCommandInAKitSpecKitReason(kitName: "GitHub")))
     }
 
+    /// A link or row clicked by its id keeps its name out of the script; what its name says it does still reaches the
+    /// command: a Kit Spec command declares it, and a kit in elfhub's own format, which can't, doesn't keep it.
+    @Test func whatAnUnwrittenNameDoesIsDeclaredOrTheSaveIsRefused() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let chrome = "com.google.Chrome"
+        let deleteLink = KitRecordedTarget(applicationBundleIdentifier: chrome, domIdentifier: "del-7", role: "AXLink", name: "Delete conversation", webPageHost: "www.linkedin.com")
+        let siteRecording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "clean up", doneWhen: "gone"),
+            recordedKitSteps: [
+                .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/")), browserBundleIdentifier: chrome),
+                .click(deleteLink),
+            ],
+            stepRecordLines: ["open", "click"]
+        )
+        let refused = await Self.saver(library, rootURL: rootURL).saveScreenSteps(
+            siteRecording, as: KitSaveRequest(kitName: nil, commandName: "clean up", description: "", inputs: []), mayReplaceHandWrittenCode: true
+        )
+        #expect(refused.chatNote == nil)
+        #expect(refused.resultSentence.contains(KitCommandSaver.unstatedHighImpactEffectReason([.delete])), "\(refused.resultSentence)")
+        #expect(library.readKit(slug: "linkedin") == nil)
+
+        // In an app, saved in Kit Spec: declared, so its first run asks.
+        var draft = try KitCommandWriter.screenCommand(
+            from: Self.newNoteRecording().recordedKitSteps, saveRequest: Self.newNoteRequest, doneWhen: "", recordedOn: Date()
+        ).get()
+        draft.effectsOfRecordedSteps = [.delete]
+        let saved = await Self.saver(library, rootURL: rootURL).save(draft, request: Self.newNoteRequest)
+        guard case .saved = saved else {
+            Issue.record("not saved: \(saved)")
+            return
+        }
+        let commandJSON = try Self.jsonObject(atPath: "notes/commands/new-note/command.json", in: library)
+        #expect((commandJSON["effects"] as? [String])?.contains("delete") == true)
+        let newNoteReference = try #require(KitCommandReference("notes/new-note"))
+        let (kit, command) = try #require(library.command(newNoteReference))
+        #expect(KitEffectInference.effects(of: command, in: kit, library: library).highImpact == [.delete])
+    }
+
     /// A kit is never chosen because it lists a browser: a github.com job doesn't go into a LinkedIn kit an older save
     /// gave Chrome as an app.
     @Test func aKitIsNeverChosenByABrowserItLists() throws {
