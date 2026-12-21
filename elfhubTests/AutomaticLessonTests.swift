@@ -556,11 +556,37 @@ struct AutomaticLessonTests {
         let textChatViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore)
         let recordedExchange = completeReplyThatDrew(in: textChatViewModel)
         await textChatViewModel.lessonKeepingQueueTail?.value
-        #expect(textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: ElfManager.mainElfIdentifier).count == 1)
-        #expect(textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: "juniper").isEmpty)
+        #expect(await textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: ElfManager.mainElfIdentifier).count == 1)
+        #expect(await textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: "juniper").isEmpty)
 
         #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
-        #expect(textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: ElfManager.mainElfIdentifier).isEmpty)
+        #expect(await textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: ElfManager.mainElfIdentifier).isEmpty)
+    }
+
+    /// The index a turn gets lists the lessons in the answering Elf's store, not only the page the chat loaded: a
+    /// lesson pushed out of the newest page by later messages is still found, and another Elf's never is.
+    @Test func theLessonIndexFindsALessonOutsideTheLoadedWindow() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let seededLesson = try await seedKeptLesson(
+            createdSecondsAgo: 86_400, inStream: ElfManager.mainElfIdentifier, chatConversationStore: chatConversationStore
+        )
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            for fillerNumber in 0..<(ElfStreamLibrary.pageSize + 10) {
+                try await store.append(StoredChatMessage(role: .user, text: "filler \(fillerNumber)"))
+            }
+        }
+        _ = try await seedKeptLesson(createdSecondsAgo: 3_600, inStream: "juniper", chatConversationStore: chatConversationStore)
+
+        let textChatViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: textChatViewModel.activeConversation.id)
+        #expect(!textChatViewModel.activeConversation.messages.contains { $0.id == seededLesson.replyIdentifier }, "outside the loaded page")
+
+        let mainElfsCatalog = await textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: ElfManager.mainElfIdentifier)
+        #expect(mainElfsCatalog.map(\.replyIdentifier) == [seededLesson.replyIdentifier])
+        #expect(mainElfsCatalog.first?.conversationIdentifier == ElfStreamLibrary.conversationIdentifier(forElf: ElfManager.mainElfIdentifier))
+        #expect(mainElfsCatalog.first?.lesson == seededLesson.lesson)
     }
 
     // MARK: - The lesson tool

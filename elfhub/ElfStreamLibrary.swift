@@ -233,8 +233,13 @@ final class ElfStreamLibrary: ObservableObject {
                 }
             }
             // The file is left settled now, at the switch: its connection closes whenever it is let go, and that must
-            // not write the log into the file later, while saving is off.
-            try await previousStore.foldWriteAheadLogIntoTheFile()
+            // not write the log into the file later, while saving is off. A fold that fails (a read or write error
+            // on the disk) doesn't stop the move: the stream still moves to memory and its safety mark comes along.
+            do {
+                try await previousStore.foldWriteAheadLogIntoTheFile()
+            } catch {
+                companionLogger.error("A stream's log couldn't be folded into its file when Save chats went off: \(error.localizedDescription, privacy: .public)")
+            }
         }
         guard previousSession.hasReadOutsideContent || !markedMessageIdentifiers.isEmpty else { return }
         // A copied turn marked in an earlier session carries no kinds of its own: it counts as a file, as an unknown kind does.

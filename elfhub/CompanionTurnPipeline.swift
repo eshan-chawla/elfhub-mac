@@ -167,9 +167,9 @@ final class CompanionTurnPipeline {
     /// The Elf's marks still on screen from earlier replies (the overlay's
     /// board), so the Elf is told their ids and new marks get names not in use.
     private let marksOnScreenProvider: () -> [PlacedAnnotation]
-    /// The lessons kept in the chats of the Elf answering (by its id), for
+    /// The lessons kept in the stream of the Elf answering (by its id), for
     /// the lesson index and the `lesson` tool.
-    private let lessonCatalogProvider: (_ speakingElfIdentifier: String) -> [SavedLessonCatalogEntry]
+    private let lessonCatalogProvider: (_ speakingElfIdentifier: String) async -> [SavedLessonCatalogEntry]
     /// The app in front as the turn starts (nil when it's elfhub), which the
     /// lesson index ranks first.
     private let currentAppNameProvider: () -> String?
@@ -199,7 +199,7 @@ final class CompanionTurnPipeline {
         spendLimitGate: SpendLimitGate? = nil,
         onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in },
         marksOnScreenProvider: @escaping () -> [PlacedAnnotation] = { [] },
-        lessonCatalogProvider: @escaping (_ speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] = { _ in [] },
+        lessonCatalogProvider: @escaping (_ speakingElfIdentifier: String) async -> [SavedLessonCatalogEntry] = { _ in [] },
         currentAppNameProvider: @escaping () -> String? = { nil },
         appNameUnderGuidance: @escaping (PlacedPointer?, [PlacedAnnotation]) -> String? = { _, _ in nil }
     ) {
@@ -935,10 +935,14 @@ final class CompanionTurnPipeline {
         // Kept lessons, for the user's own foreground turns only (hands-free
         // ones too): the index below and the `lesson` tool, which records what
         // the reply uses.
+        var speakingElfsLessonCatalog: [SavedLessonCatalogEntry] = []
+        if let elfToolContextForTurn {
+            speakingElfsLessonCatalog = await lessonCatalogProvider(elfToolContextForTurn.id)
+        }
         let lessonsForTurn = Self.lessonsOfferedForTurn(
             role: elfTurnSetup.role,
             modelCallsTools: usesNativeGuidanceTools && elfToolContextForTurn != nil,
-            catalog: elfToolContextForTurn.map { lessonCatalogProvider($0.id) } ?? []
+            catalog: speakingElfsLessonCatalog
         )
         let lessonUseForTurn = LessonUseForTurn()
         let lessonTools: [ElfTool] = lessonsForTurn.map { lessonCatalog in

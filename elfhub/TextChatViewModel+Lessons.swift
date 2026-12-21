@@ -399,22 +399,24 @@ extension TextChatViewModel {
         return keptLessonsOnThisMac
     }
 
-    /// Every kept lesson in the streams loaded this launch (the one on screen as it is now), for the lesson index a
-    /// turn gets. Lessons on replies not loaded yet aren't listed until their page is.
-    private func keptLessonsInLoadedWindows() -> [SavedLessonCatalogEntry] {
-        loadedStreamWindows.flatMap { conversation in
-            conversation.messages.compactMap { message in
-                message.keptLesson.map { keptLesson in
-                    SavedLessonCatalogEntry(conversationIdentifier: conversation.id, replyIdentifier: message.id, lesson: keptLesson)
-                }
+    /// The lessons kept in the stream of the Elf answering a turn, read from its store after every write asked of it
+    /// (so a lesson on a reply no page shows is listed too, and a deleted reply's is gone). The index a turn gets
+    /// picks at most three of these by the words they share with the request (`SavedLessonIndex`). Empty when the
+    /// store can't be read.
+    func lessonCatalog(forSpeakingElfIdentifier speakingElfIdentifier: String) async -> [SavedLessonCatalogEntry] {
+        guard let lessonRecords = try? await streamLibrary.perform(onStreamOf: speakingElfIdentifier, { store in
+            try await store.messagesWithKeptLessons()
+        }) else { return [] }
+        let streamConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: speakingElfIdentifier)
+        return lessonRecords.compactMap { lessonRecord in
+            lessonRecord.message.keptLesson.map { keptLesson in
+                SavedLessonCatalogEntry(
+                    conversationIdentifier: streamConversationIdentifier,
+                    replyIdentifier: lessonRecord.message.id,
+                    lesson: keptLesson
+                )
             }
         }
-    }
-
-    /// The lessons kept in the stream of the Elf answering a turn. A deleted reply's are gone.
-    func lessonCatalog(forSpeakingElfIdentifier speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] {
-        let streamConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: speakingElfIdentifier)
-        return keptLessonsInLoadedWindows().filter { $0.conversationIdentifier == streamConversationIdentifier }
     }
 
     /// Pin or unpin the lesson kept on a reply of the stream on screen.

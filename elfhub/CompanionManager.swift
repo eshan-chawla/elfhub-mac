@@ -800,7 +800,7 @@ final class CompanionManager: ObservableObject {
         },
         marksOnScreenProvider: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] },
         lessonCatalogProvider: { [weak self] speakingElfIdentifier in
-            self?.textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: speakingElfIdentifier) ?? []
+            await self?.textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: speakingElfIdentifier) ?? []
         },
         currentAppNameProvider: {
             // Only an app the user is in: never elfhub itself or a privacy-blocked app.
