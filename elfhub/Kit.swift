@@ -508,11 +508,13 @@ nonisolated struct Kit: Equatable, Sendable {
         switch source {
         case .builtIn: return "the \(name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it."
         case .official: return "the \(name) kit is from elfhub's official registry, which keeps it as published, so Elfs don't change it."
-        case .thirdParty, .madeByElf:
-            // Elfs write commands as COMMAND.md, which a Kit Spec kit's command.json files would hide: they save into
-            // their own kits instead, until elfhub writes the spec's files.
+        case .madeByElf:
+            // Elfs write their own kits in whichever format the kit is in (Kit Spec for the ones they made since 0.3.0).
+            return nil
+        case .thirdParty:
+            // A Kit Spec kit someone else wrote is theirs as published: Elfs save into their own kits instead.
             if format.isKitSpec {
-                return "the \(name) kit is written in the Kit Spec format, which Elfs don't save commands into yet."
+                return "the \(name) kit is someone else's, written in the Kit Spec format, so Elfs don't change it."
             }
             return nil
         }
@@ -535,6 +537,9 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     var completeListCodeSHA256: String?
     /// The code an automatic repair was already started for: one per version of the code.
     var automaticRepairStartedForCodeSHA256: String?
+    /// The SHA-256 of a Kit Spec command's command.json as an Elf's kept save wrote it (nil: no Elf wrote it): a
+    /// save replaces only a command.json that is still exactly that.
+    var elfWrittenCommandJSONSHA256: String?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3
@@ -550,7 +555,7 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson, elfWrittenCodeSHA256
-        case completeListCodeSHA256, automaticRepairStartedForCodeSHA256
+        case completeListCodeSHA256, automaticRepairStartedForCodeSHA256, elfWrittenCommandJSONSHA256
     }
 
     /// A lesson this version doesn't know (an earlier "needsFront") reads
@@ -566,5 +571,6 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
         elfWrittenCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .elfWrittenCodeSHA256)) ?? nil
         completeListCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .completeListCodeSHA256)) ?? nil
         automaticRepairStartedForCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .automaticRepairStartedForCodeSHA256)) ?? nil
+        elfWrittenCommandJSONSHA256 = (try? container.decodeIfPresent(String.self, forKey: .elfWrittenCommandJSONSHA256)) ?? nil
     }
 }

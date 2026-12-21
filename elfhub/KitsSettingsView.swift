@@ -18,6 +18,28 @@ import UniformTypeIdentifiers
 
 /// What Settings › Kits says about a kit, apart from the view.
 enum KitSettingsText {
+    /// Each kit's name as the list shows it, by slug: a name another kit shown before it already has (an Elfs' kit
+    /// beside elfhub's own Chrome, made before saves got their own name) gets its folder's name after it, so no two
+    /// rows read the same. Built-in and official kits keep theirs.
+    static func shownNames(of kits: [Kit]) -> [String: String] {
+        let kitsInShowingOrder = kits.sorted { firstKit, secondKit in
+            let firstIsElfhubs = firstKit.source == .builtIn || firstKit.source == .official
+            let secondIsElfhubs = secondKit.source == .builtIn || secondKit.source == .official
+            if firstIsElfhubs != secondIsElfhubs { return firstIsElfhubs }
+            return firstKit.slug < secondKit.slug
+        }
+        var shownNameBySlug: [String: String] = [:]
+        var namesShown: Set<String> = []
+        for kit in kitsInShowingOrder {
+            let comparedName = kit.name.lowercased()
+            let shownName = namesShown.contains(comparedName) ? "\(kit.name) (\(kit.slug))" : kit.name
+            namesShown.insert(comparedName)
+            namesShown.insert(shownName.lowercased())
+            shownNameBySlug[kit.slug] = shownName
+        }
+        return shownNameBySlug
+    }
+
     static func sourceLabel(_ kitSource: KitSource) -> String {
         switch kitSource {
         case .builtIn: return String(localized: "Comes with elfhub", comment: "Settings › Kits: where a kit came from (built in).")
@@ -113,6 +135,8 @@ enum KitSettingsText {
 /// One kit as the page shows it, read fresh from the library.
 private struct KitSettingsEntry: Identifiable {
     let kit: Kit
+    /// Its name as the list shows it (`KitSettingsText.shownNames`).
+    let shownName: String
     let trust: KitTrust
     let runStatsByCommandSlug: [String: KitCommandRunStats]
     let elfChanges: [KitElfChange]
@@ -138,8 +162,9 @@ private struct KitSettingsEntry: Identifiable {
 private struct KitCommandCodeViewing: Identifiable {
     let id = UUID()
     let title: String
-    let fileName: String
-    let text: String
+    /// The command's own files as they are on disk (`KitLibrary.filesToView`): a Kit Spec command's command.json, code
+    /// and notes, or a format-1 command's code or COMMAND.md.
+    let files: [KitLibrary.CommandFileToView]
 }
 
 struct KitsSettingsContent: View {
@@ -280,20 +305,23 @@ struct KitsSettingsContent: View {
 
     private func viewCode(of command: KitCommand, in kit: Kit) {
         guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return }
-        let code = command.kind.codeFileName == nil ? nil : kitLibrary.readScript(of: commandReference)
+        let filesOnDisk = kitLibrary.filesToView(of: commandReference)
+        let shownKitName = kitEntries.first { $0.kit.slug == kit.slug }?.shownName ?? kit.name
         viewedCommandCode = KitCommandCodeViewing(
-            title: "\(kit.name) › \(command.name)",
-            fileName: code == nil ? KitCommand.fileName : (command.kind.codeFileName ?? KitCommand.scriptFileName),
-            text: code ?? command.markdown
+            title: "\(shownKitName) › \(command.name)",
+            files: filesOnDisk.isEmpty ? [KitLibrary.CommandFileToView(fileName: KitCommand.fileName, text: command.markdown)] : filesOnDisk
         )
     }
 
     private func reloadKits() {
         let turnedOffKitSlugs = kitLibrary.turnedOffKitSlugs()
         let builtInKitSlugs = Set(BuiltInKits.all.map(\.slug))
-        kitEntries = kitLibrary.readKits().map { kit in
+        let kits = kitLibrary.readKits()
+        let shownNameBySlug = KitSettingsText.shownNames(of: kits)
+        kitEntries = kits.map { kit in
             KitSettingsEntry(
                 kit: kit,
+                shownName: shownNameBySlug[kit.slug] ?? kit.name,
                 trust: kitLibrary.trust(forKitSlug: kit.slug),
                 runStatsByCommandSlug: kitLibrary.runStats(forKitSlug: kit.slug),
                 elfChanges: kitLibrary.elfChanges(forKitSlug: kit.slug),
@@ -425,7 +453,7 @@ private struct KitSettingsRow: View {
         let checkStatus = KitSettingsText.checkStatus(trust: kitEntry.trust, isChecking: isChecking)
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                Text(kit.name)
+                Text(kitEntry.shownName)
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .foregroundColor(DS.Colors.textPrimary)
                 DSStatusBadge(text: checkStatus.badge, tone: checkStatus.tone)
@@ -614,30 +642,36 @@ private struct KitCommandCodeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(codeViewing.title)
-                    .font(DS.Typography.interface(size: 14, weight: .semibold))
-                    .foregroundColor(DS.Colors.textPrimary)
-                Text(codeViewing.fileName)
-                    .font(DS.Typography.mono(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
+            Text(codeViewing.title)
+                .font(DS.Typography.interface(size: 14, weight: .semibold))
+                .foregroundColor(DS.Colors.textPrimary)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(codeViewing.files, id: \.fileName) { commandFile in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: commandFile.fileName)
+                                .font(DS.Typography.mono(size: 11))
+                                .foregroundColor(DS.Colors.textTertiary)
+                            ScrollView(.horizontal) {
+                                Text(verbatim: commandFile.text)
+                                    .font(DS.Typography.mono(size: 12))
+                                    .foregroundColor(DS.Colors.textPrimary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .padding(12)
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                                    .fill(DS.Colors.contrastTint.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                                    .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+                            )
+                        }
+                    }
+                }
             }
-            ScrollView([.vertical, .horizontal]) {
-                Text(verbatim: codeViewing.text)
-                    .font(DS.Typography.mono(size: 12))
-                    .foregroundColor(DS.Colors.textPrimary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(12)
-            }
-            .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                    .fill(DS.Colors.contrastTint.opacity(0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                    .stroke(DS.Colors.borderSubtle, lineWidth: 1)
-            )
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }

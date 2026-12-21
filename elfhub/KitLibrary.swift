@@ -781,6 +781,103 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         }
     }
 
+    /// Writes one command of a Kit Spec kit Elfs made: its command.json (nil: left as it is, for a note), its code
+    /// file (run.sh, or run.js for a page command; the other removed) when it has code, its notes.md (brief.md for an
+    /// agent command, the other removed), and the kit's kit.json and SKILL.md. Never a KIT.md or COMMAND.md.
+    func writeSpecCommand(
+        slug commandSlug: String,
+        kind: KitCommandKind,
+        commandJSON: Data?,
+        script: String?,
+        notes: String,
+        kitJSON: Data,
+        skillMarkdown: String,
+        inKitSlug kitSlug: String
+    ) throws {
+        guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(commandSlug) else {
+            throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(commandSlug)")
+        }
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        try fileManager.createDirectory(at: kitFolderURL, withIntermediateDirectories: true)
+        try kitJSON.write(to: kitFolderURL.appendingPathComponent(KitSpecFormat.kitFileName), options: .atomic)
+        try skillMarkdown.write(to: kitFolderURL.appendingPathComponent(KitSpecFormat.skillFileName), atomically: true, encoding: .utf8)
+        let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(commandSlug)")
+        try fileManager.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        let notesFileName = kind == .agent ? KitSpecFormat.briefFileName : KitSpecFormat.notesFileName
+        for possibleNotesFileName in [KitSpecFormat.notesFileName, KitSpecFormat.briefFileName] where possibleNotesFileName != notesFileName {
+            let unusedNotesURL = commandFolderURL.appendingPathComponent(possibleNotesFileName)
+            if fileManager.fileExists(atPath: unusedNotesURL.path) { try fileManager.removeItem(at: unusedNotesURL) }
+        }
+        try notes.write(to: commandFolderURL.appendingPathComponent(notesFileName), atomically: true, encoding: .utf8)
+        guard let commandJSON else { return }
+        try commandJSON.write(to: commandFolderURL.appendingPathComponent(KitSpecFormat.commandFileName), options: .atomic)
+        let codeFileName = script == nil ? nil : (kind.codeFileName ?? KitCommand.scriptFileName)
+        for possibleCodeFileName in [KitCommand.scriptFileName, KitCommand.pageScriptFileName] {
+            let codeFileURL = commandFolderURL.appendingPathComponent(possibleCodeFileName)
+            if possibleCodeFileName == codeFileName, let script {
+                try script.write(to: codeFileURL, atomically: true, encoding: .utf8)
+            } else if fileManager.fileExists(atPath: codeFileURL.path) {
+                try fileManager.removeItem(at: codeFileURL)
+            }
+        }
+        if let commandReference = KitCommandReference(kitSlug: kitSlug, commandSlug: commandSlug) {
+            recordPagePlacementLesson(nil, of: commandReference)
+        }
+    }
+
+    /// Whether the kit's folder holds Kit Spec's kit.json, exactly so named (as `readKit` reads it), whether it parses
+    /// or not: a save then never writes a KIT.md there, which would never be read.
+    func kitFolderHoldsKitJSON(slug kitSlug: String) -> Bool {
+        guard let kitFolderURL = try? resolvedURLInsideLibrary(kitSlug) else { return false }
+        return Self.exactlyNamedFileURL(KitSpecFormat.kitFileName, inFolder: kitFolderURL) != nil
+    }
+
+    /// The kit's SKILL.md as it is now, or nil.
+    func readSkillMarkdown(ofKitSlug kitSlug: String) -> String? {
+        guard let kitFolderURL = try? resolvedURLInsideLibrary(kitSlug),
+              let skillURL = Self.exactlyNamedFileURL(KitSpecFormat.skillFileName, inFolder: kitFolderURL) else { return nil }
+        return try? String(contentsOf: skillURL, encoding: .utf8)
+    }
+
+    /// The command's command.json as it is now, or nil.
+    func readCommandJSON(of commandReference: KitCommandReference) -> Data? {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference),
+              let commandJSONURL = Self.exactlyNamedFileURL(KitSpecFormat.commandFileName, inFolder: commandFolderURL) else { return nil }
+        return try? Data(contentsOf: commandJSONURL)
+    }
+
+    /// Whether the command's folder holds a COMMAND.md, exactly so named.
+    func commandFolderHoldsCommandMarkdown(_ commandReference: KitCommandReference) -> Bool {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return false }
+        return Self.exactlyNamedFileURL(KitCommand.fileName, inFolder: commandFolderURL) != nil
+    }
+
+    /// One file of a command as Settings › Kits' View code shows it.
+    struct CommandFileToView: Equatable {
+        var fileName: String
+        var text: String
+    }
+
+    /// The files that are the command, as they are now: a Kit Spec command's command.json, its code (run.sh or run.js)
+    /// and its notes.md or brief.md; a format-1 command's code, else its COMMAND.md. Only exactly named files.
+    func filesToView(of commandReference: KitCommandReference) -> [CommandFileToView] {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return [] }
+        let fileNamesInCommandFolder = Self.fileNames(inFolder: commandFolderURL)
+        func fileToView(_ fileName: String) -> CommandFileToView? {
+            Self.exactlyNamedFileURL(fileName, inFolder: commandFolderURL, fileNames: fileNamesInCommandFolder)
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                .map { CommandFileToView(fileName: fileName, text: $0) }
+        }
+        let codeFiles = [KitCommand.scriptFileName, KitCommand.pageScriptFileName].compactMap(fileToView)
+        if fileNamesInCommandFolder.contains(KitSpecFormat.commandFileName) {
+            return [fileToView(KitSpecFormat.commandFileName)].compactMap { $0 } + codeFiles
+                + [KitSpecFormat.notesFileName, KitSpecFormat.briefFileName].compactMap(fileToView)
+        }
+        return codeFiles.isEmpty ? [fileToView(KitCommand.fileName)].compactMap { $0 } : codeFiles
+    }
+
     /// Whether the command's folder holds Kit Spec's command.json, exactly
     /// so named (as `readCommands` reads it), whether it parses or not.
     func commandFolderHoldsCommandJSON(_ commandReference: KitCommandReference) -> Bool {
@@ -923,9 +1020,12 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         if restoringKitDescriptionFiles { fileNamesToPutBack += KitSpecFormat.kitDescriptionFileNames }
         for fileName in fileNamesToPutBack {
             let backedUpFileURL = backupURL.appendingPathComponent(fileName)
-            guard itemExists(at: backedUpFileURL) else { continue }
+            let kitFileURL = kitFolderURL.appendingPathComponent(fileName)
+            // The backup holds every description file the kit had, so one it lacks is one the save created: removed.
+            // (.audit.json is only ever put back.)
+            guard itemExists(at: backedUpFileURL) || (fileName != KitAuditRecord.fileName && itemExists(at: kitFileURL)) else { continue }
             try replaceByCopy(
-                itemAt: kitFolderURL.appendingPathComponent(fileName), withCopyOf: backedUpFileURL,
+                itemAt: kitFileURL, withCopyOf: itemExists(at: backedUpFileURL) ? backedUpFileURL : nil,
                 setAsideAs: ".\(kitSlug)-\(commandSlug)-set-aside-\(UUID().uuidString)"
             )
         }

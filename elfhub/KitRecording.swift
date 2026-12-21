@@ -76,7 +76,13 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
     /// checked against its role; nil when none would find it again.
     var locator: KitElementLocator? {
         if let domIdentifier, !domIdentifier.isEmpty {
-            return KitElementLocator(domIdentifier: domIdentifier)
+            // Found by the id alone (`AccessibilityElementMatching` looks no further); its role and name go with it so
+            // the script says what the control is, which a command's effects are read from (a Send or Delete button).
+            return KitElementLocator(
+                domIdentifier: domIdentifier,
+                role: role.flatMap { $0.isEmpty ? nil : $0 },
+                title: name.flatMap { $0.isEmpty ? nil : $0 }
+            )
         }
         if let role, !role.isEmpty, let name, !name.isEmpty {
             // Where the control was, so of several with this name the same one is found again.
@@ -880,10 +886,10 @@ nonisolated enum KitShell {
     /// inputs' values this time (the file picked, the person messaged) is
     /// found by that input next time, never by this time's value.
     static func locatorArguments(_ locator: KitElementLocator, optionPrefix: String = "--", inputs: [KitSaveInput] = []) -> String {
-        if let domIdentifier = locator.domIdentifier {
-            return optionPrefix + "dom-id " + singleQuoted(domIdentifier)
-        }
         var locatorParts: [String] = []
+        if let domIdentifier = locator.domIdentifier {
+            locatorParts.append(optionPrefix + "dom-id " + singleQuoted(domIdentifier))
+        }
         if let windowPoint = locator.windowPoint {
             locatorParts.append(optionPrefix + "window-point \(Int(windowPoint.x)),\(Int(windowPoint.y))")
         }
@@ -897,8 +903,8 @@ nonisolated enum KitShell {
                 locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title)))
             }
         }
-        // Only the control's own spot, never a drop target's (`elfhub act` has no `--to-near`).
-        if optionPrefix == "--", locator.role != nil, locator.title != nil, let nearWindowPoint = locator.nearWindowPoint {
+        // Only the control's own spot, never a drop target's (`elfhub act` has no `--to-near`), and never beside an id.
+        if optionPrefix == "--", locator.domIdentifier == nil, locator.role != nil, locator.title != nil, let nearWindowPoint = locator.nearWindowPoint {
             locatorParts.append("--near \(Int(nearWindowPoint.x)),\(Int(nearWindowPoint.y))")
         }
         return locatorParts.joined(separator: " ")
@@ -916,8 +922,8 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
     /// The kit the Elf named (or a new one by that name); else a kit for
     /// the same site, then the same app — an imported one as much as the
     /// Elfs' own; else a new kit named after the site or app. Never one of
-    /// elfhub's built-in or official kits, nor a Kit Spec kit (Elfs write
-    /// COMMAND.md, which its command.json files would hide).
+    /// elfhub's built-in or official kits, nor someone else's Kit Spec kit: a
+    /// request naming one ("Chrome") goes to "Chrome — my commands".
     static func choose(
         saveRequest: KitSaveRequest,
         draft: KitCommandDraft,
@@ -928,8 +934,19 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
         // Every kit Elfs may change (not elfhub's built-in and official ones, nor a Kit Spec kit): Elfs improve
         // imported kits as well as their own.
         let improvableKits = kitsInUse.filter { $0.reasonElfsDontChangeIt == nil }
-        if let requestedKitName = saveRequest.kitName {
-            let requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
+        if var requestedKitName = saveRequest.kitName {
+            var requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
+            // A kit Elfs don't change (elfhub's own Chrome, an official or someone else's Kit Spec kit) by that name,
+            // and no kit of the Elfs' own by it (one made before saves got their own name is still used): the command
+            // goes into the Elfs' own kit beside it, named so the two never read the same.
+            let kitsElfsDontChange = (kitsInUse + library.readKits()).filter { $0.reasonElfsDontChangeIt != nil }
+            func isNamedLikeTheRequest(_ kit: Kit) -> Bool {
+                kit.slug == requestedSlug || ElfSkill.slug(forName: kit.name, fallback: "kit") == requestedSlug
+            }
+            if !improvableKits.contains(where: isNamedLikeTheRequest), let kitNamedSo = kitsElfsDontChange.first(where: isNamedLikeTheRequest) {
+                requestedKitName = kitNamedSo.name + " — my commands"
+                requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
+            }
             if improvableKits.contains(where: { $0.slug == requestedSlug }) {
                 return KitCommandPlacement(kitSlug: requestedSlug)
             }

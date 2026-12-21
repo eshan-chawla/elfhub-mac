@@ -32,7 +32,9 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var defaultBrowser: String?
     var tabAddress = "https://www.linkedin.com/feed/"
     var userScriptsAllowed = true
-    var extensionVersion: String? = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
+    // The newest the runner asks for: an Elf's new kit for a site is in Kit Spec's format, whose page code needs the
+    // extension that sets kit.inputs. Tests of an older extension say its version.
+    var extensionVersion: String? = KitPageCodeRules.minimumExtensionVersionForKitObject
     var answersForFocusedWindow = true
     var privateHosts: Set<String> = []
     var blockedBundleIdentifiers: Set<String> = []
@@ -1711,6 +1713,8 @@ struct KitPageCodeRunnerTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
+        // An extension older than the visibility helper.
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 32, loadedWhileHidden: false)]
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var progressLines: [String] = []

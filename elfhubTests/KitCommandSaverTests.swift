@@ -199,7 +199,9 @@ struct KitCommandSaverTests {
         KitCommandDraft(
             command: KitCommand(slug: slug, name: slug, description: "does \(slug)", kind: .terminal, inputs: [], outputs: "", doneWhen: "", timeoutInSeconds: 10, body: ""),
             script: script,
-            applicationBundleIdentifiers: [Self.numbers],
+            // No site or app: the "Numbers" kit these make (by its name) is a format-1 kit, as these tests read it. Kit
+            // Spec saves are KitSpecSavingTests'.
+            applicationBundleIdentifiers: [],
             websiteHosts: []
         )
     }

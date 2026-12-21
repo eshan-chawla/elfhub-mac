@@ -183,6 +183,18 @@ struct KitRecordingTests {
         #expect(!script.contains("milk"))
     }
 
+    /// A control found by its DOM id keeps its role and name in the script too: the id finds it, and its name says what
+    /// pressing it does (a Send or Delete button), which is what a command's effects are read from.
+    @Test func aControlFoundByItsIdKeepsItsRoleAndNameInTheScript() throws {
+        let sendButton = KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: "send-btn", role: "AXButton", name: "Send", webPageHost: "www.linkedin.com")
+        let actLines = try Self.writtenActLines(for: [.click(sendButton)])
+        let clickLine = try #require(actLines.first { $0.hasPrefix("\"$ELFHUB_ACT\" click ") })
+        #expect(clickLine.contains("--dom-id 'send-btn' --role 'AXButton' --title 'Send'"))
+        let request = try Self.parsedRequest(fromActLine: clickLine)
+        #expect(request.locator?.domIdentifier == "send-btn")
+        #expect(request.locator?.title == "Send")
+    }
+
     @Test func aBrowserFieldFilledOrScrolledToByItsNumberStaysUnrepeatable() {
         let field = Self.pageTarget(role: "AXTextField", name: "Search")
         for action in [
@@ -1047,8 +1059,9 @@ struct KitRecordingTests {
         #expect(placement(appDraft, unnamedRequest, []) == KitCommandPlacement(kitSlug: "blender", newKitName: "Blender"))
         // A kit the Elf names: its own, or a new one beside a built-in.
         #expect(placement(pageDraft, KitSaveRequest(kitName: "Blender", commandName: "x", description: "", inputs: [])) == KitCommandPlacement(kitSlug: "blender"))
+        // A save aimed at elfhub's own Chrome: the Elfs' own kit beside it, under a name of its own.
         #expect(placement(pageDraft, KitSaveRequest(kitName: "Chrome", commandName: "x", description: "", inputs: []))
-                == KitCommandPlacement(kitSlug: "chrome-2", newKitName: "Chrome"))
+                == KitCommandPlacement(kitSlug: ElfSkill.slug(forName: "Chrome — my commands", fallback: "kit"), newKitName: "Chrome — my commands"))
         #expect(KitCommandPlacement.siteName("mail.google.com") == "Google")
         // An imported kit for the site is improved like the Elfs' own.
         #expect(placement(pageDraft, unnamedRequest, [Self.elfKit("linkedin-tools", sites: ["www.linkedin.com"], source: .thirdParty)])
