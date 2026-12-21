@@ -319,10 +319,14 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// The chat's title: "Chat with Tom" for a side Elf's stream, the main Elf's name for its own.
+    /// The header band's title: the name of the Elf whose stream is on screen (the main Elf's for the tour's).
     var chatTitle: String {
-        guard let elfIdentifier = activeConversation.elfIdentifier else { return elfName(forIdentifier: ElfManager.mainElfIdentifier) }
-        let elfName = elfName(forIdentifier: elfIdentifier)
-        return String(localized: "Chat with \(elfName)", comment: "Title of a side Elf's own chat; the Elf's name.")
+        elfName(forIdentifier: activeConversation.elfIdentifier ?? ElfManager.mainElfIdentifier)
+    }
+
+    /// Every Elf on the roster, for the top band's search (an Elf that's gone is never searched).
+    var rosterElfIdentifiers: [String] {
+        companionManager.elfManager.elfs.map(\.id)
     }
 
     var composerPlaceholder: String {
@@ -488,7 +492,7 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
-    private func elfName(forIdentifier elfIdentifier: String) -> String {
+    func elfName(forIdentifier elfIdentifier: String) -> String {
         companionManager.elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name ?? elfIdentifier
     }
 
@@ -630,10 +634,7 @@ final class TextChatViewModel: ObservableObject {
     @discardableResult
     func deleteMessage(identifier messageIdentifier: UUID) async -> Bool {
         let streamIdentifier = activeConversation.streamIdentifier
-        let messagesOfTurnsUnderWay = turnExchangesByConversationIdentifier.values.flatMap { turnExchanges in
-            turnExchanges.flatMap { [$0.userMessageIdentifier, $0.assistantMessageIdentifier] }
-        }
-        guard !messagesOfTurnsUnderWay.contains(messageIdentifier) else { return false }
+        guard canDeleteMessage(identifier: messageIdentifier) else { return false }
         do {
             try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
                 try await store.deleteMessage(identifier: messageIdentifier)
@@ -652,6 +653,14 @@ final class TextChatViewModel: ObservableObject {
         chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: [messageIdentifier], inStream: streamIdentifier)
         chatConversationStore.forgetScreenshotFileChecks()
         return true
+    }
+
+    /// Whether a message can be deleted now: never the question or reply of a turn still under way.
+    func canDeleteMessage(identifier messageIdentifier: UUID) -> Bool {
+        let messagesOfTurnsUnderWay = turnExchangesByConversationIdentifier.values.flatMap { turnExchanges in
+            turnExchanges.flatMap { [$0.userMessageIdentifier, $0.assistantMessageIdentifier] }
+        }
+        return !messagesOfTurnsUnderWay.contains(messageIdentifier)
     }
 
     /// Clears an Elf's history: all of it, or what's older than a date. Refused while a turn is under way, which could
@@ -1867,6 +1876,13 @@ struct TextChatView: View {
     /// In the main window the header is the title bar band: as tall as it,
     /// draggable, without the line under it.
     var headerIsInTitleBar = false
+    /// The band's magnifier and ⌘F search every Elf's stream; off in the tour, whose stream is its own.
+    var showsStreamSearch = true
+    @StateObject private var streamSearchModel: StreamSearchModel
+    /// The message whose right-click Delete… asks to confirm.
+    @State private var messagePendingDeletion: StoredChatMessage?
+    /// Why the last Delete… did nothing, shown above the composer until the next one.
+    @State private var messageDeletionProblem: String?
     /// Set when the user clicks a saved screenshot; shows it in a sheet.
     @State private var screenshotViewerRequest: ScreenshotViewerRequest?
     /// Set when the user clicks an attachment's chip; Quick Look in a sheet.
@@ -1882,12 +1898,15 @@ struct TextChatView: View {
     init(
         viewModel: TextChatViewModel,
         onOpenModelSettings: (() -> Void)? = nil,
-        headerIsInTitleBar: Bool = false
+        headerIsInTitleBar: Bool = false,
+        showsStreamSearch: Bool = true
     ) {
         self.viewModel = viewModel
         self.chatConversationStore = viewModel.chatConversationStore
         self.onOpenModelSettings = onOpenModelSettings
         self.headerIsInTitleBar = headerIsInTitleBar
+        self.showsStreamSearch = showsStreamSearch
+        _streamSearchModel = StateObject(wrappedValue: StreamSearchModel.searchingEveryElf(for: viewModel))
     }
 
     var body: some View {
@@ -1918,8 +1937,41 @@ struct TextChatView: View {
             }
             // No rule above the composer: it's its own rounded box.
             messageList
+                .overlay(alignment: .top) {
+                    if streamSearchModel.isOpen, !streamSearchModel.words.isEmpty {
+                        StreamSearchResultsList(searchModel: streamSearchModel, elfName: viewModel.elfName(forIdentifier:))
+                            .frame(maxWidth: Self.readingColumnWidth)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                    }
+                }
                 .sheet(item: $attachmentPreviewRequest) { attachmentPreviewRequest in
                     ChatAttachmentPreviewSheet(previewRequest: attachmentPreviewRequest)
+                }
+                .confirmationDialog(
+                    Text("Delete this message?", comment: "Asks before a message is deleted from an Elf's stream."),
+                    isPresented: Binding(
+                        get: { messagePendingDeletion != nil },
+                        set: { isPresented in if !isPresented { messagePendingDeletion = nil } }
+                    ),
+                    presenting: messagePendingDeletion
+                ) { pendingMessage in
+                    Button(role: .destructive) {
+                        Task {
+                            let wasDeleted = await viewModel.deleteMessage(identifier: pendingMessage.id)
+                            messageDeletionProblem = wasDeleted ? nil : String(
+                                localized: "That message couldn't be deleted. Try again once the reply ends.",
+                                comment: "Shown above the composer when deleting a message did nothing."
+                            )
+                        }
+                    } label: {
+                        Text("Delete", comment: "Confirms deleting one message of an Elf's stream.")
+                    }
+                } message: { _ in
+                    Text(
+                        "It's removed from this Elf's history, with its files and lesson. This can't be undone.",
+                        comment: "Explains what deleting one message of an Elf's stream removes."
+                    )
                 }
             // Cards waiting for the user's yes sit just above the box they can type the answer into.
             ForEach(viewModel.visibleEffectApprovalCards) { approvalCard in
@@ -1929,6 +1981,14 @@ struct TextChatView: View {
                 .frame(maxWidth: Self.readingColumnWidth)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
+            }
+            if let messageDeletionProblem {
+                Text(messageDeletionProblem)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .frame(maxWidth: Self.readingColumnWidth, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
             if let effectApprovalAnswerProblem = viewModel.effectApprovalAnswerProblem {
                 Text(effectApprovalAnswerProblem)
@@ -1948,16 +2008,35 @@ struct TextChatView: View {
 
     // MARK: Header
 
+    /// The Elf's name and the magnifier; while searching, the field in their place.
     private var chatHeader: some View {
         HStack(spacing: 8) {
-            Text(viewModel.chatTitle)
-                .font(DS.Typography.interface(size: 13, weight: .semibold))
-                .foregroundColor(DS.Colors.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if showsStreamSearch, streamSearchModel.isOpen {
+                StreamSearchField(searchModel: streamSearchModel)
+            } else {
+                Text(viewModel.chatTitle)
+                    .font(DS.Typography.interface(size: 13, weight: .semibold))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(viewModel.chatTitle)
 
-            Spacer()
+                Spacer()
 
+                if showsStreamSearch {
+                    Button {
+                        streamSearchModel.open()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .dsIconButtonStyle(
+                        size: 26,
+                        tooltip: String(localized: "Search every Elf (⌘F)", comment: "Tooltip of the magnifier in the chat's top band."),
+                        tooltipAlignment: .trailing
+                    )
+                }
+            }
         }
         .padding(.horizontal, headerIsInTitleBar ? 20 : 16)
         .padding(.vertical, headerIsInTitleBar ? 0 : 10)
@@ -1998,8 +2077,25 @@ struct TextChatView: View {
                             .frame(height: 1)
                             .onAppear { Task { await viewModel.loadOlderPage() } }
                     }
-                    ForEach(viewModel.messages) { message in
+                    ForEach(Array(viewModel.messages.enumerated()), id: \.element.id) { messageIndex, message in
+                        if let streamDivider = streamDivider(beforeMessageAt: messageIndex) {
+                            StreamDividerView(divider: streamDivider)
+                        }
                         messageBubble(message)
+                            .padding(viewModel.revealedMessageIdentifier == message.id ? 6 : 0)
+                            .background(
+                                RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                                    .fill(viewModel.revealedMessageIdentifier == message.id ? DS.Colors.accentSubtle : Color.clear)
+                            )
+                            .contextMenu {
+                                Button {
+                                    messageDeletionProblem = nil
+                                    messagePendingDeletion = message
+                                } label: {
+                                    Text("Delete…", comment: "Right-click menu item on a message in an Elf's stream; asks first.")
+                                }
+                                .disabled(!viewModel.canDeleteMessage(identifier: message.id))
+                            }
                             .id(message.id)
                     }
                     // Seen only when the user is at the bottom of the chat:
@@ -2042,6 +2138,19 @@ struct TextChatView: View {
     }
 
     private static let chatBottomAnchorIdentifier = "chat-bottom"
+
+    /// The day or session divider before the message at this place in the window, if one starts there.
+    private func streamDivider(beforeMessageAt messageIndex: Int) -> StreamDivider? {
+        let message = viewModel.messages[messageIndex]
+        let placeByMessageIdentifier = viewModel.activeConversation.placeByMessageIdentifier
+        let previousMessage = messageIndex > 0 ? viewModel.messages[messageIndex - 1] : nil
+        return StreamDivider.divider(
+            beforeMessageAt: message.createdAt,
+            inSession: placeByMessageIdentifier[message.id]?.sessionIdentifier,
+            previousMessageAt: previousMessage?.createdAt,
+            previousSession: previousMessage.flatMap { placeByMessageIdentifier[$0.id]?.sessionIdentifier }
+        )
+    }
 
     private func messageBubble(_ message: StoredChatMessage) -> some View {
         let isFromUser = message.role == .user

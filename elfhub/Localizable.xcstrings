@@ -11453,23 +11453,6 @@
         }
       }
     },
-    "Chat with %@" : {
-      "comment" : "Title of a side Elf's own chat; the Elf's name.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat con %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ के साथ चैट"
-          }
-        }
-      }
-    },
     "ChatGPT couldn't check your plan's usage right now. Try again in a moment." : {
       "comment" : "Error: ChatGPT couldn't check the plan's usage.",
       "localizations" : {
@@ -12702,6 +12685,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बंद करें"
+          }
+        }
+      }
+    },
+    "Close search" : {
+      "comment" : "Tooltip of the button that closes the chat's top-band search.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar búsqueda"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "खोज बंद करें"
           }
         }
       }
@@ -14604,7 +14604,7 @@
       }
     },
     "Delete" : {
-      "comment" : "Elf page: section heading.",
+      "comment" : "Confirms deleting one message of an Elf's stream.\nElf page: section heading.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -15062,6 +15062,23 @@
         }
       }
     },
+    "Delete this message?" : {
+      "comment" : "Asks before a message is deleted from an Elf's stream.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar este mensaje?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह मैसेज डिलीट करें?"
+          }
+        }
+      }
+    },
     "Delete this run trace?" : {
       "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift.",
       "localizations" : {
@@ -15131,7 +15148,7 @@
       }
     },
     "Delete…" : {
-      "comment" : "Shown by ComputerUseRunTraceListSheet in ComputerUseRunReplayView.swift.",
+      "comment" : "Right-click menu item on a message in an Elf's stream; asks first.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -21879,6 +21896,23 @@
         }
       }
     },
+    "It's removed from this Elf's history, with its files and lesson. This can't be undone." : {
+      "comment" : "Explains what deleting one message of an Elf's stream removes.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se elimina del historial de este Elf, con sus archivos y su lección. No se puede deshacer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह इस Elf की हिस्ट्री से अपनी फ़ाइलों और सबक के साथ हटा दिया जाता है। इसे वापस नहीं किया जा सकता।"
+          }
+        }
+      }
+    },
     "It's the one in use, so elfhub goes back to Apple's on-device speech recognition. You'd need to download it again." : {
       "comment" : "Delete download dialog: message when deleting the speech-to-text model in use.",
       "localizations" : {
@@ -26319,6 +26353,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अब इस Mac पर नहीं रखी गई"
+          }
+        }
+      }
+    },
+    "No messages found" : {
+      "comment" : "Shown under the chat's top-band search when nothing matched.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontraron mensajes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कोई मैसेज नहीं मिला"
           }
         }
       }
@@ -34333,6 +34384,40 @@
         }
       }
     },
+    "Search every Elf" : {
+      "comment" : "The chat's top-band search field: its name for VoiceOver and the example shown while it is empty.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en todos los Elfs"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सभी Elfs में खोजें"
+          }
+        }
+      }
+    },
+    "Search every Elf (⌘F)" : {
+      "comment" : "Tooltip of the magnifier in the chat's top band.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en todos los Elfs (⌘F)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सभी Elfs में खोजें (⌘F)"
+          }
+        }
+      }
+    },
     "Search models, or paste a URL or key" : {
       "comment" : "Shown by AddLanguageModelChooseStep in AddLanguageModelSheet.swift.",
       "localizations" : {
@@ -38277,6 +38362,23 @@
         }
       }
     },
+    "That Elf no longer exists." : {
+      "comment" : "Shown when switching to an Elf that was deleted.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese Elf ya no existe."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "वह Elf अब मौजूद नहीं है।"
+          }
+        }
+      }
+    },
     "That file isn't a picture elfhub can open. Try a PNG, JPEG or HEIC image." : {
       "comment" : "Error when the chosen Elf picture can't be read.",
       "localizations" : {
@@ -38477,6 +38579,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "उस kit की फ़ाइलें उसे रजिस्ट्री से अलग बताती हैं, इसलिए इसे जोड़ा नहीं गया। बाद में फिर से कोशिश करें।"
+          }
+        }
+      }
+    },
+    "That message couldn't be deleted. Try again once the reply ends." : {
+      "comment" : "Shown above the composer when deleting a message did nothing.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo eliminar ese mensaje. Inténtalo de nuevo cuando termine la respuesta."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "वह मैसेज डिलीट नहीं हो सका। जवाब खत्म होने पर फिर से कोशिश करें।"
           }
         }
       }
@@ -42693,7 +42812,7 @@
       }
     },
     "Today" : {
-      "comment" : "Settings › Usage and limits: period picker.\nUsage and limits: period name beside a figure.",
+      "comment" : "Day divider in an Elf's stream: messages from today follow.\nSettings › Usage and limits: period picker.\nUsage and limits: period name beside a figure.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -47013,6 +47132,23 @@
         }
       }
     },
+    "Yesterday" : {
+      "comment" : "Day divider in an Elf's stream: messages from yesterday follow.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कल"
+          }
+        }
+      }
+    },
     "Yesterday's brief is waiting for your answer" : {
       "comment" : "Why a morning brief was skipped: yesterday's still waits on its card.",
       "localizations" : {
@@ -47136,6 +47272,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आप यह टैब बंद करके elfhub पर वापस जा सकते हैं।"
+          }
+        }
+      }
+    },
+    "You can switch Elfs once the reply or screen work ends (or press Esc)." : {
+      "comment" : "Shown when switching Elfs is refused because a reply or screen work is running.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrás cambiar de Elf cuando termine la respuesta o el trabajo en pantalla (o pulsa Esc)."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जवाब या स्क्रीन पर काम खत्म होने पर आप Elf बदल सकते हैं (या Esc दबाएँ)।"
           }
         }
       }

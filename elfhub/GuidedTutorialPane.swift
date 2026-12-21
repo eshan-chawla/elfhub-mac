@@ -47,7 +47,9 @@ struct GuidedTutorialPane: View {
                     onOpenModelSettings: companionManager.isLanguageModelReady
                         ? nil
                         : { onSelectSection(.settings(.models)) },
-                    headerIsInTitleBar: false
+                    headerIsInTitleBar: false,
+                    // The tour's stream is its own: search would switch away from it.
+                    showsStreamSearch: false
                 )
             }
         } else {

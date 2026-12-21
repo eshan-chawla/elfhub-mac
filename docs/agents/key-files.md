@@ -243,6 +243,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSearch.swift`** (~90 lines) — `ElfStreamSearchQuery.ftsMatchExpression` (the user's words as quoted FTS5 strings, the last as
   a prefix, nil when nothing searchable: never a syntax error), `ElfStreamSearchHit`, and `ElfStreamSearchSnippet` (SQLite's marked
   excerpt as plain text plus the matched ranges).
+- **`StreamSearchBar.swift`** (~350 lines) — The chat's header band search: `StreamSearchModel` (the magnifier or ⌘F opens it, typing
+  is debounced into one search of every Elf on the roster, newest first, at most 50 hits; Esc, clearing the field or an opened result
+  closes it; a hit selects its Elf and reveals the message, or says why switching is refused), `StreamSearchField`,
+  `StreamSearchResultsList` (the Elf, the date and a snippet with the match in bold) and `StreamDivider` / `StreamDividerView` (a day
+  divider at each new day, a session divider with the time at each new session).
 - **`ElfStreamLibrary.swift`** (~390 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
   (a newer elfhub's file kept as it is with an in-memory store and `ElfStreamNotice`; a damaged one's notice; a new session once per
   launch), each Elf's steps run one at a time in order (`perform`, `enqueue`), the stable per-Elf `conversationIdentifier(forElf:)`,
@@ -803,7 +808,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cards shown and started on request (a replayed lesson once the reply's voice is said through, bringing the main window forward on
   its chat through `LessonReplayWindowPresenting` unless the turn read outside content), dropping all on Delete all chats, removing a
   lesson, and `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~2,960 lines) — `TextChatViewModel` (the selected Elf's stream window, exchange recording for typed and voice
+- **`TextChatView.swift`** (~3,070 lines) — `TextChatViewModel` (the selected Elf's stream window, exchange recording for typed and voice
   turns into the answering Elf's stream, the turn's safety mark on its question and reply and on the session
   (`markTurnReadOutsideContent`, `currentSessionHasReadOutsideContent`), the main Elf's sessions for memory,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),

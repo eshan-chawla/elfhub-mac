@@ -22,6 +22,19 @@ final class SelectedElfStore: ObservableObject {
         case workIsRunning
         /// No Elf on the roster has that identifier.
         case noSuchElf
+
+        /// Why the switch didn't happen, in the user's words, for the line or tooltip beside what refused it.
+        var explanation: String {
+            switch self {
+            case .workIsRunning:
+                return String(
+                    localized: "You can switch Elfs once the reply or screen work ends (or press Esc).",
+                    comment: "Shown when switching Elfs is refused because a reply or screen work is running."
+                )
+            case .noSuchElf:
+                return String(localized: "That Elf no longer exists.", comment: "Shown when switching to an Elf that was deleted.")
+            }
+        }
     }
 
     nonisolated static let userDefaultsKey = "selectedElfIdentifier"

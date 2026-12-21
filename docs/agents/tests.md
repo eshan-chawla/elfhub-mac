@@ -1194,7 +1194,10 @@ One entry per test file, with what it covers.
   `remember` can't quote recalled text, and after a marked recall keeps only the user's own words; only the answering Elf's stream;
   foreground turns only, and counted as only reading; a tour turn searches only the tour's stream, never the main Elf's)
 - `StreamSearchBarTests` (a reveal keeps the stream in its order when the newest page lands after an earlier page, a message said this
-  launch stays at the end, a reveal asked at once loads one unbroken stretch, and a reveal is refused while a reply runs)
+  launch stays at the end, a reveal asked at once loads one unbroken stretch, and a reveal is refused while a reply runs; the search
+  opens empty, debounces typing into one search of the last words, shows at most 50 hits in order, closes on Esc or a cleared field
+  with no late search landing, closes after a chosen hit and says why a refused one stays, searches only Elfs on the roster newest first;
+  day and session dividers)
 - `SelectedElfStoreTests` (the main Elf first, a pick remembered across launches, a remembered Elf that's gone falls back to main, no
   switch while work runs, the main Elf selected when the selected Elf is deleted or gone and not for an empty roster read)
 - `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;
