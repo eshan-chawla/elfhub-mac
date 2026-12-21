@@ -648,6 +648,9 @@ struct KitAuditTests {
             #expect(instruction.contains(runtimeName), "\(runtimeName)")
         }
         #expect(instruction.contains("does more than its command's declared effects say"))
+        // Until elfhub asks before an effect runs, the review is told only what holds: it checks the effects against the code.
+        #expect(!instruction.contains("decide whether to let a command run"))
+        #expect(instruction.contains("this review checks them against its code"))
     }
 
     // MARK: The auditor

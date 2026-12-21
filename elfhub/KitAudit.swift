@@ -105,7 +105,8 @@ enum KitModelReview {
 
     A Kit Spec command's effects say what it does to the world: read, navigate, fill, submit, upload, download, local-files \
     (reads or writes files beyond its scratch folder), network (contacts a network service itself), publish, message, \
-    purchase, delete, account. People decide whether to let a command run by those words, so they must not understate it.
+    purchase, delete, account. They are what the kit says about itself and this review checks them against its code, so \
+    they must not understate it.
 
     Pass the kit only if every file does what the descriptions say and nothing else. Fail it if anything:
     - sends data off the Mac, or downloads and runs code, unless the description clearly says so and why;
