@@ -267,6 +267,7 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
     var description: String
     var inputs: [KitSaveInput]
     /// The numbers (from 1, as the screen agent's report lists them) of the steps that did the job; empty: all of them.
+    /// Only save_screen_steps sets it (`SaveScreenStepsTool.stepNumbers(from:)`): save_as is written before the report.
     var stepNumbers: [Int] = []
 
     /// The `save_as` object; nil when it has no command name.
@@ -277,7 +278,6 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
         let kitName = (saveAsObject["kit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.kitName = kitName.isEmpty ? nil : kitName
         self.description = (saveAsObject["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.stepNumbers = (saveAsObject["steps"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         let inputObjects = (saveAsObject["inputs"] as? [[String: Any]]) ?? []
         self.inputs = inputObjects.compactMap { inputObject in
             let inputName = ElfSkill.slug(forName: inputObject["name"] as? String ?? "", fallback: "")
@@ -318,7 +318,7 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
         )
     }
 
-    /// `steps`, for save_as and save_screen_steps.
+    /// `steps`, for save_screen_steps.
     static let stepsSchema: [String: Any] = [
         "type": "array",
         "items": ["type": "integer"],
@@ -334,7 +334,6 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
             "command": ["type": "string", "description": "the command's name, a few words: \"send message\""],
             "description": ["type": "string", "description": "what it does, in a sentence"],
             "kit": ["type": "string", "description": "the kit it belongs in (\"LinkedIn\"); left out, it's the kit for the site or app it worked in"],
-            "steps": KitSaveRequest.stepsSchema,
             "inputs": [
                 "type": "array",
                 "description": "the values that change from one time to the next, each with the value it has this time: as typed, in an address, or the exact name of something clicked (a file picked, a person chosen), which is then found by this input next time",

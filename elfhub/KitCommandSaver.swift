@@ -1015,8 +1015,12 @@ struct SaveScreenStepsTool: ElfTool {
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
-        guard let saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
+        guard var saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
             return .failure("say the command's name in command.")
+        }
+        switch Self.stepNumbers(from: parsedObject["steps"]) {
+        case let .success(stepNumbers): saveRequest.stepNumbers = stepNumbers
+        case let .failure(stepsProblem): return .failure(stepsProblem.reason)
         }
         let requestedNumbers = (parsedObject["subtasks"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         let chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
@@ -1060,6 +1064,24 @@ struct SaveScreenStepsTool: ElfTool {
 
     struct RecordingChoiceProblem: Error, Equatable {
         let reason: String
+    }
+
+    /// `steps` as the Elf gave it: left out, every step ([]); else a non-empty list of whole numbers from 1. Anything
+    /// else is refused, never read as every step.
+    static func stepNumbers(from stepsValue: Any?) -> Result<[Int], RecordingChoiceProblem> {
+        guard let stepsValue else { return .success([]) }
+        let refusal = RecordingChoiceProblem(
+            reason: "steps must be a list of step numbers (1, 2, …) as the report's \"steps it took\" numbers them; leave it out to save every step."
+        )
+        guard let stepValues = stepsValue as? [Any], !stepValues.isEmpty else { return .failure(refusal) }
+        var stepNumbers: [Int] = []
+        for stepValue in stepValues {
+            // JSON true and 2.0 also arrive as NSNumber: only a whole number that isn't a boolean counts.
+            guard let stepNumber = stepValue as? NSNumber, CFGetTypeID(stepNumber) != CFBooleanGetTypeID(),
+                  stepNumber.doubleValue == stepNumber.doubleValue.rounded(), stepNumber.intValue >= 1 else { return .failure(refusal) }
+            stepNumbers.append(stepNumber.intValue)
+        }
+        return .success(stepNumbers)
     }
 
     /// The finished sub-tasks by number, in the order given (the latest

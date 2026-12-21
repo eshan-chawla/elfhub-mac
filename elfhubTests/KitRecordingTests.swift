@@ -673,14 +673,28 @@ struct KitRecordingTests {
         let joined = try #require(SaveScreenStepsTool.combined([recording, second]))
         #expect(try joined.choosingSteps([2, 7]).get().stepRecordLines == ["step 2", "open"])
 
-        // The request reads them from `steps`.
-        let saveRequest = try #require(KitSaveRequest(saveAsObject: ["command": "create desktop folder", "steps": [1, 2, 3, 4]]))
-        #expect(saveRequest.stepNumbers == [1, 2, 3, 4])
+        // Only save_screen_steps takes `steps`: hand_to_screen_agent's save_as is written before the report exists.
         let saveAsProperties = try #require(KitSaveRequest.saveAsSchema["properties"] as? [String: Any])
-        #expect(saveAsProperties["steps"] != nil)
+        #expect(saveAsProperties["steps"] == nil)
+        #expect(KitSaveRequest(saveAsObject: ["command": "create desktop folder", "steps": [1, 2]])?.stepNumbers == [])
         let saveScreenStepsSchema = SaveScreenStepsTool.toolDefinition.inputSchema as [String: Any]
         let saveScreenStepsProperties = try #require(saveScreenStepsSchema["properties"] as? [String: Any])
         #expect(saveScreenStepsProperties["steps"] != nil)
+    }
+
+    /// `steps` is a list of step numbers or left out (every step); anything else is the Elf's mistake to fix, never
+    /// read as "every step".
+    @Test func stepsMustBeAListOfPositiveWholeNumbers() throws {
+        #expect(try SaveScreenStepsTool.stepNumbers(from: nil).get() == [])
+        #expect(try SaveScreenStepsTool.stepNumbers(from: [1, 2, 4]).get() == [1, 2, 4])
+        let refusedValues: [Any] = [[], [0], [-2], [1.5], ["2"], [true], "1,2", 3, [1, "two"]]
+        for refusedValue in refusedValues {
+            guard case let .failure(problem) = SaveScreenStepsTool.stepNumbers(from: refusedValue) else {
+                Issue.record("\(refusedValue) should be refused")
+                continue
+            }
+            #expect(problem.reason.hasPrefix("steps must be"), "\(refusedValue)")
+        }
     }
 
     // MARK: The owner's four failed saves (0.3.0 manual test), saved now
