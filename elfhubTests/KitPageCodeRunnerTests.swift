@@ -1050,6 +1050,46 @@ struct KitPageCodeRunnerTests {
         #expect(!SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .terminal, pageCode: "echo hi"))
     }
 
+    /// A trial run of a command that sends is a real message: a save keeps it after the check without running it,
+    /// with its effects declared, and its first real run asks the user on its card.
+    @Test func aSaveNeverTrialRunsACommandThatSends() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "\"sent\""])
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+
+        let saving = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"send reply","description":"sends the typed reply","kind":"page","site":"www.linkedin.com",
+         "script":"document.querySelector('button[aria-label=\"Send\"]').click(); return 'sent';"}
+        """#, context: toolContext)
+        #expect(!saving.isFailure, "\(saving.resultText)")
+        #expect(channel.sentFields.isEmpty)
+        #expect(saving.resultText.contains(SaveCommandTool.highImpactTrialSkippedNote(effects: [.message])))
+        #expect(!saving.resultText.contains("its first run worked"))
+        let reference = try #require(KitCommandReference("linkedin/send-reply"))
+        // Kept, with its effects declared where the kit says what it does.
+        let (kit, command) = try #require(library.command(reference))
+        #expect(kit.format.isKitSpec)
+        #expect(command.effects.contains(.message))
+        #expect(kit.effects.contains(.message))
+        #expect(library.trust(forKitSlug: "linkedin").allowsRunning)
+        // Its first real run asks: without the user's yes on the card the runner doesn't run it.
+        let firstRun = await runner.run(reference, inputs: [:], startedBy: .elf(name: "Pip"))
+        #expect(firstRun.wasRefusedBeforeStarting)
+        #expect(firstRun.summary.contains("runs only after the user allows it on its card"))
+        #expect(channel.sentFields.isEmpty)
+    }
+
     @Test func aSaveRecordsItsListAsCompleteOnlyWhenTheWholePageFinishedLoading() async throws {
         // How the second run's load ended (nil: an extension too old to say), whether the code is recorded as getting
         // everything, and whether the result says the check couldn't load the whole page.

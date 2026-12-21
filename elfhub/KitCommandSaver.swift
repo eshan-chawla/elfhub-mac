@@ -349,7 +349,10 @@ final class KitCommandSaver {
                 return putBack(Self.filesChangedDuringCheckReason)
             }
         }
-        if let trialRun {
+        // A trial of a command that publishes, sends, buys, deletes or changes an account would really do it, so such
+        // a command is kept after its check without one; its first real run asks the user on its card
+        // (KitCommandRunner refuses it without that yes anyway).
+        if let trialRun, highImpactEffects(of: commandReference).isEmpty {
             let trialResult = await trialRun(commandReference)
             guard trialResult.outcome == .done else {
                 // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
@@ -382,6 +385,12 @@ final class KitCommandSaver {
             at: currentDate()
         )
         return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
+    }
+
+    /// The effects of a saved command that ask the user on its card every run (as its files are now).
+    func highImpactEffects(of commandReference: KitCommandReference) -> [KitEffect] {
+        guard let (kit, command) = library.command(commandReference) else { return [] }
+        return KitEffectInference.effects(of: command, in: kit, library: library).highImpact
     }
 
     /// `newCommand` with what an earlier command of the same kind had and the new one leaves out, so replacing a command's
@@ -826,11 +835,17 @@ struct SaveCommandTool: ElfTool {
             if didSecondRunAgree {
                 saver.recordCompleteListCode(of: commandReference)
             }
-            var resultText = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit."
+            let savedAs = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "")"
+            var resultText: String
             if let trialResult = trialRunRecord.result {
+                resultText = "\(savedAs) — it passed the check and its first run worked. Run it with kit."
                 resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
+            } else {
+                // Not tried: a trial would have really sent, posted, bought, deleted or changed an account.
+                resultText = "\(savedAs) — it passed the check. Run it with kit. "
+                    + Self.highImpactTrialSkippedNote(effects: saver.highImpactEffects(of: commandReference))
             }
-            if commandKind == .page, !wasSecondRunMade {
+            if commandKind == .page, !wasSecondRunMade, trialRunRecord.result != nil {
                 resultText += " " + Self.secondRunSkippedNote
             }
             if didSecondRunAgreeWithoutTheWholePage {
@@ -864,6 +879,13 @@ struct SaveCommandTool: ElfTool {
     }
 
     static let secondRunSkippedNote = "It presses or changes things on its page, so elfhub didn't run it a second time to check that it gets everything."
+
+    /// Said of a command saved without a trial run because a trial would really send, post, buy, delete or change an
+    /// account (`KitCommandSaver`): kept after its check, and its first real run asks the user on its card.
+    static func highImpactTrialSkippedNote(effects highImpactEffects: [KitEffect]) -> String {
+        "It \(KitEffectInference.plainWordsList(highImpactEffects)), so elfhub didn't run it to try it (a trial would really do it): "
+            + "it's kept after its check, and its first run asks the user on a card."
+    }
 
     /// Said when the second run agreed but its load of the whole page didn't finish (`KitWholePageLoad.cutShort` or
     /// `.endless`): the command is kept, and not recorded as getting everything.

@@ -17,7 +17,9 @@ import Foundation
 /// Spec's order. They are what the command says about itself (the check's
 /// review holds the code to them), so they never understate it: an agent
 /// command, which the screen agent carries out, gets the widest a screen
-/// job has.
+/// job has, and every effect elfhub's own reading finds in the code
+/// (`KitEffectInference`, which decides whether a run asks on the card) is
+/// declared too.
 enum KitDeclaredEffects {
     static func effects(of command: KitCommand, code: String?) -> [KitEffect] {
         var effects: Set<KitEffect> = []
@@ -42,6 +44,7 @@ enum KitDeclaredEffects {
         case .chain:
             effects = [.read]
         }
+        effects.formUnion(KitEffectInference.effects(of: command, code: code).inferred.map(\.effect))
         return KitEffect.allCases.filter { effects.contains($0) }
     }
 

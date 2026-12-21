@@ -3099,7 +3099,8 @@
     model's): page code reads and navigates, and fills and submits when it may change the page; a screen command navigates, fills
     when it types, and a clicked control's or menu item's name sends a message (publishes for post, publish, share, tweet), deletes,
     buys or submits (`ConsentPolicy.sensitiveEffect`); a terminal one reads, and reaches the network or local files as its check
-    found; the kit's are the union of its commands'. Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
+    found; and every effect `KitEffectInference` finds in the code is declared too (so a recorded Send click, its DOM id written
+    with its role and title, declares message); the kit's are the union of its commands'. Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
     elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
   - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
     built-in kit's slug whose KIT.md is the one elfhub writes there and with no kit.json or command.json added (they'd be read instead;
@@ -3249,7 +3250,7 @@
     over what the command it replaces had and the new one leaves out, `KitCommandSaver.carryingOverDetails`: its name, timeout, each
     named input's description, and its outputs, done-when, description and hints when the new ones are empty or
     `SaveCommandTool.defaultBody`, for a command of the same kind only and never its code), checks the whole kit and runs a
-    save_command's trial; it is kept only when the kit's trust allows running for its files after the check and again after the trial
+    save_command's trial (never for a high-impact command, below); it is kept only when the kit's trust allows running for its files after the check and again after the trial
     run (`library.trust`, not the check's verdict: a pass for files the user changed meanwhile is `filesChangedDuringCheckReason`, a
     trial that wrote into the kit `trialChangedFilesReason`; a failing verdict is still said as the check's reason). A save that isn't
     kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a new kit is
@@ -3404,7 +3405,9 @@
     the kit not turned off, the command there, its trust allowing it and its fingerprint the card's — holds before it runs, and
     `KitCommandRunner.run` refuses a high-impact command without the card's `KitHighImpactRunApproval` (that command, those
     inputs, those files), for every caller (chains, the saver's trial runs, repairs, "Set up for me"), saying only that it
-    wasn't run and trying again the same way won't run it; built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
+    wasn't run and trying again the same way won't run it; a save never trial-runs one (a trial that sends or deletes is a real
+    effect): `KitCommandSaver` keeps it after its check without a trial (`highImpactEffects(of:)`), the tool's result says so
+    (`SaveCommandTool.highImpactTrialSkippedNote`), and its first real run asks on the card; built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
     one action-log entry (kind and length, never the inputs), so the runner doesn't log an approved run again. Stopping a task
     stops its parked command's run (`stop(requestIdentifier:)`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the

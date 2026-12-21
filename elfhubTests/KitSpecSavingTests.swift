@@ -301,6 +301,10 @@ struct KitSpecSavingTests {
         let kitJSON = try Self.jsonObject(atPath: "linkedin/kit.json", in: library)
         #expect((kitJSON["effects"] as? [String])?.contains("message") == true)
         #expect(library.readKit(slug: "linkedin")?.command(withSlug: "send-message")?.effects.contains(.message) == true)
+        // elfhub reads the same in its code, so its first run asks on the card.
+        let sendReference = try #require(KitCommandReference("linkedin/send-message"))
+        let (kit, command) = try #require(library.command(sendReference))
+        #expect(KitEffectInference.effects(of: command, in: kit, library: library).highImpact == [.message])
     }
 
     // MARK: Shape (Kit Spec 0.1's schemas)

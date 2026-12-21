@@ -1397,7 +1397,7 @@ other events, the visibility helper only in tabs
 - `KitSpecSavingTests` (Elf saves in Kit Spec: a new kit for an app or site written as kit.json, SKILL.md and command.json; each kept
   save a patch version and SKILL.md's list; an Elf's own spec command replaced, a command.json or spec kit it didn't write left alone;
   no KIT.md beside a kit.json; a format-1 Elf kit stays format 1; a put-back removing the description files it created; effects from
-  kind and code, a recorded Send click declaring message; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
+  kind and code, a recorded Send click declaring message, its first run asking on the card; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
   Settings never showing two kits by one name; View code showing a spec command's files; save_command's input names and descriptions)
 - `KitSpecFormatTests` (Kit Spec 0.1 kits: the spec's minimal template and LinkedIn example read as kits and pass the automatic
   checks; unknown and vendor fields ignored; a kit or command elfhub can't read left out; required inputs from the schema's list; typed
@@ -1514,7 +1514,8 @@ other events, the visibility helper only in tabs
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer;
   `aRepairThatWasNotQueuedIsAskedForAgainLater`: an automatic repair the start closure didn't queue isn't marked, so it's asked for
   again; `onlyAnAutomaticRepairIsHeldBackAtASpendLimit`: `KitRepairQueue.isHeldBackAtSpendLimit`, never one the user asked for)
-- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+- `KitPageCodeRunnerTests` (`aSaveNeverTrialRunsACommandThatSends`: a page command pressing Send kept after its check with no trial
+  run, its effects declared, its first run refused without the card's yes; `anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
   `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
   `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
