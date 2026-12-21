@@ -120,10 +120,10 @@ struct BrowserExtensionSetupTests {
         // more button only when it is a Show more button; 1.11.0 runs no code on a page whose password fields it couldn't
         // read, leaves a text area's and an editor's text out of the outline, and never runs a command whose request timed out;
         // 1.12.0 gives a kit's hidden tab the visibility helper; 1.13.0 numbers a page's controls, locates one and fills
-        // a text field for elfhub's browser steps.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.13.0")
+        // a text field for elfhub's browser steps; 1.14.0 names page code's object `kit` too and gives typed inputs.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.14.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.12.0"],
+            connectedExtensionVersions: ["1.13.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

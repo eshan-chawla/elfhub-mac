@@ -259,9 +259,9 @@ struct BrowserExtensionFilesTests {
 
     // MARK: The visibility helper of a kit's hidden tab
 
-    @Test func theManifestAsksForWebNavigationAndIsVersionOneThirteenZero() throws {
+    @Test func theManifestAsksForWebNavigationAndIsVersionOneFourteenZero() throws {
         let manifest = try Self.manifestDictionary()
-        #expect(manifest["version"] as? String == "1.13.0")
+        #expect(manifest["version"] as? String == "1.14.0")
         #expect((manifest["permissions"] as? [String] ?? []).contains("webNavigation"))
         // Still no content script: the helper goes in only where the service worker puts it.
         #expect(manifest["content_scripts"] == nil)

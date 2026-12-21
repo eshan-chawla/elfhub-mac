@@ -214,7 +214,7 @@ enum BrowserExtensionFiles {
   "manifest_version": 3,
   "name": "elfhub",
   "description": "Lets elfhub read the page in front for screen work, and run your kits' page commands on their sites, in tabs it opens out of your way.",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA10Oj4qiSCokMdaY/6DJ/gCGVUBHXlU/vsiiaNxyZcz/hItw0r3QS90zuRpVyyMtqP0ZPkCehbe2WeSnUAyoV6L/YXDmN22QmZdhwFeIvvrdhzf35qE5fDrPdwqrUPyGJGA6fO16TsORgoyUHTcWlJAr58rHd1sF1p61b2R4MRPrQulfKTY5bMCbl6gg0Ktsi6jwSYiCu1Ak+62bgVJ9WS6HguIKJBafZ6cF4cghG3LawAfYeLGT3dcLKalHgPkXuKS3lJ7dQZmp+DFtEypq0WSiSsXetbuqQqJ02q1U5EWdq8/9gzogx6rcHJB9zdPohr+m07R9mVHd87Fv32Jd2EQIDAQAB",
   "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts", "webNavigation"],
@@ -2407,7 +2407,8 @@ function pageCodeMilliseconds(request) {
 }
 
 // The command's code inside a function that hands it `elfhub` (its inputs, waits that keep to its time,
-// and loadAll / scrollToEnd for lists that load as they scroll) and returns its result as JSON text, or
+// and loadAll / scrollToEnd for lists that load as they scroll), also named `kit` as Kit Spec calls it,
+// and returns its result as JSON text, or
 // why it failed — and whether the page went on below what the code loaded, so elfhub can say a list may
 // be incomplete. It first checks, inside the page, that the page is on the host elfhub named, and every
 // answer says which page it came from (`url`), which elfhub checks before it uses the result.
@@ -2618,9 +2619,11 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds, expectedHost) {
     },
   });
   try {
-    const value = await (async (elfhub) => {
+    // The same frozen object under both names. The code runs in a function of its own inside them, so code that
+    // declares its own \`kit\` (written before the spec named it) still runs, its own name shadowing this one.
+    const value = await (async (elfhub, kit) => (async () => {
 ${code}
-    })(elfhub);
+    })())(elfhub, elfhub);
     return {
       ok: true,
       json: stringify(value === undefined ? null : value),
@@ -2713,9 +2716,12 @@ async function runPageCode(request, requestExpiry) {
   if (typeof request.expectedHost !== "string" || request.expectedHost.length === 0) {
     throw new Error("no site given");
   }
+  // Text, and a Kit Spec command's numbers and booleans as their types; nothing else (no objects) reaches the page.
   const inputs = {};
   for (const [inputName, inputValue] of Object.entries(request.inputs || {})) {
-    if (typeof inputValue === "string") inputs[inputName] = inputValue;
+    const isText = typeof inputValue === "string";
+    const isNumber = typeof inputValue === "number" && Number.isFinite(inputValue);
+    if (isText || isNumber || typeof inputValue === "boolean") inputs[inputName] = inputValue;
   }
   if (!areUserScriptsAllowed()) {
     throw new Error("user scripts are off");
