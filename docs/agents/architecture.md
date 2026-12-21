@@ -1485,8 +1485,8 @@
   with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
 - **Lessons** (Show S5; `SavedLesson.swift`, `SavedLessonReplay.swift`, `SavedLessonViews.swift`, `SavedLessonIndex.swift`,
-  `TextChatViewModel+Lessons.swift`): a reply that drew on the screen is kept as a lesson automatically once it finishes speaking,
-  while "Keep drawn answers as lessons" is on (Settings › Privacy and permissions, on by default,
+  `TextChatViewModel+Lessons.swift`): a reply that drew on the screen is kept as a lesson automatically once its voice is said through
+  (voice off: once its turn completes; never a reply the user stopped or whose voice was cut off), while "Keep drawn answers as lessons" is on (Settings › Privacy and permissions, on by default,
   `ChatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled`); off, only "Keep as lesson" under the reply (`KeepLessonRow`) keeps
   one, as before, and that lesson is pinned (the user chose it). `CompanionTurnPipeline` hands the chat `TurnResult.lessonScreen` (`ReplyLessonScreen.make`: the guidance
   capture's `imageData` — the masked, privacy-filtered image the model saw, never `comparisonImageData` — with the reply's pointer and
@@ -1495,11 +1495,14 @@
   `ReplySpeechRecording`: every sentence it queues (held sentences left unsaid aren't), and, through
   `StreamingSpeechPlayer.enqueue(…onSentencePlayed:)`, the `PreparedSpeech` each played with — an audio voice's bytes (ElevenLabs,
   OpenAI-compatible, on-device model); Apple's voice speaks straight to the speakers, so its sentences have no audio; the recording
-  finishes when the utterance ends (`startUtterance(using:onUtteranceEnded:)`, said through or stopped). `CompanionManager` puts it
+  finishes when the utterance ends (`startUtterance(using:onUtteranceEnded:)`), told how (`SpeechUtteranceEnding`: `.saidThrough` when
+  the playback ran out, `.stopped` from `StreamingSpeechPlayer.stop()` — push-to-talk, Esc, hands-free speech, the voice switched off —
+  or the next utterance starting). `CompanionManager` puts it
   on `TurnResult.replySpeechRecording`. `TextChatViewModel.completeExchange` holds both (`ReplyLessonMaterial`) in memory for the
   last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the chat lets them go; nothing is held after a relaunch.
-  The automatic keep and the button both wait for the reply to finish speaking (`ReplyLessonOffer.waitingForSpeech`;
-  `ReplySpeechRecording.addFinishedHandler`). Each lesson stores a title — the user's own words that led to the reply (a Services
+  The automatic keep and the button both wait for the reply's voice to end (`ReplyLessonOffer.waitingForSpeech`;
+  `ReplySpeechRecording.addFinishedHandler`); the automatic keep only for `.saidThrough` and never after `wasStoppedByUser`, while the
+  button still keeps a stopped reply. Each lesson stores a title — the user's own words that led to the reply (a Services
   quote's lines left out), on one line, cut at a word to about 80 characters (`SavedLessonIndex.title`) — the app whose ordinary
   window was under the first mark or the pointer (`CompanionTurnPipeline.appNameUnderGuidanceOnScreen`; never elfhub's own or a
   privacy-blocked app), its date, and `isPinned` (a lesson saved before this decodes as pinned). Keeps run one at a time
@@ -1514,9 +1517,14 @@
   (`SavedLessonTextTiming`, 2.5 words a second, at least 1 s) when no audio was kept (voice off, Apple's voice, a sentence cut off).
   `audioFileExtension(guessedFrom:)` tells ADTS (`FF F1`/`FF F9`, layer bits 00) from an MP3 frame. Caps
   (`SavedLessonLimits`, `SavedLessonCaps`): 12 MB a lesson (over it, not kept), 200 MB and 100 lessons for all lessons on disk and in
-  memory; a keep that would pass either drops the oldest unpinned lessons first (`SavedLessonSpace.lessonsToDrop`: their files and
+  memory, and, while "Save chats" is off, 50 MB held in memory (`maximumInMemorySizeInBytes`; only lessons in memory free it, pinned
+  ones count); a keep that would pass any drops the oldest unpinned lessons first (`SavedLessonSpace.lessonsToDrop`: their files and
   their `keptLesson`, changed in place so their chats keep their place and time, `changeConversationInPlace` /
-  `ChatConversationStore.replaceConversationInPlace`), never a pinned one; when only pinned lessons fill it the new one isn't kept. A
+  `ChatConversationStore.replaceConversationInPlace`), never a pinned one; when only pinned lessons fill it the new one isn't kept.
+  The keep measures the folder, chooses what goes, stores the new lesson's files and only then drops the chosen ones (one pinned or
+  gone since is left); a failed measure or write drops nothing. The folder's disk work runs off the main actor
+  (`LessonFolderStorage`, Sendable; `lessonStorageSizeInBytesMeasuredOffTheMainActor`, `saveLessonFilesOffTheMainActor`,
+  `deleteLessonFilesOffTheMainActor`), the store's state changes on it, and keeps stay one at a time. A
   press says why it wasn't kept (`SavedLessonKeeper.KeepFailure.explanation`); an automatic keep says nothing. A reply whose marks
   had no screenshot can't be kept. A reply whose chat is no longer in the store (deleted, alone or with Delete all chats) is never
   kept (the press says so, `KeepFailure.chatDeleted`), so a deleted chat can't be saved back. Settings › Delete all chats
@@ -1564,9 +1572,14 @@
   and an optional `id` (left out: this chat's newest lesson; an unknown id is a plain error). `replay` records the use
   (`LessonUseForTurn` → `TurnResult.lessonUse` → `StoredChatMessage.lessonUse`, decoded with `try?`, never sent to a model, cleared
   by `.elf` export) and hands the model no words; the chat opens that lesson's card under the reply and starts it once the reply's
-  own voice has finished (`openReplayedLesson`); when neither the main window nor the compact chat window is on screen, the main window
-  comes forward on that chat, as from a link (`LessonReplayWindowPresenting`, CompanionManager; only for `replay`, never a kept
-  lesson or `build_on`), since a replay starts only while its card's window is visible. Hands-free loses nothing to the tool: replay
+  own voice is said through (`openReplayedLesson`; voice off: at once; a reply stopped, `wasStoppedByUser` or cut off leaves the
+  card waiting for a press, and so does a newer question beginning first, `lessonReplayExchangeGeneration`). When its chat isn't
+  showing (`LessonReplayWindowPresenting.isShowingConversation`: the compact chat window, or the main window on screen with its page a
+  chat, `MainWindowChatVisibility` — the chat section or a side Elf's Chat tab, not Settings, Work or another chat), the main window
+  comes forward on that chat, as from a link (CompanionManager opens the chat if another is open, then the chat section or the Elf's
+  page on Chat, `requestedElfChatPage`) — only for `replay`, never a kept lesson or `build_on`, and never when the turn had read
+  outside content before the call (`LessonUseForTurn.followedOutsideContent` → `TurnResult.lessonUseFollowedOutsideContent`: the
+  card then waits for a press). A start request never shown is dropped when the next question begins. Hands-free loses nothing to the tool: replay
   sends nothing and build_on's words are fenced and mark the turn. `build_on` returns the lesson's sentences and mark labels fenced as the Elf's own
   earlier explanation, never the user's words (consent and the tools judge only the user's message; the turn is marked `.file`, so
   `remember` keeps only the user's own words and Always allow doesn't apply), and tells it to look at today's screen; "Play the

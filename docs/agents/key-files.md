@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,575 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,640 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -55,7 +55,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   one VoiceOver element, "elfhub").
 - **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
   buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
-- **`MainAppView.swift`** (~1,185 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+- **`MainAppView.swift`** (~1,255 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tour row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings; when the Continue
   What's new and Developer rows show: `SidebarFooterRowVisibility`), `MainAppPage`
@@ -212,7 +212,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~580 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~1,240 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~1,335 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
@@ -287,7 +287,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
   fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
   turn that reads any marks its chat).
-- **`StreamingSpeechPlayer.swift`** (~700 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+- **`StreamingSpeechPlayer.swift`** (~760 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions, `onSentencePlayed` (after them, dropped, not run, when speech is cut off: a lesson's recording
   and a card's reveal), `onUtteranceFinished` for an utterance that ended on its own, `onUtteranceEnded` for a lesson's recording;
   `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming, `.replySpeechOpened` for a spoken reply; holds speech
@@ -736,11 +736,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   user's own words, word-overlap matching with same-app ranking, at most 3, and the fenced prompt section of ids, titles, apps and
   dates), `LessonUseForTurn` and `LessonTool` (`lesson(id, mode)`: replay records it, build_on returns the Elf's own earlier words
   fenced and marks the turn `.file`). No model, voice or network.
-- **`TextChatViewModel+Lessons.swift`** (~460 lines) — `ReplyLessonOffer`, `ReplyLessonCard` / `ReplyLessonCardKey`,
-  `ReplyLessonLink`; holding the last five replies' material and keeping it automatically once it finishes speaking (switch on) or on
-  the press (pinned), one at a time (chat still in the store, caps, making room by dropping the oldest unpinned lessons' files and
-  records in place, save, record on the reply; automatic failures silent), Pin / Unpin in place, the lesson catalog per Elf, replay
-  cards shown and started on request (a replayed lesson after the reply's voice), dropping all on Delete all chats, removing a
+- **`TextChatViewModel+Lessons.swift`** (~590 lines) — `ReplyLessonOffer`, `ReplyLessonCard` / `ReplyLessonCardKey`,
+  `ReplyLessonLink`; holding the last five replies' material and keeping it automatically once its voice is said through (switch on;
+  never a stopped reply) or on the press (pinned), one at a time (chat still in the store, measure off the main actor, caps and the
+  in-memory cap, store the new files, then drop the oldest unpinned lessons' files and records in place, record on the reply; a
+  failed measure or write drops nothing; automatic failures silent), Pin / Unpin in place, the lesson catalog per Elf, replay
+  cards shown and started on request (a replayed lesson once the reply's voice is said through, bringing the main window forward on
+  its chat through `LessonReplayWindowPresenting` unless the turn read outside content), dropping all on Delete all chats, removing a
   lesson, and `ChatLessonFileReader`.
 - **`TextChatView.swift`** (~3,355 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),

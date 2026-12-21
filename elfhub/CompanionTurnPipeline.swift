@@ -72,6 +72,9 @@ final class CompanionTurnPipeline {
         /// The kept lesson this reply replays or builds on (the `lesson`
         /// tool), shown under it; nil when it used none.
         var lessonUse: SavedLessonUse? = nil
+        /// The turn had read outside content before it used the lesson
+        /// (`LessonUseForTurn.followedOutsideContent`).
+        var lessonUseFollowedOutsideContent = false
         /// The reply's sentences and its voice's audio, set by whoever spoke
         /// it (`StreamingReplyPresenter.speechRecording`); nil when unspoken.
         var replySpeechRecording: ReplySpeechRecording? = nil
@@ -1433,6 +1436,7 @@ final class CompanionTurnPipeline {
             startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers,
             lessonScreen: lessonScreen,
             lessonUse: lessonUseForTurn.lessonUse,
+            lessonUseFollowedOutsideContent: lessonUseForTurn.followedOutsideContent,
             attachmentDeliveryNotes: attachmentContent.deliveryNotes
         )
     }

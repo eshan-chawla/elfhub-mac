@@ -31,6 +31,27 @@ import SwiftUI
 
 // MARK: - Sections and Navigation
 
+/// Whether the main window's page shows the open chat: the chat section (or
+/// an ended walkthrough's, which shows the chat), or a side Elf's page on its
+/// Chat tab — never Settings, Developer, an Elf's Work tab, the running
+/// walkthrough or onboarding.
+enum MainWindowChatVisibility {
+    static func showsTheOpenChat(
+        sectionShownInDetail: MainAppSection,
+        isSetupComplete: Bool,
+        isTutorialActive: Bool,
+        elfPageTabByElfIdentifier: [String: ElfPageTab]
+    ) -> Bool {
+        guard isSetupComplete else { return false }
+        switch sectionShownInDetail {
+        case .chat: return true
+        case .tutorial: return !isTutorialActive
+        case let .elf(elfIdentifier): return (elfPageTabByElfIdentifier[elfIdentifier] ?? .chat) == .chat
+        case .settings, .developer: return false
+        }
+    }
+}
+
 enum MainAppSection: Hashable {
     case chat
     /// The optional walkthrough; reachable from the sidebar only while it runs.
@@ -314,6 +335,15 @@ struct MainAppView: View {
             guard let requestedElfWorkPage else { return }
             openElfPage(requestedElfWorkPage, on: .work)
             companionManager.requestedElfWorkPage = nil
+        }
+        .onReceive(companionManager.$requestedElfChatPage) { requestedElfChatPage in
+            guard let requestedElfChatPage else { return }
+            openElfPage(requestedElfChatPage, on: .chat)
+            companionManager.requestedElfChatPage = nil
+        }
+        // A lesson replay the user asked for starts only where its chat shows.
+        .onChange(of: isShowingTheOpenChat, initial: true) { _, isNowShowingTheOpenChat in
+            companionManager.isMainWindowShowingTheOpenChat = isNowShowingTheOpenChat
         }
         // "Switch model" after a side Elf's own model hit a spend limit: its
         // chat, with its settings open, where that model is chosen.
@@ -758,6 +788,18 @@ struct MainAppView: View {
             }
         }
         .padding(.horizontal, 10)
+    }
+
+    private var isShowingTheOpenChat: Bool {
+        MainWindowChatVisibility.showsTheOpenChat(
+            sectionShownInDetail: DeveloperModeAvailability.sectionShownInDetail(
+                selectedSection: mainAppNavigation.selectedSection,
+                isDeveloperModeAvailable: isDeveloperModeAvailable
+            ),
+            isSetupComplete: isSetupComplete,
+            isTutorialActive: guidedTutorialController.isActive,
+            elfPageTabByElfIdentifier: elfPageTabByElfIdentifier
+        )
     }
 
     // MARK: - Elf pages

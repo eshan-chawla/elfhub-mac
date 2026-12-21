@@ -19,6 +19,14 @@
 
 import Foundation
 
+/// How an utterance ended: every sentence was said, or it was cut off
+/// (push-to-talk, Esc, hands-free speech, the voice switched off, the next
+/// reply's utterance starting).
+enum SpeechUtteranceEnding: Equatable {
+    case saidThrough
+    case stopped
+}
+
 @MainActor
 final class StreamingSpeechPlayer {
 
@@ -71,8 +79,9 @@ final class StreamingSpeechPlayer {
     /// Identifies the current utterance so a stopped one finishing late can't
     /// clear the state of the utterance that replaced it.
     private var currentUtteranceIdentifier: UUID?
-    /// Run once when the current utterance ends, said through or stopped.
-    private var currentUtteranceEndedAction: (() -> Void)?
+    /// Run once when the current utterance ends, told whether it was said
+    /// through or stopped.
+    private var currentUtteranceEndedAction: ((SpeechUtteranceEnding) -> Void)?
     /// Lines to say after the current utterance ends (e.g. a consent prompt
     /// that arrives while the reply is still being spoken).
     private var followUpUtterances: [(text: String, speechProvider: SpeechSynthesisProvider, isStillWanted: (@MainActor () -> Bool)?)] = []
@@ -94,8 +103,9 @@ final class StreamingSpeechPlayer {
 
     /// Starts a new utterance spoken by `speechProvider`. Sentences are added
     /// with enqueue(sentence:) and the utterance is closed with finishUtterance().
-    /// `onUtteranceEnded` runs once when it ends, said through or stopped.
-    func startUtterance(using speechProvider: SpeechSynthesisProvider, onUtteranceEnded: (() -> Void)? = nil) {
+    /// `onUtteranceEnded` runs once when it ends, told whether it was said
+    /// through or stopped (`stop()`, or the next utterance starting).
+    func startUtterance(using speechProvider: SpeechSynthesisProvider, onUtteranceEnded: ((SpeechUtteranceEnding) -> Void)? = nil) {
         stopCurrentUtterance()
         currentUtteranceEndedAction = onUtteranceEnded
 
@@ -242,13 +252,13 @@ final class StreamingSpeechPlayer {
         activeSpeechProvider = nil
         currentUtteranceIdentifier = nil
         runPendingSentenceStartActions()
-        runUtteranceEndedAction()
+        runUtteranceEndedAction(.stopped)
     }
 
-    private func runUtteranceEndedAction() {
+    private func runUtteranceEndedAction(_ utteranceEnding: SpeechUtteranceEnding) {
         let utteranceEndedAction = currentUtteranceEndedAction
         currentUtteranceEndedAction = nil
-        utteranceEndedAction?()
+        utteranceEndedAction?(utteranceEnding)
     }
 
     /// The sentence is about to play: all its start actions run, in order.
@@ -381,7 +391,7 @@ final class StreamingSpeechPlayer {
         playbackTask = nil
         activeSpeechProvider = nil
         currentUtteranceIdentifier = nil
-        runUtteranceEndedAction()
+        runUtteranceEndedAction(.saidThrough)
     }
 }
 
@@ -471,7 +481,7 @@ final class StreamingReplyPresenter {
             : nil
         self.screenCardsCanOpen = screenCardsCanOpen
         if let speechProvider {
-            streamingSpeechPlayer.startUtterance(using: speechProvider, onUtteranceEnded: { speechRecording?.finish() })
+            streamingSpeechPlayer.startUtterance(using: speechProvider, onUtteranceEnded: { utteranceEnding in speechRecording?.finish(utteranceEnding) })
             // The reply's marks will wait for their sentences.
             companionEventBus.emit(.replySpeechOpened)
         }

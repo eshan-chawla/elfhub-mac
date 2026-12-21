@@ -38,7 +38,7 @@ One entry per test file, with what it covers.
   files name no model, voice or network; the lesson screen from placed marks; the chat's Keep as lesson, waiting for speech, nothing
   drawn, no screenshot, Delete all chats letting go of held lessons and the chat on screen, keeping for a deleted chat doing nothing
   and saying so, two keeps at once with room for one, only the last five replies held; with "Keep drawn answers as lessons" off)
-- `AutomaticLessonTests` (automatic lessons: kept once the reply finishes speaking with its title and app, unpinned; the switch on by
+- `AutomaticLessonTests` (automatic lessons: kept once the reply's voice is said through, with its title and app, unpinned; the switch on by
   default and remembered; off, only the press keeps one, pinned; over the per-lesson cap not kept and nothing said; Save chats off
   keeps it in memory only; Pin and Unpin saved without moving the chat; the oldest unpinned lessons make room (size and count),
   pinned never, only pinned → not kept and nothing said, the dropped lesson's files and record gone; older lessons decode as pinned;
@@ -48,8 +48,13 @@ One entry per test file, with what it covers.
   use and hands back no words, no id takes this chat's newest, an unknown id is a plain error, build_on fenced with the sentences and
   mark labels and marking `.file`, its words never backing `remember`; the tool counted as only reading; the index file names no model,
   voice or network; "Play the original" under a reply that built on one, a replayed lesson opening and starting only after the reply's
-  voice, once; a replay the Elf made while no chat window is on screen bringing the main window forward on that chat (a faked
-  presenter), never for a kept lesson, build_on, a chat on screen or a gone lesson; a removed lesson leaving no link; `.elf` export leaving lesson uses out)
+  voice, once; a replay the Elf made while its chat isn't showing bringing the main window forward on that chat once the voice is
+  said through (a faked presenter), never for a kept lesson, build_on, a chat showing, a gone lesson or after outside content (the tool
+  noting each kind read before it); the main window's page counting as the chat only on the chat section or an Elf's Chat tab; every
+  way a reply's voice is cut off (push-to-talk, Esc, the voice off, hands-free speech, a new turn's utterance, driven through the real
+  speech player) and a reply the user stopped neither starting the replay, bringing the window nor keeping the lesson; a reply said
+  through after the next question began starting nothing; the voice telling said through from stopped; a failed write dropping no
+  older lesson; with Save chats off, lessons in memory kept under their cap, pinned ones counted and never dropped; a removed lesson leaving no link; `.elf` export leaving lesson uses out)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
   5 s pass, labels and notes appearing whole with no animation,

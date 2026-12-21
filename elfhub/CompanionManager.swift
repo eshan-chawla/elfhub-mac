@@ -1194,6 +1194,12 @@ final class CompanionManager: ObservableObject {
     /// An Elf whose page, on its Work tab, a notification click asked for;
     /// MainAppView opens it and clears the request.
     @Published var requestedElfWorkPage: String?
+    /// A side Elf's page to open on its Chat tab (a lesson replay there).
+    @Published var requestedElfChatPage: String?
+    /// Whether the main window's page is a chat now (the chat section, or a
+    /// side Elf's page on Chat), set by MainAppView
+    /// (`MainWindowChatVisibility`); read with the window's own visibility.
+    var isMainWindowShowingTheOpenChat = false
 
     /// Never the real notification center in the unit-test host.
     lazy var notificationPoster: ElfNotificationPosting = Self.makeNotificationPoster(isRunningUnitTests: Self.isRunningUnitTests)
@@ -4552,27 +4558,39 @@ final class CompanionManager: ObservableObject {
     }
 }
 
-// MARK: - Hands-free sentences
+// MARK: - Lesson replays
 
-/// A hands-free sentence goes through push-to-talk's take: the speech
-/// service, the held screenshot taken when the sentence ends (as at
-/// key-up), and its words handled as a turn.
+/// A lesson replay the user asked for plays where its chat shows: when the
+/// chat isn't showing, the main window comes forward on it, as from a link.
 extension CompanionManager: LessonReplayWindowPresenting {
-    var isChatWindowOnScreen: Bool {
-        MainWindowPresenter.isMainWindowOnScreen || textChatWindowManager.isWindowOnScreen
+    func isShowingConversation(withIdentifier conversationIdentifier: UUID) -> Bool {
+        // Both windows show the one chat that's open.
+        guard textChatViewModel.activeConversation.id == conversationIdentifier else { return false }
+        if textChatWindowManager.isWindowOnScreen { return true }
+        return MainWindowPresenter.isMainWindowOnScreen && isMainWindowShowingTheOpenChat
     }
 
-    /// As opening a chat from a link: the chat is the one open already (the
-    /// replay's turn ran in it), so only the window and its page come forward.
+    /// The replay's chat opened (when the user went to another meanwhile),
+    /// then the main window in front on its page: the chat section, or a
+    /// side Elf's page on its Chat tab.
     func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?) {
+        if textChatViewModel.activeConversation.id != conversationIdentifier {
+            textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
+        }
         if let elfIdentifier, elfIdentifier != ElfManager.mainElfIdentifier {
-            showMainWindow(section: .elf(elfIdentifier))
+            requestedElfChatPage = elfIdentifier
+            showMainWindow()
         } else {
             showMainWindow(section: .chat)
         }
     }
 }
 
+// MARK: - Hands-free sentences
+
+/// A hands-free sentence goes through push-to-talk's take: the speech
+/// service, the held screenshot taken when the sentence ends (as at
+/// key-up), and its words handled as a turn.
 extension CompanionManager: HandsFreeUtteranceSink {
     var isReadyForUtterance: Bool {
         !buddyDictationManager.isDictationInProgress

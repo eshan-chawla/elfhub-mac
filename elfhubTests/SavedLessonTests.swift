@@ -259,7 +259,7 @@ struct SavedLessonTests {
         let firstIndex = speechRecording.sentenceQueued("First, click Save.")
         _ = speechRecording.sentenceQueued("Then press Cancel.")
         speechRecording.sentencePlayed(atIndex: firstIndex, preparedSpeech: .audioData(Data("clip".utf8)))
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         let sentenceMaterials = LessonSentenceMaterial.sentences(spokenText: "", speechRecording: speechRecording)
         #expect(sentenceMaterials.map(\.audioData) == [Data("clip".utf8), nil])
     }
@@ -268,7 +268,7 @@ struct SavedLessonTests {
         let speechRecording = ReplySpeechRecording()
         let sentenceIndex = speechRecording.sentenceQueued("First, click Save.")
         speechRecording.sentencePlayed(atIndex: sentenceIndex, preparedSpeech: .onDeviceVoiceText("First, click Save."))
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         #expect(LessonSentenceMaterial.sentences(spokenText: "", speechRecording: speechRecording).map(\.audioData) == [nil])
     }
 
@@ -360,7 +360,7 @@ struct SavedLessonTests {
         let speechRecording = ReplySpeechRecording()
         let sentenceIndex = speechRecording.sentenceQueued("First, click the Save button.")
         speechRecording.sentencePlayed(atIndex: sentenceIndex, preparedSpeech: .audioData(waveData))
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData, speechRecording: speechRecording)
 
         await textChatViewModel.keepLesson(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier, screenshotMasker: { $0 })
@@ -1190,7 +1190,7 @@ struct SavedLessonTests {
             speechRecording: speechRecording
         )
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .waitingForSpeech)
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .available)
     }
 

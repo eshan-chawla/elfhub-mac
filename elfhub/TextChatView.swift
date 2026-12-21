@@ -274,10 +274,13 @@ final class TextChatViewModel: ObservableObject {
     /// Open replay cards that start playing as soon as they're on screen
     /// (Replay pressed, or the Elf replayed a lesson and finished speaking).
     @Published var lessonCardsWaitingToStartReplay: Set<ReplyLessonCardKey> = []
-    /// Brings the main window forward when the Elf replays a lesson the user
-    /// asked for and no chat window is on screen (CompanionManager; a fake in
-    /// tests). Weak: the manager owns this view model.
+    /// Brings the main window forward on its chat when the Elf replays a
+    /// lesson the user asked for and that chat isn't showing
+    /// (CompanionManager; a fake in tests). Weak: the manager owns this view model.
     weak var lessonReplayWindowPresenter: LessonReplayWindowPresenting?
+    /// Counts questions begun: a replay waiting for its reply's voice
+    /// starts only if no newer question began meanwhile.
+    var lessonReplayExchangeGeneration = 0
 
     init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
         self.companionManager = companionManager
@@ -873,8 +876,10 @@ final class TextChatViewModel: ObservableObject {
         attachments: [ChatAttachment] = [],
         wasHeardHandsFree: Bool = false
     ) -> RecordedExchange {
-        // A replay asked for earlier and never seen doesn't start over a new question.
+        // A replay asked for earlier and never seen doesn't start over a new
+        // question, nor does one whose reply is still being said.
         lessonCardsWaitingToStartReplay.removeAll()
+        lessonReplayExchangeGeneration += 1
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
             if !isResponding, activeConversation.startsNewConversation(
@@ -1048,8 +1053,8 @@ final class TextChatViewModel: ObservableObject {
             )
         }
         endLiveScreenWork(for: recordedExchange)
-        holdLessonMaterial(of: turnResult, for: recordedExchange)
-        openReplayedLesson(of: turnResult, for: recordedExchange)
+        holdLessonMaterial(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
+        openReplayedLesson(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
         generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
     }
 

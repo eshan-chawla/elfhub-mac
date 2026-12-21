@@ -177,6 +177,11 @@ enum SavedLessonIndex {
 @MainActor
 final class LessonUseForTurn {
     var lessonUse: SavedLessonUse?
+    /// The turn had read outside content (a page, a file, the screen, a
+    /// connector's result, an attachment, shared text, Mac data or a
+    /// command's output) before the lesson was used: then a replay waits in
+    /// the chat for the user's press and never brings the window forward.
+    var followedOutsideContent = false
 }
 
 /// `lesson(id, mode)`: replays a kept lesson under the reply, or hands the
@@ -231,6 +236,8 @@ struct LessonTool: ElfTool {
             lessonIdentifier: catalogEntry.lesson.id,
             mode: mode
         )
+        // Before build_on below marks the turn itself.
+        lessonUseForTurn.followedOutsideContent = !context.influencedBy.isEmpty
         switch mode {
         case .replay:
             return ElfToolOutcome(resultText: "Replaying the lesson in the chat, under your reply, once you've finished "

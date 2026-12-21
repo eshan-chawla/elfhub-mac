@@ -17,6 +17,48 @@ import Foundation
 import Testing
 @testable import elfhub
 
+/// Plays each sentence until speech is stopped: a reply still being said.
+private final class HeldSpeechSynthesisProvider: SpeechSynthesisProvider {
+    private(set) var startedSentences: [String] = []
+    private var isStopped = false
+    var isPlaying: Bool { false }
+
+    func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
+        .onDeviceVoiceText(sentence)
+    }
+
+    func playPreparedSpeech(
+        _ preparedSpeech: PreparedSpeech,
+        onPlaybackProgress: @escaping @MainActor (SpeechPlaybackProgress) -> Void
+    ) async {
+        if case let .onDeviceVoiceText(sentence) = preparedSpeech {
+            startedSentences.append(sentence)
+        }
+        while !isStopped && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    func stopPlayback() {
+        isStopped = true
+    }
+}
+
+/// Says each sentence at once, without a sound: a reply said through.
+private final class SilentAudioSpeechSynthesisProvider: SpeechSynthesisProvider {
+    var isPlaying: Bool { false }
+    func prepareSpeech(for sentence: String) async throws -> PreparedSpeech {
+        .onDeviceVoiceText(sentence)
+    }
+    func playPreparedSpeech(
+        _ preparedSpeech: PreparedSpeech,
+        onPlaybackProgress: @escaping @MainActor (SpeechPlaybackProgress) -> Void
+    ) async {
+        onPlaybackProgress(.playedFraction(1))
+    }
+    func stopPlayback() {}
+}
+
 @MainActor
 struct AutomaticLessonTests {
 
@@ -83,7 +125,9 @@ struct AutomaticLessonTests {
         userText: String = "how do I export a PDF?",
         speechRecording: ReplySpeechRecording? = nil,
         lessonUse: SavedLessonUse? = nil,
-        drewMarks: Bool = true
+        lessonUseFollowedOutsideContent: Bool = false,
+        drewMarks: Bool = true,
+        wasStoppedByUser: Bool = false
     ) -> TextChatViewModel.RecordedExchange {
         let recordedExchange = textChatViewModel.beginExchange(userText: userText, inputSource: .typed)
         var turnResult = CompanionTurnPipeline.TurnResult(
@@ -97,7 +141,8 @@ struct AutomaticLessonTests {
         turnResult.lessonScreen = drewMarks ? makeLessonScreen() : nil
         turnResult.replySpeechRecording = speechRecording
         turnResult.lessonUse = lessonUse
-        textChatViewModel.completeExchange(recordedExchange, with: turnResult)
+        turnResult.lessonUseFollowedOutsideContent = lessonUseFollowedOutsideContent
+        textChatViewModel.completeExchange(recordedExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
         return recordedExchange
     }
 
@@ -118,7 +163,7 @@ struct AutomaticLessonTests {
         await textChatViewModel.lessonKeepingQueueTail?.value
         #expect(keptLesson(of: replyIdentifier, in: textChatViewModel) == nil, "not while it's still speaking")
 
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         await textChatViewModel.lessonKeepingQueueTail?.value
 
         let lesson = try #require(keptLesson(of: replyIdentifier, in: textChatViewModel))
@@ -712,38 +757,53 @@ struct AutomaticLessonTests {
             == .replaying(originalLesson, conversationIdentifier: firstExchange.conversationIdentifier))
         #expect(textChatViewModel.isLessonReplayShown(forReplyWithIdentifier: replayReplyIdentifier, card: .linkedLesson))
         #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayReplyIdentifier, card: .linkedLesson), "not over the reply's own voice")
-        speechRecording.finish()
+        speechRecording.finish(.saidThrough)
         #expect(textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayReplyIdentifier, card: .linkedLesson))
         #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayReplyIdentifier, card: .linkedLesson), "once")
     }
 
-    /// Stands in for the main window: says whether it's on screen and
-    /// records each time it would be brought forward.
+    /// Stands in for the main window: says whether the replay's chat shows
+    /// and records each time it would be brought forward on it.
     @MainActor
     private final class FakeLessonReplayWindowPresenter: LessonReplayWindowPresenting {
-        var isChatWindowOnScreen: Bool
+        var isShowingTheChat: Bool
         private(set) var conversationIdentifiersBroughtForward: [UUID] = []
 
-        init(isChatWindowOnScreen: Bool) {
-            self.isChatWindowOnScreen = isChatWindowOnScreen
+        init(isShowingTheChat: Bool) {
+            self.isShowingTheChat = isShowingTheChat
+        }
+
+        func isShowingConversation(withIdentifier conversationIdentifier: UUID) -> Bool {
+            isShowingTheChat
         }
 
         func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?) {
             conversationIdentifiersBroughtForward.append(conversationIdentifier)
-            isChatWindowOnScreen = true
+            isShowingTheChat = true
         }
     }
 
-    @Test func aReplayAskedForWhileTheWindowIsHiddenBringsTheMainWindowForwardOnThatChat() async throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
+    /// A kept lesson to replay, in a view model whose window is faked.
+    private func makeViewModelWithAKeptLesson(
+        isolatedChatStorage: IsolatedChatStorage,
+        fakeWindowPresenter: FakeLessonReplayWindowPresenter
+    ) async throws -> (TextChatViewModel, TextChatViewModel.RecordedExchange, SavedLesson) {
         let textChatViewModel = makeTextChatViewModel(chatConversationStore: isolatedChatStorage.makeStore())
-        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isChatWindowOnScreen: false)
         textChatViewModel.lessonReplayWindowPresenter = fakeWindowPresenter
-
         let firstExchange = completeReplyThatDrew(in: textChatViewModel)
         await textChatViewModel.lessonKeepingQueueTail?.value
         let originalLesson = try #require(keptLesson(of: firstExchange.assistantMessageIdentifier, in: textChatViewModel))
+        return (textChatViewModel, firstExchange, originalLesson)
+    }
+
+    @Test func aReplayAskedForWhileTheChatIsntShowingBringsTheMainWindowForwardOnThatChat() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: false)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
         #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty, "keeping a lesson never takes the focus")
 
         _ = completeReplyThatDrew(
@@ -763,39 +823,314 @@ struct AutomaticLessonTests {
             lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
             drewMarks: false
         )
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty, "not while the reply is still being said")
+        #expect(textChatViewModel.isLessonReplayShown(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson))
+        speechRecording.finish(.saidThrough)
         #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward == [replayExchange.conversationIdentifier])
-        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson),
-                "still after the reply's own voice")
-        speechRecording.finish()
         #expect(textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson))
     }
 
-    @Test func aReplayWhileTheChatIsOnScreenOrOfAGoneLessonLeavesTheFocusAlone() async throws {
+    @Test func aReplayWhileItsChatIsShowingOrOfAGoneLessonLeavesTheFocusAlone() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
-        let textChatViewModel = makeTextChatViewModel(chatConversationStore: isolatedChatStorage.makeStore())
-        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isChatWindowOnScreen: true)
-        textChatViewModel.lessonReplayWindowPresenter = fakeWindowPresenter
-
-        let firstExchange = completeReplyThatDrew(in: textChatViewModel)
-        await textChatViewModel.lessonKeepingQueueTail?.value
-        let originalLesson = try #require(keptLesson(of: firstExchange.assistantMessageIdentifier, in: textChatViewModel))
-        _ = completeReplyThatDrew(
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: true)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
+        let shownReplayExchange = completeReplyThatDrew(
             in: textChatViewModel,
             userText: "show me that again",
             lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
             drewMarks: false
         )
-        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty, "already on screen")
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty, "already showing")
+        #expect(textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: shownReplayExchange.assistantMessageIdentifier, card: .linkedLesson))
 
-        fakeWindowPresenter.isChatWindowOnScreen = false
-        _ = completeReplyThatDrew(
+        fakeWindowPresenter.isShowingTheChat = false
+        let goneReplayExchange = completeReplyThatDrew(
             in: textChatViewModel,
             userText: "show me that again",
             lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: UUID(), mode: .replay),
             drewMarks: false
         )
         #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty, "nothing to play")
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: goneReplayExchange.assistantMessageIdentifier, card: .linkedLesson))
+    }
+
+    /// A replay made after the turn read a page, a file, the screen or any
+    /// other outside content still opens in the chat, but waits for a press:
+    /// it never brings the window forward or starts unseen.
+    @Test func aReplayAfterOutsideContentOpensInTheChatWithoutTakingTheFocus() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: false)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
+        let replayExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            userText: "show me that again",
+            lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
+            lessonUseFollowedOutsideContent: true,
+            drewMarks: false
+        )
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty)
+        #expect(textChatViewModel.isLessonReplayShown(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson))
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson),
+                "it waits for the user's press")
+    }
+
+    @Test func theLessonToolNotesWhetherTheTurnReadOutsideContentBeforeTheReplay() async throws {
+        let fixture = makeToolFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let entry = lessonWithWords()
+        for influence in [ElfChangeLogEntry.Influence.web, .file, .screen, .connector, .attachment, .sharedText, .macData, .command] {
+            let lessonUseForTurn = LessonUseForTurn()
+            let context = fixture.context(userUtterance: "show me that again")
+            context.influencedBy.insert(influence)
+            _ = try await runLessonTool(["id": entry.lesson.id.uuidString, "mode": "replay"], catalog: [entry], lessonUseForTurn: lessonUseForTurn, context: context)
+            #expect(lessonUseForTurn.followedOutsideContent, "after \(influence.rawValue)")
+        }
+        let lessonUseForTurn = LessonUseForTurn()
+        _ = try await runLessonTool(
+            ["id": entry.lesson.id.uuidString, "mode": "replay"],
+            catalog: [entry],
+            lessonUseForTurn: lessonUseForTurn,
+            context: fixture.context(userUtterance: "show me that again")
+        )
+        #expect(!lessonUseForTurn.followedOutsideContent)
+    }
+
+    /// "Its chat is showing" means the main window's page is a chat: the
+    /// chat section, or a side Elf's page on its Chat tab — never Settings,
+    /// Work, the walkthrough or onboarding.
+    @Test func theMainWindowShowsAChatOnlyOnTheChatOrAnElfsChatTab() {
+        func showsTheOpenChat(_ section: MainAppSection, isSetupComplete: Bool = true, isTutorialActive: Bool = false, tabs: [String: ElfPageTab] = [:]) -> Bool {
+            MainWindowChatVisibility.showsTheOpenChat(
+                sectionShownInDetail: section,
+                isSetupComplete: isSetupComplete,
+                isTutorialActive: isTutorialActive,
+                elfPageTabByElfIdentifier: tabs
+            )
+        }
+        #expect(showsTheOpenChat(.chat))
+        #expect(!showsTheOpenChat(.chat, isSetupComplete: false))
+        #expect(!showsTheOpenChat(.settings(.general)))
+        #expect(showsTheOpenChat(.elf("juniper")), "an Elf's page opens on Chat")
+        #expect(showsTheOpenChat(.elf("juniper"), tabs: ["juniper": .chat]))
+        #expect(!showsTheOpenChat(.elf("juniper"), tabs: ["juniper": .work]))
+        #expect(!showsTheOpenChat(.tutorial, isTutorialActive: true))
+        #expect(showsTheOpenChat(.tutorial, isTutorialActive: false), "an ended walkthrough shows the chat")
+    }
+
+    // MARK: - A reply whose voice was stopped
+
+    /// How the reply's voice is cut off before it's said through. Each one
+    /// is what CompanionManager does on that path: push-to-talk pressed,
+    /// Esc and the voice switched off all call `stopSpeech()`
+    /// (`StreamingSpeechPlayer.stop()`); hands-free speech goes through
+    /// `stopReplySpeechForHandsFreeSpeech`; a new turn's reply opens its own
+    /// utterance (`startUtterance`), which stops the one before.
+    enum ReplyVoiceCutOff: String, CaseIterable {
+        case pushToTalkPressed
+        case escapePressed
+        case voiceSwitchedOff
+        case handsFreeSpeech
+        case newTurnStarted
+    }
+
+    @Test(arguments: ReplyVoiceCutOff.allCases)
+    func aStoppedReplyNeitherStartsItsReplayNorBringsTheWindowNorKeepsItsLesson(replyVoiceCutOff: ReplyVoiceCutOff) async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: false)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
+        let speechProvider = HeldSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: speechProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: speechProvider
+        )
+        let speechRecording = try #require(streamingReplyPresenter.speechRecording)
+        streamingReplyPresenter.receive(replyTextDelta: "Here it is again, on the File menu.\n")
+        await waitUntil { !speechProvider.startedSentences.isEmpty }
+        // Drew and replayed: both would wait for the voice.
+        let replayExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            userText: "show me that again",
+            speechRecording: speechRecording,
+            lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay)
+        )
+
+        switch replyVoiceCutOff {
+        case .pushToTalkPressed, .escapePressed, .voiceSwitchedOff:
+            streamingSpeechPlayer.stop()
+        case .handsFreeSpeech:
+            _ = CompanionManager.stopReplySpeechForHandsFreeSpeech(
+                stopLiveVoice: {
+                    let wasSpeaking = streamingSpeechPlayer.isSpeaking
+                    streamingSpeechPlayer.stop()
+                    return wasSpeaking
+                },
+                lessonReplayCoordinator: SavedLessonReplayCoordinator()
+            )
+        case .newTurnStarted:
+            _ = StreamingReplyPresenter(
+                companionEventBus: CompanionEventBus(),
+                streamingSpeechPlayer: streamingSpeechPlayer,
+                speechProvider: speechProvider
+            )
+        }
+        await textChatViewModel.lessonKeepingQueueTail?.value
+
+        #expect(speechRecording.ending == .stopped)
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson))
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty)
+        #expect(keptLesson(of: replayExchange.assistantMessageIdentifier, in: textChatViewModel) == nil, "a cut-off reply isn't kept by itself")
+        streamingSpeechPlayer.stop()
+    }
+
+    @Test func aReplyTheUserStoppedNeitherStartsItsReplayNorKeepsItsLessonEvenIfItsVoiceRunsOut() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: false)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
+        let speechRecording = ReplySpeechRecording()
+        _ = speechRecording.sentenceQueued("Here it is again.")
+        let stoppedExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            userText: "show me that again",
+            speechRecording: speechRecording,
+            lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
+            wasStoppedByUser: true
+        )
+        speechRecording.finish(.saidThrough)
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: stoppedExchange.assistantMessageIdentifier, card: .linkedLesson))
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty)
+        #expect(keptLesson(of: stoppedExchange.assistantMessageIdentifier, in: textChatViewModel) == nil)
+
+        // Voice off, stopped: nothing either.
+        let unspokenStoppedExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            userText: "show me that again",
+            lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
+            wasStoppedByUser: true
+        )
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: unspokenStoppedExchange.assistantMessageIdentifier, card: .linkedLesson))
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty)
+        #expect(keptLesson(of: unspokenStoppedExchange.assistantMessageIdentifier, in: textChatViewModel) == nil)
+    }
+
+    @Test func aReplySaidThroughAfterTheNextQuestionBeganStartsNothing() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let fakeWindowPresenter = FakeLessonReplayWindowPresenter(isShowingTheChat: false)
+        let (textChatViewModel, firstExchange, originalLesson) = try await makeViewModelWithAKeptLesson(
+            isolatedChatStorage: isolatedChatStorage,
+            fakeWindowPresenter: fakeWindowPresenter
+        )
+        let speechRecording = ReplySpeechRecording()
+        _ = speechRecording.sentenceQueued("Here it is again.")
+        let replayExchange = completeReplyThatDrew(
+            in: textChatViewModel,
+            userText: "show me that again",
+            speechRecording: speechRecording,
+            lessonUse: SavedLessonUse(conversationIdentifier: firstExchange.conversationIdentifier, lessonIdentifier: originalLesson.id, mode: .replay),
+            drewMarks: false
+        )
+        _ = textChatViewModel.beginExchange(userText: "and now something else", inputSource: .typed)
+        speechRecording.finish(.saidThrough)
+        #expect(!textChatViewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: replayExchange.assistantMessageIdentifier, card: .linkedLesson))
+        #expect(fakeWindowPresenter.conversationIdentifiersBroughtForward.isEmpty)
+    }
+
+    @Test func theVoiceSaysWhetherItWasSaidThroughOrStopped() async throws {
+        let audioProvider = SilentAudioSpeechSynthesisProvider()
+        let saidThroughPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: StreamingSpeechPlayer(onDeviceFallbackProvider: audioProvider),
+            speechProvider: audioProvider
+        )
+        let saidThroughRecording = try #require(saidThroughPresenter.speechRecording)
+        var endingsTold: [SpeechUtteranceEnding] = []
+        saidThroughRecording.addFinishedHandler { endingsTold.append($0) }
+        saidThroughPresenter.receive(replyTextDelta: "Click Save.")
+        saidThroughPresenter.finish(finalSpokenText: "Click Save.")
+        await waitUntil { saidThroughRecording.isFinished }
+        #expect(saidThroughRecording.ending == .saidThrough)
+        #expect(endingsTold == [.saidThrough], "told once")
+    }
+
+    private func waitUntil(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<1000 where !condition() {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    // MARK: - Room, writes and memory
+
+    @Test func aFailedWriteDropsNoOlderLesson() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        var caps = SavedLessonCaps.standard
+        caps.maximumLessonCount = 1
+        let textChatViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore, lessonCaps: caps)
+        let firstReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        let firstLesson = try #require(keptLesson(of: firstReplyIdentifier, in: textChatViewModel))
+
+        chatConversationStore.lessonFolderStorage.writesFile = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        let secondReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+
+        #expect(keptLesson(of: secondReplyIdentifier, in: textChatViewModel) == nil)
+        #expect(keptLesson(of: firstReplyIdentifier, in: textChatViewModel) == firstLesson, "the room it would have made is still there")
+        #expect(textChatViewModel.lessonFileData(named: firstLesson.screenshotFileName, of: firstLesson) == maskedScreenshotJPEGData)
+    }
+
+    @Test func withSaveChatsOffLessonsHeldInMemoryStayUnderTheirCap() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(false)
+        let measuringViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore)
+        let measuredReplyIdentifier = completeReplyThatDrew(in: measuringViewModel).assistantMessageIdentifier
+        await measuringViewModel.lessonKeepingQueueTail?.value
+        let sizeOfOneLesson = try #require(keptLesson(of: measuredReplyIdentifier, in: measuringViewModel)).sizeInBytes
+        measuringViewModel.removeLesson(forReplyWithIdentifier: measuredReplyIdentifier)
+
+        var caps = SavedLessonCaps.standard
+        caps.maximumInMemorySizeInBytes = sizeOfOneLesson * 2
+        let textChatViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore, lessonCaps: caps)
+        let firstReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        let secondReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        textChatViewModel.setLessonPinned(true, forReplyWithIdentifier: secondReplyIdentifier)
+        let thirdReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+
+        #expect(keptLesson(of: firstReplyIdentifier, in: textChatViewModel) == nil, "the oldest unpinned made room")
+        #expect(keptLesson(of: secondReplyIdentifier, in: textChatViewModel) != nil)
+        #expect(keptLesson(of: thirdReplyIdentifier, in: textChatViewModel) != nil)
+
+        textChatViewModel.setLessonPinned(true, forReplyWithIdentifier: thirdReplyIdentifier)
+        let fourthReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        #expect(keptLesson(of: fourthReplyIdentifier, in: textChatViewModel) == nil, "pinned ones count and are never dropped")
+        #expect(SavedLessonCaps.standard.maximumInMemorySizeInBytes == 50 * 1024 * 1024)
     }
 
     @Test func aRemovedLessonLeavesNoLink() async throws {

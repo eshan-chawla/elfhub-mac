@@ -209,6 +209,8 @@ enum SavedLessonLimits {
     static let maximumTotalSizeInBytes: Int64 = 200 * 1024 * 1024
     /// Lessons kept at once, across every chat.
     static let maximumLessonCount = 100
+    /// Lessons held in memory while "Save chats" is off, part of the total.
+    static let maximumInMemorySizeInBytes: Int64 = 50 * 1024 * 1024
 
     static func fitsInTotal(
         newLessonSizeInBytes: Int64,
@@ -225,11 +227,13 @@ struct SavedLessonCaps: Equatable {
     var maximumLessonSizeInBytes: Int64
     var maximumTotalSizeInBytes: Int64
     var maximumLessonCount: Int
+    var maximumInMemorySizeInBytes: Int64
 
     static let standard = SavedLessonCaps(
         maximumLessonSizeInBytes: SavedLessonLimits.maximumLessonSizeInBytes,
         maximumTotalSizeInBytes: SavedLessonLimits.maximumTotalSizeInBytes,
-        maximumLessonCount: SavedLessonLimits.maximumLessonCount
+        maximumLessonCount: SavedLessonLimits.maximumLessonCount,
+        maximumInMemorySizeInBytes: SavedLessonLimits.maximumInMemorySizeInBytes
     )
 }
 
@@ -313,9 +317,11 @@ final class ReplySpeechRecording {
     }
 
     private(set) var recordedSentences: [RecordedSentence] = []
-    private(set) var isFinished = false
-    /// Told once, when the utterance ends.
-    var onFinished: (() -> Void)?
+    /// How the utterance ended; nil while it's still being said.
+    private(set) var ending: SpeechUtteranceEnding?
+    var isFinished: Bool { ending != nil }
+    /// Told once, when the utterance ends, how it ended.
+    var onFinished: ((SpeechUtteranceEnding) -> Void)?
 
     /// A sentence queued to be said; returns its place.
     func sentenceQueued(_ sentence: String) -> Int {
@@ -332,19 +338,20 @@ final class ReplySpeechRecording {
     }
 
     /// Adds `finishedHandler` to what is told when the utterance ends (the
-    /// lesson keep and a replay waiting for the reply's voice both wait for it).
-    func addFinishedHandler(_ finishedHandler: @escaping () -> Void) {
+    /// lesson keep and a replay waiting for the reply's voice both wait for
+    /// it, and both act only on a reply said through).
+    func addFinishedHandler(_ finishedHandler: @escaping (SpeechUtteranceEnding) -> Void) {
         let earlierFinishedHandler = onFinished
-        onFinished = {
-            earlierFinishedHandler?()
-            finishedHandler()
+        onFinished = { utteranceEnding in
+            earlierFinishedHandler?(utteranceEnding)
+            finishedHandler(utteranceEnding)
         }
     }
 
-    func finish() {
+    func finish(_ utteranceEnding: SpeechUtteranceEnding) {
         guard !isFinished else { return }
-        isFinished = true
-        onFinished?()
+        ending = utteranceEnding
+        onFinished?(utteranceEnding)
         onFinished = nil
     }
 }

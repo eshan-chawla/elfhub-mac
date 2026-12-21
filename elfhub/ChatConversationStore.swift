@@ -726,6 +726,63 @@ enum ChatThreadRouting {
     }
 }
 
+/// The Lessons folder's disk work — measuring it, writing a lesson's files,
+/// deleting a lesson's folder — with nothing of the store's state, so a keep
+/// can do it off the main actor. `writesFile` is the one write (a test makes
+/// it fail).
+struct LessonFolderStorage: Sendable {
+    let lessonsRootDirectoryURL: URL
+    var writesFile: @Sendable (Data, URL) throws -> Void = { fileData, fileURL in
+        try fileData.write(to: fileURL, options: .atomic)
+    }
+
+    func lessonDirectoryURL(lessonIdentifier: UUID, conversationIdentifier: UUID) -> URL {
+        lessonsRootDirectoryURL
+            .appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
+            .appendingPathComponent(lessonIdentifier.uuidString, isDirectory: true)
+    }
+
+    /// Every lesson file's size on disk; 0 with no Lessons folder yet, nil
+    /// when the folder couldn't be read (a keep then makes no room).
+    func sizeOfLessonFilesOnDiskInBytes() -> Int64? {
+        guard FileManager.default.fileExists(atPath: lessonsRootDirectoryURL.path) else { return 0 }
+        var couldntReadPart = false
+        guard let lessonFileEnumerator = FileManager.default.enumerator(
+            at: lessonsRootDirectoryURL,
+            includingPropertiesForKeys: [.fileSizeKey],
+            errorHandler: { _, _ in
+                couldntReadPart = true
+                return false
+            }
+        ) else { return nil }
+        var totalSizeInBytes: Int64 = 0
+        for case let lessonFileURL as URL in lessonFileEnumerator {
+            totalSizeInBytes += Int64((try? lessonFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return couldntReadPart ? nil : totalSizeInBytes
+    }
+
+    /// False, leaving nothing behind, when a write failed.
+    func writeLessonFiles(_ fileDataByName: [String: Data], lessonIdentifier: UUID, conversationIdentifier: UUID) -> Bool {
+        let lessonDirectoryURL = lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        do {
+            try FileManager.default.createDirectory(at: lessonDirectoryURL, withIntermediateDirectories: true)
+            for (fileName, fileData) in fileDataByName {
+                try writesFile(fileData, lessonDirectoryURL.appendingPathComponent(fileName))
+            }
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: lessonDirectoryURL)
+            print("⚠️ Chat history: couldn't save a lesson: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    func deleteLessonFolder(lessonIdentifier: UUID, conversationIdentifier: UUID) {
+        try? FileManager.default.removeItem(at: lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier))
+    }
+}
+
 @MainActor
 final class ChatConversationStore: ObservableObject {
     /// Saved conversations, most recently updated first.
@@ -1023,34 +1080,49 @@ final class ChatConversationStore: ObservableObject {
     /// their path relative to the conversations folder.
     private var lessonFileDataKeptInMemory: [String: Data] = [:]
 
+    /// The Lessons folder's disk work, made from the store's folder.
+    lazy var lessonFolderStorage = LessonFolderStorage(lessonsRootDirectoryURL: lessonsRootDirectoryURL)
+
     /// Stores a kept lesson's files beside its chat — in
     /// `Lessons/<conversation id>/<lesson id>/` while chats are saved, in
     /// memory for this session otherwise. False when the write failed.
     @discardableResult
     func saveLessonFiles(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) -> Bool {
-        let lessonIdentifier = keptLessonFiles.lesson.id
         guard keptLessonFiles.fileDataByName.keys.allSatisfy(SavedLessonFileNames.isAcceptable) else { return false }
         guard isSavingChatsEnabled else {
-            for (fileName, fileData) in keptLessonFiles.fileDataByName {
-                lessonFileDataKeptInMemory[lessonFileRelativePath(
-                    fileName: fileName,
-                    lessonIdentifier: lessonIdentifier,
-                    conversationIdentifier: conversationIdentifier
-                )] = fileData
-            }
+            keepLessonFilesInMemory(keptLessonFiles, conversationIdentifier: conversationIdentifier)
             return true
         }
-        let lessonDirectoryURL = lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
-        do {
-            try FileManager.default.createDirectory(at: lessonDirectoryURL, withIntermediateDirectories: true)
-            for (fileName, fileData) in keptLessonFiles.fileDataByName {
-                try fileData.write(to: lessonDirectoryURL.appendingPathComponent(fileName), options: .atomic)
-            }
+        return lessonFolderStorage.writeLessonFiles(
+            keptLessonFiles.fileDataByName,
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            conversationIdentifier: conversationIdentifier
+        )
+    }
+
+    /// As `saveLessonFiles`, with the disk writes off the main actor (an
+    /// automatic keep's, so the chat never waits on them).
+    func saveLessonFilesOffTheMainActor(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) async -> Bool {
+        guard keptLessonFiles.fileDataByName.keys.allSatisfy(SavedLessonFileNames.isAcceptable) else { return false }
+        guard isSavingChatsEnabled else {
+            keepLessonFilesInMemory(keptLessonFiles, conversationIdentifier: conversationIdentifier)
             return true
-        } catch {
-            try? FileManager.default.removeItem(at: lessonDirectoryURL)
-            print("⚠️ Chat history: couldn't save a lesson: \(error.localizedDescription)")
-            return false
+        }
+        let lessonFolderStorage = lessonFolderStorage
+        let fileDataByName = keptLessonFiles.fileDataByName
+        let lessonIdentifier = keptLessonFiles.lesson.id
+        return await Task.detached(priority: .utility) {
+            lessonFolderStorage.writeLessonFiles(fileDataByName, lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        }.value
+    }
+
+    private func keepLessonFilesInMemory(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) {
+        for (fileName, fileData) in keptLessonFiles.fileDataByName {
+            lessonFileDataKeptInMemory[lessonFileRelativePath(
+                fileName: fileName,
+                lessonIdentifier: keptLessonFiles.lesson.id,
+                conversationIdentifier: conversationIdentifier
+            )] = fileData
         }
     }
 
@@ -1071,22 +1143,49 @@ final class ChatConversationStore: ObservableObject {
 
     /// Removes one lesson's files (its chat stays).
     func deleteLessonFiles(lessonIdentifier: UUID, conversationIdentifier: UUID) {
+        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        lessonFolderStorage.deleteLessonFolder(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+    }
+
+    /// As `deleteLessonFiles`, with the folder removed off the main actor.
+    func deleteLessonFilesOffTheMainActor(lessonIdentifier: UUID, conversationIdentifier: UUID) async {
+        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        let lessonFolderStorage = lessonFolderStorage
+        await Task.detached(priority: .utility) {
+            lessonFolderStorage.deleteLessonFolder(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        }.value
+    }
+
+    private func forgetLessonFilesKeptInMemory(lessonIdentifier: UUID, conversationIdentifier: UUID) {
         let relativeFolderPath = lessonFileRelativePath(fileName: "", lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
         lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
-        try? FileManager.default.removeItem(at: lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier))
+    }
+
+    /// Space the lessons held in memory take (while "Save chats" is off).
+    var lessonFilesKeptInMemorySizeInBytes: Int64 {
+        lessonFileDataKeptInMemory.values.reduce(Int64(0)) { $0 + Int64($1.count) }
+    }
+
+    /// Whether a lesson's files are held in memory rather than on disk.
+    func lessonIsKeptInMemory(lessonIdentifier: UUID, conversationIdentifier: UUID) -> Bool {
+        let relativeFolderPath = lessonFileRelativePath(fileName: "", lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+        return lessonFileDataKeptInMemory.keys.contains { $0.hasPrefix(relativeFolderPath) }
     }
 
     /// Space every lesson takes, on disk and in memory, for the total cap.
     func lessonStorageSizeInBytes() -> Int64 {
-        var totalSizeInBytes = lessonFileDataKeptInMemory.values.reduce(Int64(0)) { $0 + Int64($1.count) }
-        guard let lessonFileEnumerator = FileManager.default.enumerator(
-            at: lessonsRootDirectoryURL,
-            includingPropertiesForKeys: [.fileSizeKey]
-        ) else { return totalSizeInBytes }
-        for case let lessonFileURL as URL in lessonFileEnumerator {
-            totalSizeInBytes += Int64((try? lessonFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-        return totalSizeInBytes
+        lessonFilesKeptInMemorySizeInBytes + (lessonFolderStorage.sizeOfLessonFilesOnDiskInBytes() ?? 0)
+    }
+
+    /// As `lessonStorageSizeInBytes`, the folder measured off the main
+    /// actor; nil when it couldn't be read.
+    func lessonStorageSizeInBytesMeasuredOffTheMainActor() async -> Int64? {
+        let lessonFilesKeptInMemorySizeInBytes = lessonFilesKeptInMemorySizeInBytes
+        let lessonFolderStorage = lessonFolderStorage
+        guard let sizeOnDiskInBytes = await Task.detached(priority: .utility, operation: {
+            lessonFolderStorage.sizeOfLessonFilesOnDiskInBytes()
+        }).value else { return nil }
+        return lessonFilesKeptInMemorySizeInBytes + sizeOnDiskInBytes
     }
 
     /// At launch: lesson folders whose chat is gone (no `<id>.json` beside
@@ -1152,11 +1251,6 @@ final class ChatConversationStore: ObservableObject {
         storageDirectoryURL.appendingPathComponent("Lessons", isDirectory: true)
     }
 
-    private func lessonDirectoryURL(lessonIdentifier: UUID, conversationIdentifier: UUID) -> URL {
-        lessonsRootDirectoryURL
-            .appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
-            .appendingPathComponent(lessonIdentifier.uuidString, isDirectory: true)
-    }
 
     private func lessonFileRelativePath(fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> String {
         "Lessons/\(conversationIdentifier.uuidString)/\(lessonIdentifier.uuidString)/\(fileName)"
