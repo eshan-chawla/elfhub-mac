@@ -27,6 +27,9 @@ struct RecallConversationTool: ElfTool {
     /// The Elf whose stream is searched: the one answering, and no other.
     let elfIdentifier: String
     let streamLibrary: ElfStreamLibrary
+    /// Another stream to search in the Elf's place: only ever the tour's, for a turn in the tour's stream
+    /// (`streamToSearch`), so a tour turn never reads the main Elf's real stream. Nil: the Elf's own.
+    var streamIdentifier: String? = nil
     /// As in page results: personal numbers are hidden while the user keeps them hidden in screenshots.
     var hidesPersonalNumbers: () -> Bool = { ScreenshotSensitiveContentMasker.isEnabled }
     var calendar: Calendar = .current
@@ -84,7 +87,7 @@ struct RecallConversationTool: ElfTool {
 
         let recalledRecords: [ElfStreamMessageRecord]
         do {
-            recalledRecords = try await streamLibrary.perform(onStreamOf: elfIdentifier) { store in
+            recalledRecords = try await streamLibrary.perform(onStreamOf: streamIdentifier ?? elfIdentifier) { store in
                 try await store.recall(words: words, from: fromDate, to: toDate, limit: resultCount)
             }
         } catch {
@@ -107,6 +110,12 @@ struct RecallConversationTool: ElfTool {
             excerptLines.joined(separator: "\n\n"),
             describedAs: Self.fenceDescription
         ))
+    }
+
+    /// The stream a turn's recall searches in place of the answering Elf's own: the tour's, for a turn in the tour's
+    /// stream (which is no Elf's); nil for every other turn, whose Elf searches its own stream and no other.
+    static func streamToSearch(turnStreamIdentifier: String?) -> String? {
+        turnStreamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier ? ElfStreamLibrary.guidedTourStreamIdentifier : nil
     }
 
     /// A reply (or background report) of a turn that read something from outside, or a question that carried quoted

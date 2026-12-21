@@ -146,6 +146,34 @@ struct ElfStreamLibraryTests {
         #expect(!secondSession.hasReadOutsideContent)
     }
 
+    @Test func theToursTemporaryStoreIsInMemoryUnlistedAndStartsEmptyOnceDiscarded() async throws {
+        let streamsFolderURL = try makeThrowawayFolder()
+        defer { try? FileManager.default.removeItem(at: streamsFolderURL) }
+        let library = ElfStreamLibrary(streamsDirectoryURL: streamsFolderURL, savesChats: true)
+
+        let firstTourStore = try await library.temporaryStore()
+        try await firstTourStore.append(StoredChatMessage(role: .user, text: "tulips on the tour"))
+        try await library.perform(onStreamOf: ElfStreamLibrary.guidedTourStreamIdentifier) { store in
+            try await store.append(StoredChatMessage(role: .assistant, text: "tulips are spring flowers"))
+        }
+        #expect(try await firstTourStore.newestMessages(limit: 10).count == 2)
+
+        // Never on disk, never listed among the Elfs' streams, never found by a search of theirs.
+        #expect(library.streamDirectoryURL(forElf: ElfStreamLibrary.guidedTourStreamIdentifier) == nil)
+        let folderNames = (try? FileManager.default.contentsOfDirectory(atPath: streamsFolderURL.path)) ?? []
+        #expect(folderNames.isEmpty)
+        #expect(!library.everyStreamIdentifier().contains(ElfStreamLibrary.guidedTourStreamIdentifier))
+        #expect(await library.search(words: "tulips", elfIdentifiers: [ElfManager.mainElfIdentifier], limit: 10).isEmpty)
+
+        // Discarded (the tour ended or was left): the next tour's stream is a new, empty one.
+        await library.discardTemporaryStore()
+        let secondTourStore = try await library.temporaryStore()
+        #expect(try await secondTourStore.newestMessages(limit: 10).isEmpty)
+        #expect(try await library.perform(onStreamOf: ElfStreamLibrary.guidedTourStreamIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }.isEmpty)
+    }
+
     @Test func anElfIdentifierThatIsNotAPlainNameIsRefused() async {
         let library = ElfStreamLibrary(streamsDirectoryURL: nil, savesChats: true)
         await #expect(throws: ElfStreamLibraryError.self) {

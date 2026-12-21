@@ -2,10 +2,10 @@
 //  ElfhubLinkRouterTests.swift
 //  elfhubTests
 //
-//  `elfhub://` links only open a chat, an Elf's page or a Settings page:
-//  every valid form maps to its page, and anything else (a query, extra path
-//  parts, another scheme, an unknown page, very long text) only brings the
-//  main window forward.
+//  `elfhub://` links only show the chat, select an Elf (when switching is
+//  allowed) or open a Settings page: every valid form maps to its page, and
+//  anything else (a chat link, a query, extra path parts, another scheme, an
+//  unknown page, very long text) only brings the main window forward.
 //
 
 import Foundation
@@ -115,38 +115,42 @@ struct ElfhubLinkRouterTests {
     // MARK: - What opening a link does
 
     @Test func openingALinkOnlyNavigates() {
-        let mainConversationIdentifier = UUID()
-        let sideElfConversationIdentifier = UUID()
-        let chatLookup: (UUID) -> ElfhubLinkRouter.LinkedChat = { conversationIdentifier in
-            switch conversationIdentifier {
-            case mainConversationIdentifier: return .mainElfChat
-            case sideElfConversationIdentifier: return .sideElfChat(elfIdentifier: "tom")
-            default: return .missing
-            }
-        }
         let elfExists: (String) -> Bool = { ["main", "tom"].contains($0) }
         func opening(_ destination: ElfhubLinkDestination?, hasCompletedOnboarding: Bool = true) -> ElfhubLinkOpening {
             ElfhubLinkRouter.opening(
                 for: destination,
                 hasCompletedOnboarding: hasCompletedOnboarding,
-                linkedChat: chatLookup,
                 elfExists: elfExists
             )
         }
 
         #expect(opening(nil) == .bringMainWindowForward)
         #expect(opening(.currentChat) == .showSection(.chat))
-        #expect(opening(.newChat) == .startNewChat)
-        #expect(opening(.chat(conversationIdentifier: mainConversationIdentifier)) == .openChat(conversationIdentifier: mainConversationIdentifier))
-        // A side Elf's chat lives on its page.
-        #expect(opening(.chat(conversationIdentifier: sideElfConversationIdentifier)) == .showSection(.elf("tom")))
+        // Every Elf has one stream and there are no saved chats: a chat link only brings the window forward.
+        #expect(opening(.newChat) == .bringMainWindowForward)
         #expect(opening(.chat(conversationIdentifier: UUID())) == .bringMainWindowForward)
-        #expect(opening(.elf(elfIdentifier: "tom")) == .showSection(.elf("tom")))
+        #expect(opening(.chat(conversationIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: "tom"))) == .bringMainWindowForward)
+        // An Elf's link selects that Elf (when switching is allowed); one that's gone only brings the window forward.
+        #expect(opening(.elf(elfIdentifier: "tom")) == .selectElf(elfIdentifier: "tom"))
         #expect(opening(.elf(elfIdentifier: "nobody")) == .bringMainWindowForward)
         #expect(opening(.settings(.kits)) == .showSection(.settings(.kits)))
         // Before setup is done, every link only brings the window (onboarding) forward.
         #expect(opening(.settings(.kits), hasCompletedOnboarding: false) == .bringMainWindowForward)
-        #expect(opening(.newChat, hasCompletedOnboarding: false) == .bringMainWindowForward)
+        #expect(opening(.elf(elfIdentifier: "tom"), hasCompletedOnboarding: false) == .bringMainWindowForward)
+    }
+
+    @Test func anElfsLinkSelectsItOnlyWhenSwitchingIsAllowedAndChangesNothingElse() {
+        let selectedElfStore = SelectedElfStore(userDefaults: nil, elfExists: { $0 == "tom" })
+        var isWorkRunning = true
+        selectedElfStore.isWorkRunning = { isWorkRunning }
+
+        // A reply or screen work runs: the link only brings the window forward, the selection stays.
+        #expect(ElfhubLinkRouter.selectElfForLink(elfIdentifier: "tom", selectedElfStore: selectedElfStore) == .workIsRunning)
+        #expect(selectedElfStore.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+
+        isWorkRunning = false
+        #expect(ElfhubLinkRouter.selectElfForLink(elfIdentifier: "tom", selectedElfStore: selectedElfStore) == nil)
+        #expect(selectedElfStore.selectedElfIdentifier == "tom")
     }
 
     // MARK: - Writing a link

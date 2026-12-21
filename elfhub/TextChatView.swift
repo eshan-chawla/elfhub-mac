@@ -354,6 +354,9 @@ final class TextChatViewModel: ObservableObject {
     private var unwrittenMarkCountByStreamIdentifier: [String: Int] = [:]
     /// An earlier page is on its way, so a second scroll to the top doesn't ask for the same one.
     private var isLoadingEarlierPage = false
+    /// Each stream's newest page while it is being read and put in its window, so a reveal waits for it and never
+    /// loads around a message before the window knows where its newest page starts.
+    private var newestPageLoadingByStreamIdentifier: [String: Task<Void, Never>] = [:]
     /// A message the user asked to see (a search result): the chat scrolls to it.
     @Published private(set) var revealedMessageIdentifier: UUID?
 
@@ -497,7 +500,7 @@ final class TextChatViewModel: ObservableObject {
         guard let pageReading = try? streamLibrary.schedule(onStreamOf: streamIdentifier, { store in
             (try await store.newestMessages(limit: pageSize), try await store.currentSession())
         }) else { return }
-        Task { [weak self] in
+        newestPageLoadingByStreamIdentifier[streamIdentifier] = Task { [weak self] in
             do {
                 let (pageRecords, currentSession) = try await pageReading.value
                 self?.changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
@@ -527,19 +530,23 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
-    /// Shows a message of an Elf's stream (a search result): that Elf's stream comes on screen, loaded back to the
-    /// message so the window stays one unbroken stretch, and the chat scrolls to it.
-    func reveal(messageIdentifier: UUID, inElf elfIdentifier: String) async {
-        selectElf(withIdentifier: elfIdentifier)
+    /// Shows a message of an Elf's stream (a search result, a notification): that Elf is selected and its stream comes
+    /// on screen, loaded back to the message so the window stays one unbroken stretch in the stream's order, and the
+    /// chat scrolls to it. Refused, changing nothing, while a turn or screen work runs (the refusal says so).
+    @discardableResult
+    func reveal(messageIdentifier: UUID, inElf elfIdentifier: String) async -> SelectedElfStore.SelectionRefusal? {
+        if let selectionRefusal = selectElf(withIdentifier: elfIdentifier) { return selectionRefusal }
+        // The newest page is put in first, so the gap to the message is filled from where it starts.
+        await newestPageLoadingByStreamIdentifier[elfIdentifier]?.value
         await streamLibrary.waitForQueuedSteps(ofElf: elfIdentifier)
         if loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.messages.contains(where: { $0.id == messageIdentifier }) == true {
             revealedMessageIdentifier = messageIdentifier
-            return
+            return nil
         }
         let neighbourCount = 10
         guard let surroundingRecords = try? await streamLibrary.perform(onStreamOf: elfIdentifier, { store in
             try await store.messages(around: messageIdentifier, radius: neighbourCount)
-        }), let firstSurroundingSequence = surroundingRecords.first?.sequence else { return }
+        }), let firstSurroundingSequence = surroundingRecords.first?.sequence else { return nil }
         let firstLoadedSequence = loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.firstLoadedSequence
         var recordsToLoad = surroundingRecords
         if let firstLoadedSequence, firstLoadedSequence > firstSurroundingSequence {
@@ -555,6 +562,7 @@ final class TextChatViewModel: ObservableObject {
             window.hasEarlierMessages = true
         }
         revealedMessageIdentifier = messageIdentifier
+        return nil
     }
 
     /// The store's current session as just read: its mark replaces the window's, unless a mark asked for since hasn't
@@ -585,18 +593,34 @@ final class TextChatViewModel: ObservableObject {
 
     /// After the tour: back to the stream from before (the selected Elf's when that one is unknown), once a reply still
     /// streaming has saved itself — and only while the tour's stream is still the one on screen, so a stream the user
-    /// moved to meanwhile stays.
+    /// moved to meanwhile stays. Either way the tour's stream is then discarded.
     func returnFromTheTourConversation(_ tourConversationIdentifier: UUID?, to earlierConversationIdentifier: UUID?) async {
         for await isStillResponding in $isResponding.values where !isStillResponding {
             break
         }
-        guard !Task.isCancelled,
-              let tourConversationIdentifier,
-              activeConversation.id == tourConversationIdentifier else { return }
-        let earlierStreamIdentifier = earlierConversationIdentifier
-            .flatMap(streamIdentifier(forConversationIdentifier:))
-            .flatMap { $0 == ElfStreamLibrary.guidedTourStreamIdentifier ? nil : $0 }
-        showStream(withIdentifier: earlierStreamIdentifier ?? selectedElfIdentifier)
+        guard !Task.isCancelled else { return }
+        if let tourConversationIdentifier, activeConversation.id == tourConversationIdentifier {
+            let earlierStreamIdentifier = earlierConversationIdentifier
+                .flatMap(streamIdentifier(forConversationIdentifier:))
+                .flatMap { $0 == ElfStreamLibrary.guidedTourStreamIdentifier ? nil : $0 }
+            showStream(withIdentifier: earlierStreamIdentifier ?? selectedElfIdentifier)
+        }
+        await discardTheToursStream()
+    }
+
+    /// The tour ended or was left: its stream goes — the window, the files waiting in its composer, its lesson material,
+    /// the files kept in memory beside its messages and its store — so the next tour starts empty. Never while it is on
+    /// screen (a new tour opened it again).
+    private func discardTheToursStream() async {
+        let tourStreamIdentifier = ElfStreamLibrary.guidedTourStreamIdentifier
+        guard activeConversation.streamIdentifier != tourStreamIdentifier else { return }
+        streamWindowsByStreamIdentifier[tourStreamIdentifier] = nil
+        newestPageLoadingByStreamIdentifier[tourStreamIdentifier] = nil
+        pendingAttachmentsWaitingByStreamIdentifier[tourStreamIdentifier] = nil
+        dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: tourStreamIdentifier))
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: nil, inStream: tourStreamIdentifier)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: nil, inStream: tourStreamIdentifier)
+        await streamLibrary.discardTemporaryStore()
     }
 
     // MARK: Deleting and clearing

@@ -986,6 +986,45 @@ struct GuidedTourTests {
         #expect(textChatViewModel.activeConversation.id == streamTheUserMovedTo)
     }
 
+    @Test func aTourThatEndedLeavesNothingAndTheNextTourStartsEmpty() async throws {
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        textChatViewModel.typedTurnResponderForTests = { _ in
+            CompanionTurnPipeline.TurnResult(
+                spokenText: "Here is the tour's answer",
+                consentCardIsPending: false,
+                originalScreenshotJPEGData: nil,
+                shownUserInk: nil,
+                shownScreenGuidance: nil,
+                shownNotepad: nil
+            )
+        }
+        let earlierConversationIdentifier = textChatViewModel.activeConversation.id
+
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
+        textChatViewModel.draft = "show me around"
+        textChatViewModel.sendDraft()
+        await Self.waitUntilNotResponding(textChatViewModel)
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.count == 2)
+
+        // The tour ends (or is left): the earlier stream comes back and the tour's is let go.
+        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.id == earlierConversationIdentifier)
+        #expect(textChatViewModel.loadedStreamWindow(forStreamIdentifier: ElfStreamLibrary.guidedTourStreamIdentifier) == nil)
+        let tourStoreAfterTheTour = try await textChatViewModel.streamLibrary.temporaryStore()
+        #expect(try await tourStoreAfterTheTour.newestMessages(limit: 10).isEmpty)
+
+        // A second tour starts with an empty stream, and the main Elf's stream never got the tour's words.
+        _ = try #require(textChatViewModel.openTourConversation())
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+        let mainElfsMessages = try await textChatViewModel.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }
+        #expect(mainElfsMessages.isEmpty)
+    }
+
     @Test func eachTourStepHasOnePrimaryButton() {
         // Under a chat demo the chat's Send is the primary, so Next (or Skip)
         // is secondary; the dictation demo, the introduction and the last

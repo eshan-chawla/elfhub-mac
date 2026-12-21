@@ -76,7 +76,7 @@ final class ElfStreamLibrary: ObservableObject {
     /// write into the folder as it goes.
     private var elfIdentifiersWhoseStreamIsBeingRemoved: Set<String> = []
 
-    /// The guided tour's own stream: in memory only, gone at quit. A space never appears in an Elf's identifier (a
+    /// The guided tour's own stream: in memory only, discarded when the tour ends or is left. A space never appears in an Elf's identifier (a
     /// slug of its name, `ElfNameRules.uniqueIdentifier`), so no Elf's stream can be taken for it.
     nonisolated static let guidedTourStreamIdentifier = "guided tour"
     /// Streams that never touch the disk.
@@ -333,6 +333,31 @@ final class ElfStreamLibrary: ObservableObject {
             if FileManager.default.fileExists(atPath: elfFolderURL.path) {
                 try FileManager.default.removeItem(at: elfFolderURL)
             }
+        }
+    }
+
+    // MARK: The tour's temporary stream
+
+    /// The guided tour's own stream (`guidedTourStreamIdentifier`): in memory only, never listed among the Elfs'
+    /// streams nor searched with them. It lasts until `discardTemporaryStore()`, so the next tour starts empty.
+    func temporaryStore() async throws -> ElfStreamStore {
+        try await store(forElf: Self.guidedTourStreamIdentifier)
+    }
+
+    /// The tour ended or was left: once the steps asked of its stream have run, its store is closed and forgotten (it
+    /// was never on disk). A step asked for meanwhile is refused, as for a removed stream; the next step or
+    /// `temporaryStore()` opens a new, empty one.
+    func discardTemporaryStore() async {
+        let temporaryStreamIdentifier = Self.guidedTourStreamIdentifier
+        elfIdentifiersWhoseStreamIsBeingRemoved.insert(temporaryStreamIdentifier)
+        defer { elfIdentifiersWhoseStreamIsBeingRemoved.remove(temporaryStreamIdentifier) }
+        let discardedStoreOpening = storeOpeningByElfIdentifier[temporaryStreamIdentifier]
+        await lastStepByElfIdentifier[temporaryStreamIdentifier]?.value
+        storeOpeningByElfIdentifier[temporaryStreamIdentifier] = nil
+        lastStepByElfIdentifier[temporaryStreamIdentifier] = nil
+        noticeByElfIdentifier[temporaryStreamIdentifier] = nil
+        if let discardedStore = try? await discardedStoreOpening?.value {
+            await discardedStore.close()
         }
     }
 

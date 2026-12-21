@@ -355,13 +355,12 @@ struct ChatConversation: Identifiable, Equatable {
     }
 
     /// The newest page as the store has it now. A message this window holds keeps its own copy (it may be newer: a
-    /// reply still streaming), and messages said after the page was read stay at the end.
+    /// reply still streaming). Messages the store has placed stay in the stream's order — an earlier page put in before
+    /// this one arrived (a revealed message's neighbours) stays before it — and messages said after the page was read,
+    /// not placed yet, stay at the end.
     mutating func mergeNewestPage(_ pageRecords: [ElfStreamMessageRecord], pageSize: Int) {
         let windowMessageByIdentifier = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { firstMessage, _ in firstMessage })
         let pageMessageIdentifiers = Set(pageRecords.map(\.message.id))
-        var mergedMessages = pageRecords.map { pageRecord in windowMessageByIdentifier[pageRecord.message.id] ?? pageRecord.message }
-        mergedMessages += messages.filter { !pageMessageIdentifiers.contains($0.id) }
-        messages = mergedMessages
         for pageRecord in pageRecords {
             placeByMessageIdentifier[pageRecord.message.id] = ElfStreamMessagePlace(
                 sequence: pageRecord.sequence,
@@ -369,7 +368,16 @@ struct ChatConversation: Identifiable, Equatable {
                 turnReadOutsideContent: pageRecord.turnReadOutsideContent
             )
         }
-        hasEarlierMessages = pageRecords.count >= pageSize
+        let pageMessages = pageRecords.map { pageRecord in windowMessageByIdentifier[pageRecord.message.id] ?? pageRecord.message }
+        let otherMessages = messages.filter { !pageMessageIdentifiers.contains($0.id) }
+        let placedMessages = (otherMessages.filter { placeByMessageIdentifier[$0.id] != nil } + pageMessages)
+            .sorted { firstMessage, secondMessage in
+                (placeByMessageIdentifier[firstMessage.id]?.sequence ?? 0) < (placeByMessageIdentifier[secondMessage.id]?.sequence ?? 0)
+            }
+        let unplacedMessages = otherMessages.filter { placeByMessageIdentifier[$0.id] == nil }
+        let hadEarlierMessagesBeforeThePage = placedMessages.first.map { pageMessageIdentifiers.contains($0.id) } == false
+        messages = placedMessages + unplacedMessages
+        hasEarlierMessages = hadEarlierMessagesBeforeThePage ? hasEarlierMessages : pageRecords.count >= pageSize
         hasAskedForNewestPage = true
     }
 

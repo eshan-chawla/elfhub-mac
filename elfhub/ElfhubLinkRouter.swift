@@ -3,14 +3,14 @@
 //  elfhub
 //
 //  `elfhub://` links. Any web page or app can open one, so a link only ever
-//  shows a page: a chat, an Elf's page or a Settings page. It never sends a
-//  message, runs a tool, changes a setting, makes or edits anything or starts
-//  a task. The grammar is small and fixed:
+//  shows something: the chat, an Elf (selected, when switching is allowed) or
+//  a Settings page. It never sends a message, runs a tool, changes a setting,
+//  makes or edits anything or starts a task. The grammar is small and fixed:
 //
 //    elfhub://chat                    the chat, as it is
-//    elfhub://chat/new                a new chat with the main Elf
-//    elfhub://chat/<chat UUID>        that saved chat
-//    elfhub://elf/<elf identifier>    that Elf's page
+//    elfhub://chat/new                only brings the window forward (no chats any more)
+//    elfhub://chat/<chat UUID>        only brings the window forward (no saved chats any more)
+//    elfhub://elf/<elf identifier>    selects that Elf, when switching is allowed
 //    elfhub://settings                Settings › General
 //    elfhub://settings/<page>         a Settings page, by its slug
 //
@@ -26,11 +26,12 @@ import Foundation
 /// Where a link may lead. Every case carries only an identifier, never
 /// text, so no link can carry a message or a value to set.
 enum ElfhubLinkDestination: Equatable {
-    /// The chat as it is (whichever main-Elf chat is open).
+    /// The chat as it is (the selected Elf's stream).
     case currentChat
-    /// A new, empty chat with the main Elf. Nothing is saved until the user
-    /// sends a message, as with the sidebar's New chat.
+    /// Once a new chat with the main Elf; every Elf has one stream now, so it
+    /// only brings the window forward. Still read, so old links stay quiet.
     case newChat
+    /// Once a saved chat; there are none now, so it only brings the window forward.
     case chat(conversationIdentifier: UUID)
     case elf(elfIdentifier: String)
     case settings(SettingsCategory)
@@ -40,8 +41,9 @@ enum ElfhubLinkDestination: Equatable {
 enum ElfhubLinkOpening: Equatable {
     case bringMainWindowForward
     case showSection(MainAppSection)
-    case startNewChat
-    case openChat(conversationIdentifier: UUID)
+    /// Select this Elf when switching is allowed (`selectElfForLink`), then show the chat; refused, only the window
+    /// comes forward.
+    case selectElf(elfIdentifier: String)
 }
 
 enum ElfhubLinkRouter {
@@ -161,39 +163,33 @@ enum ElfhubLinkRouter {
         }
     }
 
-    /// A saved chat a link names: gone, one of the main Elf's, or a side
-    /// Elf's own chat (which lives on that Elf's page).
-    enum LinkedChat: Equatable {
-        case missing
-        case mainElfChat
-        case sideElfChat(elfIdentifier: String)
-    }
-
     /// What the main window does for a link. Before setup is complete the
     /// window shows only onboarding, so every link just brings it forward;
-    /// so does a chat or an Elf that no longer exists.
+    /// so does a chat link (there are no saved chats) or an Elf that no
+    /// longer exists.
     static func opening(
         for destination: ElfhubLinkDestination?,
         hasCompletedOnboarding: Bool,
-        linkedChat: (UUID) -> LinkedChat,
         elfExists: (String) -> Bool
     ) -> ElfhubLinkOpening {
         guard hasCompletedOnboarding, let destination else { return .bringMainWindowForward }
         switch destination {
         case .currentChat:
             return .showSection(.chat)
-        case .newChat:
-            return .startNewChat
-        case .chat(let conversationIdentifier):
-            switch linkedChat(conversationIdentifier) {
-            case .missing: return .bringMainWindowForward
-            case .mainElfChat: return .openChat(conversationIdentifier: conversationIdentifier)
-            case .sideElfChat(let elfIdentifier): return .showSection(.elf(elfIdentifier))
-            }
+        case .newChat, .chat:
+            return .bringMainWindowForward
         case .elf(let elfIdentifier):
-            return elfExists(elfIdentifier) ? .showSection(.elf(elfIdentifier)) : .bringMainWindowForward
+            return elfExists(elfIdentifier) ? .selectElf(elfIdentifier: elfIdentifier) : .bringMainWindowForward
         case .settings(let settingsCategory):
             return .showSection(.settings(settingsCategory))
         }
+    }
+
+    /// An Elf's link selects it only as the user's own switch would: never while a turn or screen work runs (the
+    /// refusal is returned, and the selection stays). Nothing else changes.
+    @MainActor
+    @discardableResult
+    static func selectElfForLink(elfIdentifier: String, selectedElfStore: SelectedElfStore) -> SelectedElfStore.SelectionRefusal? {
+        selectedElfStore.select(elfIdentifier)
     }
 }

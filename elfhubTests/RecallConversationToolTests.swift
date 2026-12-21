@@ -246,6 +246,37 @@ struct RecallConversationToolTests {
         #expect(!refused.resultText.contains("juniper only"))
     }
 
+    @Test func inTheToursStreamRecallSearchesOnlyTheToursStreamNeverTheMainElfs() async throws {
+        let fixture = Fixture()
+        defer { fixture.cleanUp() }
+        try await fixture.append([StoredChatMessage(role: .user, text: "porto in the main Elf's real stream")])
+        try await fixture.append(
+            [StoredChatMessage(role: .user, text: "porto said on the tour")],
+            toStreamOf: ElfStreamLibrary.guidedTourStreamIdentifier
+        )
+
+        // A tour turn is the main Elf answering in the tour's stream: only that stream is searched.
+        let tourStreamToSearch = RecallConversationTool.streamToSearch(turnStreamIdentifier: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(tourStreamToSearch == ElfStreamLibrary.guidedTourStreamIdentifier)
+        let tourRecallTool = RecallConversationTool(
+            elfIdentifier: ElfManager.mainElfIdentifier,
+            streamLibrary: fixture.streamLibrary,
+            streamIdentifier: tourStreamToSearch,
+            hidesPersonalNumbers: { true }
+        )
+        let tourOutcome = try await tourRecallTool.run(argumentsJSON: #"{"words": "porto"}"#, context: fixture.context())
+        #expect(tourOutcome.resultText.contains("porto said on the tour"))
+        #expect(!tourOutcome.resultText.contains("real stream"))
+
+        // Any other turn searches the answering Elf's own stream, whatever stream the turn names.
+        #expect(RecallConversationTool.streamToSearch(turnStreamIdentifier: ElfManager.mainElfIdentifier) == nil)
+        #expect(RecallConversationTool.streamToSearch(turnStreamIdentifier: "juniper") == nil)
+        #expect(RecallConversationTool.streamToSearch(turnStreamIdentifier: nil) == nil)
+        let mainOutcome = try await fixture.recall(["words": "porto"], context: fixture.context())
+        #expect(mainOutcome.resultText.contains("real stream"))
+        #expect(!mainOutcome.resultText.contains("on the tour"))
+    }
+
     @Test func offeredOnlyToForegroundTurns() {
         let fixture = Fixture()
         defer { fixture.cleanUp() }

@@ -862,8 +862,9 @@ One entry per test file, with what it covers.
   "Checked … no change" lines and the notify choice keeping the watch)
 - `ElfhubLinkRouterTests` (every valid `elfhub://` form and every Settings slug maps to its page; case and one trailing slash
   ignored; a query or fragment, extra or empty path parts, malformed links, other schemes, unknown pages and very long links are no
-  destination; opening only navigates, a missing chat or Elf and any link before setup only bring the window forward; every destination
-  writes a link that reads back as itself, an identifier no link could carry writes none)
+  destination; opening only navigates: a chat link, a missing Elf and any link before setup only bring the window forward, an Elf's link
+  selects it only when switching is allowed; every destination writes a link that reads back as itself, an identifier no link could
+  carry writes none)
 - `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
   blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
   selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its
@@ -1126,7 +1127,8 @@ One entry per test file, with what it covers.
   tasks its demos started, the real `GuidedTourWorkStopper` leaves a scheduled run's screen work, a Dictate take, another chat's reply
   and card and the user's task running, Close tour cancels nothing, Esc leaves only when nothing else would take it, a pointer from
   another chat or a take begun before the demo doesn't count, the earlier chat comes back only from the tour chat, resume and Start over,
-  dictation and task completion (only a task done; a failure says why), one primary button per step, Reduce Motion)
+  dictation and task completion (only a task done; a failure says why), one primary button per step, Reduce Motion; a tour that ended
+  leaves nothing of its stream and the next one starts empty, the main Elf's stream untouched)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatAttachmentStoreTests` (a saved chat's files kept beside it by name and back after a relaunch, an unsaved chat's only in memory,
   turning saving on writes them, deleting a chat or every chat deletes them, older and unreadable attachment lists, a files-only
@@ -1172,7 +1174,8 @@ One entry per test file, with what it covers.
   marked excerpt turned into plain text with its ranges)
 - `ElfStreamLibraryTests` (an Elf's search never returns another's unless asked, a stable conversation identifier per Elf, removing a
   stream deletes its folder, "Save chats" off writes nothing and on writes again with the window kept in view, the safety mark carried
-  into memory, a newer elfhub's file left alone with an in-memory stream, a relaunch starting one new session, an unusable identifier refused)
+  into memory, a newer elfhub's file left alone with an in-memory stream, a relaunch starting one new session, an unusable identifier
+  refused; the tour's temporary store in memory, unlisted, unsearched and empty again once discarded)
 - `ElfStreamTurnTests` (a typed turn writes its question and reply to the selected Elf's store, one session, unmarked, nothing in
   another Elf's; a turn that read a page marks its own question and reply and the session in the store, an earlier turn and another Elf's
   session left clean; a conversation no stream answers to, or an Elf's stream let go mid-turn, counts as marked; Delete all chats removes
@@ -1189,7 +1192,9 @@ One entry per test file, with what it covers.
 - `RecallConversationToolTests` (finds by words and dates, newest first, with date and speaker; at most eight excerpts of 600 characters,
   inside the fence; personal numbers hidden; marks the turn only for a marked turn's reply, never its question or a clean turn; a
   `remember` can't quote recalled text, and after a marked recall keeps only the user's own words; only the answering Elf's stream;
-  foreground turns only, and counted as only reading)
+  foreground turns only, and counted as only reading; a tour turn searches only the tour's stream, never the main Elf's)
+- `StreamSearchBarTests` (a reveal keeps the stream in its order when the newest page lands after an earlier page, a message said this
+  launch stays at the end, a reveal asked at once loads one unbroken stretch, and a reveal is refused while a reply runs)
 - `SelectedElfStoreTests` (the main Elf first, a pick remembered across launches, a remembered Elf that's gone falls back to main, no
   switch while work runs, the main Elf selected when the selected Elf is deleted or gone and not for an empty roster read)
 - `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;

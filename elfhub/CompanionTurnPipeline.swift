@@ -122,9 +122,10 @@ final class CompanionTurnPipeline {
     /// The user's folders (and, for a background worker only, the web), for
     /// the elf answering, given the turn's role — when it may use them.
     private let outsideToolsProvider: (Elf, ElfPromptRole) -> [ElfTool]
-    /// Tools only the Elf answering the user gets (the schedule tool), never
-    /// a background worker, which shares `outsideToolsProvider`.
-    private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
+    /// Tools only the Elf answering the user gets (the schedule tool, recall), never
+    /// a background worker, which shares `outsideToolsProvider`. Given the turn's
+    /// conversation, so a tour turn's recall reads only the tour's stream.
+    private let foregroundOnlyToolsProvider: (_ elf: Elf, _ conversationIdentifier: UUID?) -> [ElfTool]
     /// What the model is given of the stream a turn is in (its Elf's, or the tour's), read from the stream before each
     /// turn (`ElfStreamHistoryBuilder`): the current session whole, only clean turns from earlier ones.
     private let streamHistoryProvider: (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn]
@@ -178,7 +179,7 @@ final class CompanionTurnPipeline {
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         backgroundTaskToolsProvider: @escaping () -> [ElfTool] = { [] },
         outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
-        foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        foregroundOnlyToolsProvider: @escaping (_ elf: Elf, _ conversationIdentifier: UUID?) -> [ElfTool] = { _, _ in [] },
         streamHistoryProvider: @escaping (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn] = { _ in [] },
         elfStatusProvider: @escaping (_ elfIdentifier: String, _ conversationIdentifier: UUID?) -> ElfMainStatusUpdate? = { _, _ in nil },
         onElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
@@ -946,7 +947,7 @@ final class CompanionTurnPipeline {
                 elf: elfToolContextForTurn,
                 backgroundTaskTools: backgroundTaskToolsProvider,
                 outsideTools: outsideToolsProvider,
-                foregroundOnlyTools: foregroundOnlyToolsProvider
+                foregroundOnlyTools: { [foregroundOnlyToolsProvider] elf in foregroundOnlyToolsProvider(elf, conversationIdentifier) }
             )
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
                 + Self.handToScreenAgentTools(

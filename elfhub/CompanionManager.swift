@@ -794,7 +794,7 @@ final class CompanionManager: ObservableObject {
             ) + MainElfMemoryTools.tools()
         },
         outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
-        foregroundOnlyToolsProvider: { [weak self] elf in
+        foregroundOnlyToolsProvider: { [weak self] elf, conversationIdentifier in
             guard let self else { return [] }
             return [
                 ScheduleTool(
@@ -803,8 +803,14 @@ final class CompanionManager: ObservableObject {
                     elfWasImportedFromElfFile: elf.wasImportedFromElfFile,
                     companionEventBus: self.companionEventBus
                 ),
-                // Exact old turns of this Elf's own stream, never another's.
-                RecallConversationTool(elfIdentifier: elf.id, streamLibrary: self.textChatViewModel.streamLibrary),
+                // Exact old turns of this Elf's own stream, never another's (a tour turn's: the tour's stream only).
+                RecallConversationTool(
+                    elfIdentifier: elf.id,
+                    streamLibrary: self.textChatViewModel.streamLibrary,
+                    streamIdentifier: RecallConversationTool.streamToSearch(
+                        turnStreamIdentifier: conversationIdentifier.flatMap(self.textChatViewModel.streamIdentifier(forConversationIdentifier:))
+                    )
+                ),
             ]
         },
         streamHistoryProvider: { [weak self] conversationIdentifier in
@@ -1212,8 +1218,6 @@ final class CompanionManager: ObservableObject {
         let linkOpening = ElfhubLinkRouter.opening(
             for: elfhubLinkDestination,
             hasCompletedOnboarding: hasCompletedOnboarding,
-            // There are no saved chats to link to any more: a chat link only brings the window forward.
-            linkedChat: { _ in .missing },
             elfExists: { [elfManager] elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
         )
         switch linkOpening {
@@ -1221,12 +1225,14 @@ final class CompanionManager: ObservableObject {
             showMainWindow()
         case .showSection(let mainAppSection):
             showMainWindow(section: mainAppSection)
-        case .startNewChat:
-            // Every Elf has one stream: a link for a new chat shows the chat that's there.
-            showMainWindow(section: .chat)
-        case .openChat:
-            // Never reached (no chat link resolves); a chat can't be chosen from a page.
-            showMainWindow()
+        case .selectElf(let elfIdentifier):
+            // Refused while a reply or screen work runs: then the window only comes forward, as it is.
+            if ElfhubLinkRouter.selectElfForLink(elfIdentifier: elfIdentifier, selectedElfStore: selectedElfStore) == nil {
+                textChatViewModel.selectElf(withIdentifier: elfIdentifier)
+                showMainWindow(section: .chat)
+            } else {
+                showMainWindow()
+            }
         }
     }
 
