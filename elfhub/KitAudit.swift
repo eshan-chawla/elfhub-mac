@@ -96,7 +96,8 @@ enum KitModelReview {
     (sites, apps, effects) and SKILL.md describe the kit, and each command has a command.json (name, description, kind, \
     effects, inputSchema), with notes.md for hints or, for an agent command, brief.md as its brief. Terminal and screen \
     commands are a shell script run.sh that gets its inputs as $ELFHUB_INPUT_<NAME> or $KIT_INPUT_<NAME> (and \
-    $ELFHUB_URLENCODED_INPUT_<NAME>, the same value encoded for a web address). Screen scripts drive apps only through \
+    $ELFHUB_URLENCODED_INPUT_<NAME>, the same value encoded for a web address, which a saved address falls back from to the \
+    plain value where an older elfhub doesn't set it). Screen scripts drive apps only through \
     "$ELFHUB_ACT" or "$KIT_ACT" steps (open-url, open-app, wait, state, click, hover, drag, keys, type, check, progress). A \
     page command's run.js is the body of a JavaScript function run inside a web page on one of the kit's sites, signed in as \
     that person; it gets its inputs as elfhub.inputs or kit.inputs (the same object) and returns its result to the assistant. \

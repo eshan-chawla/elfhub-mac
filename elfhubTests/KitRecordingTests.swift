@@ -329,7 +329,7 @@ struct KitRecordingTests {
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
-        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT}/""#))
+        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT-$ELFHUB_INPUT_RECIPIENT}/""#))
         // The address's input comes percent-encoded from elfhub (KitCommandRunner.environment): no helper code in the script.
         #expect(!script.contains("percent_encoded"))
         #expect(!script.contains("od -An"))
@@ -496,10 +496,10 @@ struct KitRecordingTests {
         ]
         let threadAddress = try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret#top"))
         #expect(KitCommandWriter.addressTemplate(for: threadAddress, inputs: inputs) == "https://www.linkedin.com/messaging/thread/{recipient}/")
-        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT}/""#)
+        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT-$ELFHUB_INPUT_RECIPIENT}/""#)
         let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift%20jobs&session=XYZ"))
         #expect(KitCommandWriter.addressTemplate(for: searchAddress, inputs: inputs) == "https://www.example.com/search?q={query}")
-        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY}""#)
+        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}""#)
         // A value is matched only as a whole path segment or a whole query value, never inside the host or another word.
         let lookalikeAddress = try #require(URL(string: "https://a.example.com/data/banana?tag=aa"))
         #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
@@ -569,6 +569,33 @@ struct KitRecordingTests {
         #expect(plainOutput == "https://www.example.com/search?q=UTM%20virtual%20machine")
     }
 
+    @Test func aSavedAddressStillGetsItsInputOnAnElfhubThatDoesntEncodeIt() throws {
+        // elfhub 0.2.0 sets no ELFHUB_URLENCODED_INPUT_<NAME>: a kit saved now and run there takes the plain value.
+        let inputs = [KitSaveInput(name: "query", description: "", valueThisTime: "swift-jobs")]
+        let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift-jobs"))
+        let addressExpression = KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs)
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": "rust-jobs"], asElfhubBeforeEncodedInputs: true)
+            == "https://www.example.com/search?q=rust-jobs")
+        // Where it is set, the encoded value is used, even an empty one.
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": "rust jobs"])
+            == "https://www.example.com/search?q=rust%20jobs")
+        #expect(try Self.shellOutput(of: addressExpression, inputValues: ["query": ""]) == "https://www.example.com/search?q=")
+
+        // The whole saved script still passes the automatic checks.
+        let draft = try KitCommandWriter.screenCommand(
+            from: [.openWebsite(url: searchAddress, browserBundleIdentifier: Self.chrome)],
+            saveRequest: KitSaveRequest(kitName: "Search", commandName: "search", description: "Searches", inputs: inputs),
+            doneWhen: "", recordedOn: Date(timeIntervalSince1970: 0)
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}"))
+        let findings = KitStaticChecks.findings(inFiles: [
+            KitContents.TextFile(path: "commands/search/COMMAND.md", text: draft.command.markdown),
+            KitContents.TextFile(path: "commands/search/run.sh", text: script),
+        ])
+        #expect(!findings.contains { $0.blocksUse }, "\(findings)")
+    }
+
     @Test func anInternationalisedHostIsKeptAndAHostThatWouldChangeTheAddressIsRefused() throws {
         let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: "ada")]
         let germanAddress = try #require(URL(string: "https://münchen.de/a"))
@@ -611,7 +638,10 @@ struct KitRecordingTests {
     /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with the environment a run of a
     /// command taking these inputs gets (KitCommandRunner.environment), and fails if the shell left a file behind
     /// (something ran).
-    private static func shellOutput(of shellWordExpression: String, inputValues: [String: String]) throws -> String {
+    /// `asElfhubBeforeEncodedInputs`: run as elfhub 0.2.0 does, which sets no ELFHUB_URLENCODED_INPUT_<NAME>.
+    private static func shellOutput(
+        of shellWordExpression: String, inputValues: [String: String], asElfhubBeforeEncodedInputs: Bool = false
+    ) throws -> String {
         let workingFolder = FileManager.default.temporaryDirectory.appendingPathComponent("address-shell-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workingFolder) }
@@ -623,10 +653,14 @@ struct KitRecordingTests {
         let shellProcess = Process()
         shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
         shellProcess.arguments = ["-c", "printf '%s' " + shellWordExpression]
-        shellProcess.environment = KitCommandRunner.environment(
+        var environment = KitCommandRunner.environment(
             for: commandTakingTheInputs, inputs: inputValues, sessionTicket: nil, elfhubExtensionFolderPath: nil,
             commandFolderPath: workingFolder.path
         )
+        if asElfhubBeforeEncodedInputs {
+            environment = environment.filter { !$0.key.hasPrefix("ELFHUB_URLENCODED_INPUT_") }
+        }
+        shellProcess.environment = environment
         shellProcess.currentDirectoryURL = workingFolder
         let outputPipe = Pipe()
         shellProcess.standardOutput = outputPipe

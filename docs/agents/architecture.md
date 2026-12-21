@@ -3215,7 +3215,9 @@
     `${ELFHUB_URLENCODED_INPUT_<NAME>}`, the copy `KitCommandRunner.environment` sets percent-encoded for every run
     (`KitCommandInput.percentEncodedForAWebAddress`: letters, digits and -._~ stay, every other UTF-8 byte is %XX; its own prefix,
     so no input's name can spell another's copy), so its &, #, +, / or spaces stay one query value or one path segment and the
-    script holds no encoding code for the check to question (`addressExpression`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
+    script holds no encoding code for the check to question (`addressExpression`; written
+    `${ELFHUB_URLENCODED_INPUT_<NAME>-$ELFHUB_INPUT_<NAME>}`, so elfhub 0.2.0, which sets no encoded copy, gets the plain value
+    rather than none); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
     an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at

@@ -538,13 +538,16 @@ nonisolated enum KitCommandWriter {
     /// The address as a shell word: each {input-name} of its template becomes that input's percent-encoded variable
     /// (`KitCommandInput.percentEncodedEnvironmentVariableName`, which KitCommandRunner sets for every run), so a value
     /// with &, #, +, / or a space stays one query value or one path segment and can't change the rest of the address.
-    /// The script holds no encoding code of its own.
+    /// The script holds no encoding code of its own. An elfhub that sets no encoded variable (0.2.0) gets the plain
+    /// value instead (`${ELFHUB_URLENCODED_INPUT_Q-$ELFHUB_INPUT_Q}`, only while the encoded one is unset), so a kit
+    /// saved now and run there still opens its page rather than one with the input left out.
     static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
         var quotedAddress = KitShell.escapedForDoubleQuotes(addressTemplate(for: url, inputs: inputs))
         // The path and query are percent-encoded, so a literal { can only be a placeholder.
         for addressInput in inputs {
-            let percentEncodedInputVariable = KitCommandInput(name: addressInput.name, description: "").percentEncodedEnvironmentVariableName
-            quotedAddress = quotedAddress.replacingOccurrences(of: "{\(addressInput.name)}", with: "${\(percentEncodedInputVariable)}")
+            let commandInput = KitCommandInput(name: addressInput.name, description: "")
+            let encodedOrPlainValue = "${\(commandInput.percentEncodedEnvironmentVariableName)-$\(commandInput.environmentVariableName)}"
+            quotedAddress = quotedAddress.replacingOccurrences(of: "{\(addressInput.name)}", with: encodedOrPlainValue)
         }
         return "\"" + quotedAddress + "\""
     }
