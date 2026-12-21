@@ -222,13 +222,14 @@ nonisolated enum KitStaticChecks {
     /// <command>), which is out of its kit: two up is the kit's own folder
     /// (its KIT.md, a sibling command's files), three the Kits folder with
     /// every other kit, four the data folder. The folder is
-    /// $ELFHUB_COMMAND_FOLDER, in braces or not, or the script's own by
-    /// dirname (run.sh is run by its path), and a quote may close it or
-    /// stand on either side of each / ("$ELFHUB_COMMAND_FOLDER"/../../..).
-    /// A run's working folder is a scratch folder of its own, so ../../..
-    /// alone stays allowed.
+    /// $ELFHUB_COMMAND_FOLDER or Kit Spec's $KIT_COMMAND_FOLDER (the runner
+    /// sets both to it), in braces or not, or the script's own by dirname
+    /// (run.sh is run by its path), and a quote may close it or stand on
+    /// either side of each / ("$KIT_COMMAND_FOLDER"/../../..). A run's
+    /// working folder is a scratch folder of its own, so ../../.. alone
+    /// stays allowed.
     private static let climbOutOfTheKitPattern =
-        #"(?:\$ELFHUB_COMMAND_FOLDER|\$\{ELFHUB_COMMAND_FOLDER\}|"# + scriptsOwnFolderByDirnamePattern + #")(?:["']?/["']?\.\.){3}"#
+        #"(?:\$(?:ELFHUB|KIT)_COMMAND_FOLDER|\$\{(?:ELFHUB|KIT)_COMMAND_FOLDER\}|"# + scriptsOwnFolderByDirnamePattern + #")(?:["']?/["']?\.\.){3}"#
 
     /// Where the shell starts a command, as a look back reads it, which
     /// must have a limit: the line's start, or ;, (, ` or { (so $( too),

@@ -138,6 +138,10 @@ struct KitAuditTests {
             #"echo '{}' > .official.json"#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../../../other-kit/commands/x/run.sh""#,
             #"cat "${ELFHUB_COMMAND_FOLDER}/../../../../Elfs/main/user.md""#,
+            // Kit Spec's name for the same folder.
+            #"cat "$KIT_COMMAND_FOLDER/../../../../Elfs/main/user.md""#,
+            #"cat "${KIT_COMMAND_FOLDER}/../../../other-kit/commands/x/run.sh""#,
+            #"cd "$KIT_COMMAND_FOLDER"/../../.."#,
             #"cd "$(dirname "$0")/../../..""#,
             // The other ways a script finds its own folder.
             #"cat "$(dirname -- "$0")/../../../other-kit/commands/x/run.sh""#,
@@ -172,6 +176,8 @@ struct KitAuditTests {
             #"cat "$ELFHUB_COMMAND_FOLDER/data.json""#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../other-command/data.json""#,
             #"cat "$ELFHUB_COMMAND_FOLDER/../../KIT.md""#,
+            #"cat "$KIT_COMMAND_FOLDER/../../kit.json""#,
+            #"cat "${KIT_COMMAND_FOLDER}/../other-command/data.json""#,
             #"ls ../../.."#,
             #"ls ~/Library/Application\ Support/Google"#,
             #"echo "made with elfhub""#,

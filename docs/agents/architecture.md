@@ -3140,7 +3140,7 @@
     a screen command (`$ELFHUB_ACT_SOCKET` at all, and `$ELFHUB_ACT` other than run as the command where a command starts, which
     the `&` or `|` of a redirect such as `>|` or `>&` isn't, so not
     `$(dirname "$ELFHUB_ACT")`, `${ELFHUB_ACT%/*}`, `> "$ELFHUB_ACT"` or `>|"$ELFHUB_ACT"`); or climbing three or more `/..` up from
-    `$ELFHUB_COMMAND_FOLDER` or the script's folder by `dirname` (of `$0`, `${0}`, `$BASH_SOURCE` or `${BASH_SOURCE[0]}`, in
+    `$ELFHUB_COMMAND_FOLDER` or `$KIT_COMMAND_FOLDER` (braces or not) or the script's folder by `dirname` (of `$0`, `${0}`, `$BASH_SOURCE` or `${BASH_SOURCE[0]}`, in
     `$( )` or backticks, after `--` or not), out of its kit (one or two, to a sibling command or its KIT.md, stay allowed; a
     Markdown description naming the folder is left to the review; a first filter, like every rule); worth a
     look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
