@@ -3345,7 +3345,8 @@
     version: the version is remembered (`KitRegistryUpdateSettings.heldBackUpdateVersionsKey`) and not downloaded again while the
     user's KIT.md still differs; a newer version, or the user's own Update, ends it), Browse
     shows the Update with a note that those changes won't carry into the new format (`OfficialKitsText.changesNotCarriedOverNote`,
-    when the index is Kit Spec's or that version was held back: `changesThatMayNotCarryOver`),
+    when the index is Kit Spec's or that version was held back: `changesThatMayNotCarryOver`, worked out for the list off the main
+    thread when it loads or the kits change, never in a row's body),
     and on the user's own Update KIT.md is left out (`KitOfficialMergePlan.changesNotCarriedOver`; the earlier folder, with it,
     goes to the Trash as every update's does, which the note says). The record's
     fingerprint is the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check

@@ -616,6 +616,11 @@ struct KitSpecRegistryTests {
         #expect(downloader.addressesAskedFor.filter { $0.pathExtension == "kit" }.count == packageDownloadsBefore)
         // Browse shows the update with what it means.
         #expect(KitOfficialInstaller.changesThatMayNotCarryOver(to: registryEntry, heldBackVersion: "1.1.0", library: workspace.library) == ["KIT.md"])
+        // Worked out for the whole list at once, by registry slug (Settings does it off the main thread when the list
+        // loads or the kits change, never while drawing a row).
+        #expect(KitOfficialInstaller.changesThatMayNotCarryOver(
+            to: [registryEntry], heldBackUpdateVersions: KitRegistryUpdateSettings.heldBackUpdateVersions(userDefaults: userDefaults), library: workspace.library
+        ) == ["linkedin": ["KIT.md"]])
         #expect(OfficialKitsText.changesNotCarriedOverNote(["KIT.md"]) == "Your changes to KIT.md won't carry into this version's new format.")
         // A newer version that is held back too is said once more.
         try Self.publishSpecLinkedIn(version: "1.2.0", extraFiles: Self.countInvitationsCommandFiles, workspace: workspace, downloader: downloader)

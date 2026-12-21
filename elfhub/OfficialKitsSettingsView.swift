@@ -125,6 +125,10 @@ struct OfficialKitsSection: View {
     /// Nil until Browse is pressed.
     @State private var registryEntries: [KitRegistryEntry]?
     @State private var entryStatuses: [String: KitRegistryEntryStatus] = [:]
+    /// What each row's update wouldn't carry over, by registry slug: worked out off the main thread when the list loads
+    /// or the kits change (it reads the kits' files), never while drawing a row.
+    @State private var changesNotCarriedOverByRegistrySlug: [String: [String]] = [:]
+    @State private var changesRefreshGeneration = 0
     @State private var isBrowsing = false
     @State private var busyEntrySlugs: Set<String> = []
     @State private var statusMessage: String?
@@ -165,11 +169,7 @@ struct OfficialKitsSection: View {
                     OfficialKitRow(
                         registryEntry: registryEntry,
                         entryStatus: entryStatuses[registryEntry.slug] ?? .notAdded,
-                        changesNotCarriedOver: KitOfficialInstaller.changesThatMayNotCarryOver(
-                            to: registryEntry,
-                            heldBackVersion: KitRegistryUpdateSettings.heldBackUpdateVersions()[registryEntry.slug],
-                            library: companionManager.kitLibrary
-                        ),
+                        changesNotCarriedOver: changesNotCarriedOverByRegistrySlug[registryEntry.slug] ?? [],
                         isBusy: busyEntrySlugs.contains(registryEntry.slug),
                         onAdd: { add(registryEntry) }
                     )
@@ -248,6 +248,24 @@ struct OfficialKitsSection: View {
             refreshedStatuses[registryEntry.slug] = KitOfficialInstaller.status(of: registryEntry, library: companionManager.kitLibrary)
         }
         entryStatuses = refreshedStatuses
+        refreshChangesNotCarriedOver(for: registryEntries)
+    }
+
+    private func refreshChangesNotCarriedOver(for registryEntries: [KitRegistryEntry]) {
+        changesRefreshGeneration += 1
+        let thisRefreshGeneration = changesRefreshGeneration
+        let kitLibrary = companionManager.kitLibrary
+        let heldBackUpdateVersions = KitRegistryUpdateSettings.heldBackUpdateVersions()
+        Task { @MainActor in
+            let refreshedChanges = await Task.detached(priority: .userInitiated) {
+                KitOfficialInstaller.changesThatMayNotCarryOver(
+                    to: registryEntries, heldBackUpdateVersions: heldBackUpdateVersions, library: kitLibrary
+                )
+            }.value
+            // A later refresh (the kits changed again) has the newer answer.
+            guard thisRefreshGeneration == changesRefreshGeneration else { return }
+            changesNotCarriedOverByRegistrySlug = refreshedChanges
+        }
     }
 
     private func add(_ registryEntry: KitRegistryEntry) {

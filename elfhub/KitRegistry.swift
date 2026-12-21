@@ -406,6 +406,23 @@ nonisolated enum KitOfficialInstaller {
         return changedKitMarkdownOfFormatOneKit(registrySlug: registryEntry.slug, library: library)
     }
 
+    /// `changesThatMayNotCarryOver` for every entry with any, by registry
+    /// slug: what Browse's rows show, worked out once per list or change.
+    static func changesThatMayNotCarryOver(
+        to registryEntries: [KitRegistryEntry],
+        heldBackUpdateVersions: [String: String],
+        library: KitLibrary
+    ) -> [String: [String]] {
+        var changesByRegistrySlug: [String: [String]] = [:]
+        for registryEntry in registryEntries {
+            let changes = changesThatMayNotCarryOver(
+                to: registryEntry, heldBackVersion: heldBackUpdateVersions[registryEntry.slug], library: library
+            )
+            if !changes.isEmpty { changesByRegistrySlug[registryEntry.slug] = changes }
+        }
+        return changesByRegistrySlug
+    }
+
     /// A format-1 official kit's KIT.md the user changed since it was added ([] when unchanged, or not format 1).
     static func changedKitMarkdownOfFormatOneKit(registrySlug: String, library: KitLibrary) -> [String] {
         guard let localSlug = library.slugOfOfficialKit(registrySlug: registrySlug),
