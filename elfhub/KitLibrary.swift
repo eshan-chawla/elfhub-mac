@@ -90,23 +90,26 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// one — a KIT.md beside it is then not read, and a kit.json that
     /// doesn't read makes no kit rather than falling back to it — else from
     /// its KIT.md. A folder with only a SKILL.md is a plain skill, no kit.
-    /// Its source is elfhub's to say (`sourceFromRecords`).
+    /// Its source is elfhub's to say (`sourceFromRecords`). Only exactly
+    /// named files are read (`exactlyNamedFileURL`).
     func readKit(slug kitSlug: String) -> Kit? {
         guard KitCommandReference.isSlug(kitSlug) else { return nil }
         let kitFolderURL = directory.appendingPathComponent(kitSlug, isDirectory: true)
+        let fileNamesInKitFolder = Self.fileNames(inFolder: kitFolderURL)
         var kit: Kit
-        let kitJSONURL = kitFolderURL.appendingPathComponent(KitSpecFormat.kitFileName)
-        if (try? FileManager.default.attributesOfItem(atPath: kitJSONURL.path)) != nil {
+        if let kitJSONURL = Self.exactlyNamedFileURL(KitSpecFormat.kitFileName, inFolder: kitFolderURL, fileNames: fileNamesInKitFolder) {
+            let skillURL = Self.exactlyNamedFileURL(KitSpecFormat.skillFileName, inFolder: kitFolderURL, fileNames: fileNamesInKitFolder)
             guard let kitJSONData = try? Data(contentsOf: kitJSONURL),
                   let specKit = KitSpecFormat.kit(
                       slug: kitSlug,
                       kitJSONData: kitJSONData,
-                      skillMarkdown: try? String(contentsOf: kitFolderURL.appendingPathComponent(KitSpecFormat.skillFileName), encoding: .utf8),
+                      skillMarkdown: skillURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) },
                       commands: []
                   ) else { return nil }
             kit = specKit
         } else {
-            guard let kitMarkdown = try? String(contentsOf: kitFolderURL.appendingPathComponent(Kit.fileName), encoding: .utf8) else {
+            guard let kitMarkdownURL = Self.exactlyNamedFileURL(Kit.fileName, inFolder: kitFolderURL, fileNames: fileNamesInKitFolder),
+                  let kitMarkdown = try? String(contentsOf: kitMarkdownURL, encoding: .utf8) else {
                 return nil
             }
             kit = Kit.parse(slug: kitSlug, kitMarkdown: kitMarkdown, commands: [])
@@ -124,7 +127,8 @@ nonisolated struct KitLibrary: Equatable, Sendable {
 
     /// Each command folder's command: from its command.json when it has one
     /// (a COMMAND.md beside it is then not read, and a command.json that
-    /// doesn't read makes no command), else from its COMMAND.md.
+    /// doesn't read makes no command), else from its COMMAND.md; each only
+    /// when exactly so named.
     private func readCommands(inKitFolder kitFolderURL: URL, specVersion: String) -> [KitCommand] {
         let commandsFolderURL = kitFolderURL.appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
         let commandFolderURLs = (try? FileManager.default.contentsOfDirectory(
@@ -135,23 +139,41 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return commandFolderURLs
             .filter { KitCommandReference.isSlug($0.lastPathComponent) && Self.isDirectory($0) }
             .compactMap { commandFolderURL in
-                let commandJSONURL = commandFolderURL.appendingPathComponent(KitSpecFormat.commandFileName)
-                if (try? FileManager.default.attributesOfItem(atPath: commandJSONURL.path)) != nil {
+                let fileNamesInCommandFolder = Self.fileNames(inFolder: commandFolderURL)
+                func exactlyNamedFileText(_ fileName: String) -> String? {
+                    Self.exactlyNamedFileURL(fileName, inFolder: commandFolderURL, fileNames: fileNamesInCommandFolder)
+                        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                }
+                if let commandJSONURL = Self.exactlyNamedFileURL(
+                    KitSpecFormat.commandFileName, inFolder: commandFolderURL, fileNames: fileNamesInCommandFolder
+                ) {
                     guard let commandJSONData = try? Data(contentsOf: commandJSONURL) else { return nil }
                     return KitSpecFormat.command(
                         slug: commandFolderURL.lastPathComponent,
                         commandJSONData: commandJSONData,
-                        notesMarkdown: try? String(contentsOf: commandFolderURL.appendingPathComponent(KitSpecFormat.notesFileName), encoding: .utf8),
-                        briefMarkdown: try? String(contentsOf: commandFolderURL.appendingPathComponent(KitSpecFormat.briefFileName), encoding: .utf8),
+                        notesMarkdown: exactlyNamedFileText(KitSpecFormat.notesFileName),
+                        briefMarkdown: exactlyNamedFileText(KitSpecFormat.briefFileName),
                         specVersion: specVersion
                     )
                 }
-                guard let commandMarkdown = try? String(
-                    contentsOf: commandFolderURL.appendingPathComponent(KitCommand.fileName),
-                    encoding: .utf8
-                ) else { return nil }
+                guard let commandMarkdown = exactlyNamedFileText(KitCommand.fileName) else { return nil }
                 return KitCommand.parse(slug: commandFolderURL.lastPathComponent, commandMarkdown: commandMarkdown)
             }
+    }
+
+    /// The names of the files and folders in a folder, as they are spelled
+    /// on disk (links included); empty when it can't be read.
+    static func fileNames(inFolder folderURL: URL) -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: folderURL.path)) ?? [])
+    }
+
+    /// The file of exactly this name in the folder, or nil. On a
+    /// case-insensitive volume (APFS's default) a lookup by path also finds
+    /// Kit.JSON for kit.json, but the check (`KitStaticChecks`) and a .kit's
+    /// reading (`KitPackage`) compare names exactly, so the library reads
+    /// only the files they take for a kit's or command's description.
+    static func exactlyNamedFileURL(_ fileName: String, inFolder folderURL: URL, fileNames: Set<String>? = nil) -> URL? {
+        (fileNames ?? Self.fileNames(inFolder: folderURL)).contains(fileName) ? folderURL.appendingPathComponent(fileName) : nil
     }
 
     // MARK: Where a kit came from
@@ -170,7 +192,8 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// third-party.
     private func sourceFromRecords(ofKitSlug kitSlug: String, kitFolderURL: URL, sourceItsFilesMayGive: KitSource) -> KitSource {
         if BuiltInKits.all.contains(where: { $0.slug == kitSlug }),
-           let kitMarkdown = try? String(contentsOf: kitFolderURL.appendingPathComponent(Kit.fileName), encoding: .utf8),
+           let kitMarkdownURL = Self.exactlyNamedFileURL(Kit.fileName, inFolder: kitFolderURL),
+           let kitMarkdown = try? String(contentsOf: kitMarkdownURL, encoding: .utf8),
            Kit.markdownSaysBuiltIn(kitMarkdown) {
             return .builtIn
         }

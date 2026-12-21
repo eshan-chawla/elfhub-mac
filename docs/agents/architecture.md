@@ -3083,7 +3083,8 @@
     ignored) with `SKILL.md` (description, body = notes), and per command `command.json` (name, description, kind, effects,
     `inputSchema` — required inputs first, then the rest by name, a name that isn't a slug left out, integer / number / boolean typed —,
     outputSchema, doneWhen, timeoutSeconds clamped to 1–300, page, steps for a chain) with `notes.md` (hints) or `brief.md` (an agent
-    kind's brief). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
+    kind's brief). Each description file is read only when exactly so named (`KitLibrary.exactlyNamedFileURL`: on a case-insensitive
+    volume `Kit.JSON` is no kit.json, as for the check and a .kit). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
     fall back to KIT.md), a command.json that doesn't parse or has a `format: file` input leaves that command out. Nothing is rewritten:
     a spec kit is read as it is, its trust is the same fingerprint over every file, and Elfs don't save into it yet
     (`Kit.reasonElfsDontChangeIt`; placement passes it by). Its commands run like format-1 ones, with Kit Spec's names alongside
