@@ -585,7 +585,7 @@ struct KitTool: ElfTool {
         } catch {
             return Self.failedRun(error.localizedDescription)
         }
-        let runApproval = KitCommandRunPerformer.runApproval(for: payload)
+        let runApproval = KitCommandRunPerformer.runApproval(for: payload, commandReference: commandReference)
         let allowedCommandRunBox = AllowedCommandRunBox()
         // Carried out by the card's performer once allowed, after its precondition (the kit's files unchanged).
         highImpactApprovals.performer.attach({

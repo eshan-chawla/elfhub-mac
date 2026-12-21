@@ -89,9 +89,11 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
 }
 
 /// The user's yes on the approval card for one run of a high-impact
-/// command (`KitCommandRunEffect`): the kit's files as the card showed them
-/// and the exact inputs it showed. The runner runs it only while both hold.
-nonisolated struct KitHighImpactRunApproval: Codable, Equatable, Sendable {
+/// command (`KitCommandRunEffect`): which command, the kit's files as the
+/// card showed them and the exact inputs it showed. The runner runs it only
+/// while all three hold.
+nonisolated struct KitHighImpactRunApproval: Equatable, Sendable {
+    let commandReference: KitCommandReference
     let kitFingerprint: String
     let inputs: [String: String]
 }
@@ -681,6 +683,9 @@ final class KitCommandRunner {
         guard let approval else {
             return "\(commandReference) \(KitEffectInference.plainWordsList(highImpactEffects)), so it runs only after the user allows it on its card, "
                 + "every run: run it with the kit tool while the user is here."
+        }
+        guard approval.commandReference == commandReference else {
+            return "\(commandReference) wasn't run: the user's yes on the card was for \(approval.commandReference)."
         }
         guard approval.inputs == inputs else {
             return "\(commandReference) wasn't run: its inputs aren't the ones the user allowed on the card."

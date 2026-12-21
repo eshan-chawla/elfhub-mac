@@ -203,8 +203,8 @@ final class KitCommandRunPerformer: ElfEffectPerforming {
     }
 
     /// The approval the runner checks, from the card's payload.
-    static func runApproval(for payload: KitCommandRunEffect.Payload) -> KitHighImpactRunApproval {
-        KitHighImpactRunApproval(kitFingerprint: payload.kitFingerprint, inputs: payload.inputValues)
+    static func runApproval(for payload: KitCommandRunEffect.Payload, commandReference: KitCommandReference) -> KitHighImpactRunApproval {
+        KitHighImpactRunApproval(commandReference: commandReference, kitFingerprint: payload.kitFingerprint, inputs: payload.inputValues)
     }
 
     func preconditionFailure(for payload: KitCommandRunEffect.Payload, elf: Elf) async -> String? {
@@ -242,7 +242,7 @@ final class KitCommandRunPerformer: ElfEffectPerforming {
             startedBy: .elf(name: elf.configuration.identity.name),
             stopSignal: stopSignal,
             showsPageInFront: payload.showsPage && command.kind == .page,
-            highImpactApproval: Self.runApproval(for: payload)
+            highImpactApproval: Self.runApproval(for: payload, commandReference: commandReference)
         )
         return Self.performanceResult(of: result, commandReference: commandReference, command: command)
     }

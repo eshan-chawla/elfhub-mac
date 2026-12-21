@@ -309,19 +309,25 @@ struct KitHighImpactApprovalTests {
         let fingerprint = try fixture.library.contents(ofKitSlug: "messenger").fingerprint
         let otherInputs = await fixture.runner.run(
             KitApprovalFixture.sendReference, inputs: ["to": "eve@example.com", "message": "hi"], startedBy: elf,
-            highImpactApproval: KitHighImpactRunApproval(kitFingerprint: fingerprint, inputs: Self.sendInputs)
+            highImpactApproval: KitHighImpactRunApproval(commandReference: KitApprovalFixture.sendReference, kitFingerprint: fingerprint, inputs: Self.sendInputs)
         )
         #expect(otherInputs.wasRefusedBeforeStarting)
         let otherFiles = await fixture.runner.run(
             KitApprovalFixture.sendReference, inputs: Self.sendInputs, startedBy: elf,
-            highImpactApproval: KitHighImpactRunApproval(kitFingerprint: "not-its-fingerprint", inputs: Self.sendInputs)
+            highImpactApproval: KitHighImpactRunApproval(commandReference: KitApprovalFixture.sendReference, kitFingerprint: "not-its-fingerprint", inputs: Self.sendInputs)
         )
         #expect(otherFiles.wasRefusedBeforeStarting)
+        // A yes for another command of the same kit, same files and inputs, isn't a yes for this one.
+        let otherCommand = await fixture.runner.run(
+            KitApprovalFixture.sendReference, inputs: Self.sendInputs, startedBy: elf,
+            highImpactApproval: KitHighImpactRunApproval(commandReference: KitApprovalFixture.greetReference, kitFingerprint: fingerprint, inputs: Self.sendInputs)
+        )
+        #expect(otherCommand.wasRefusedBeforeStarting)
         #expect(fixture.launcher.environments.isEmpty)
 
         let approved = await fixture.runner.run(
             KitApprovalFixture.sendReference, inputs: Self.sendInputs, startedBy: elf,
-            highImpactApproval: KitHighImpactRunApproval(kitFingerprint: fingerprint, inputs: Self.sendInputs)
+            highImpactApproval: KitHighImpactRunApproval(commandReference: KitApprovalFixture.sendReference, kitFingerprint: fingerprint, inputs: Self.sendInputs)
         )
         #expect(approved.outcome == .done)
         #expect(fixture.launcher.environments.count == 1)
