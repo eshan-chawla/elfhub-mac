@@ -658,9 +658,9 @@ final class GuidedTutorialController: ObservableObject {
         isActive = false
     }
 
-    /// Close tour, after the last demo: nothing is cancelled — the tour's
-    /// chat and its tasks stay with the user's — the chat from before comes
-    /// back, and the progress is forgotten.
+        /// Close tour, after the last demo: nothing is cancelled (tasks the tour
+    /// started keep running), the stream from before comes back, the tour's
+    /// throwaway stream is discarded, and the progress is forgotten.
     func finishTour() {
         guard isActive else { return }
         if hasOpenedTheTourConversation {

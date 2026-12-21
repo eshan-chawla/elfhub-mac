@@ -30,7 +30,7 @@ final class ConnectorFixture {
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         elfManager = ElfManager(elfsDirectory: folderURL.appendingPathComponent("Elfs", isDirectory: true), deletedFolderDisposal: .removePermanently)
         try elfManager.createElf(identity: .init(name: "Juniper"))
-        // A side Elf starts with connectors off; these tests switch Juniper's on.
+        // Set explicitly, so these tests don't lean on the default (on for an Elf the user made).
         try ElfEditor(elfIdentifier: "juniper", elfManager: elfManager).updateCapabilities { $0.connectorsEnabled = true }
         actionLog = ComputerUseAuditLog(logFileURL: folderURL.appendingPathComponent("ActionLog.jsonl"))
         gate = ElfEffectApprovalGate(actionLog: actionLog)

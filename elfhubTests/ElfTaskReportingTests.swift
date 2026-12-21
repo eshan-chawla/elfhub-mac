@@ -3,8 +3,8 @@
 //  elfhubTests
 //
 //  How finished background work reaches the user — spoken right away when
-//  they're idle, otherwise mentioned at the start of the next reply — how
-//  the main elf searches saved chats, and what a report says.
+//  they're idle, otherwise mentioned at the start of the next reply — and
+//  what a report says.
 //
 
 import Foundation

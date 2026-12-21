@@ -15,10 +15,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat, new chat, a chat, an Elf, a
-  Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
+- **`ElfhubLinkRouter.swift`** (~180 lines) — `elfhub://` links: `ElfhubLinkDestination` (current chat; new chat and a chat, still read but
+  only bringing the window forward; an Elf; a Settings page; identifiers only, never text), the strict parser (`destination(for:)`: fixed grammar, no query, fragment, user, port or
   percent escape, one path part, ≤ 512 characters), `linkURL(for:)` (writes a destination's link), `settingsPageSlug(for:)` and `opening(for:…)` → `ElfhubLinkOpening` (bring the
-  window forward, show a section, start a new chat, open a chat). It never sends, runs or changes anything.
+  window forward, show a section, select an Elf when switching is allowed). It never sends, runs or changes anything.
 - **`AskElfhubService.swift`** (~150 lines) — Services › Ask elfhub: `ServicesQuote` (the composer text a selection becomes, `> ` lines
   cut at 8,000 quoted characters per composer with a quoted note, a huge selection cut before it's read; `messageCarriesServicesQuote`,
   judged on the text; `usersOwnWords(in:)`, a message without its quoted lines) and `AskElfhubServiceProvider` (the
@@ -163,7 +163,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Finder), `UserNotesLine` and `UserNotesSections` (user.md split into its memory sections for display).
 - **`ElfProfileSheet.swift`** (~680 lines) — An Elf's profile, from the switcher's gear, an imported Elf, a notification about its
   background work or "switch model": `ElfProfileSection` in order (About, Model and voice, Memory, Files, Skills, Schedules, Background
-  work — every control the Work tab had: Stop, Tell it…, answer, page, details, Continue…, Delete… —, Permissions, Changes, then History,
+  work — every task control: Stop, Tell it…, answer, page, details, Continue…, Delete… —, Permissions, Changes, then History,
   export and delete), `ElfProfileRequest` (which section to scroll to), `ElfMemorySection` (the Elf's own memory keeper status and
   Update memory now, the user.md editor through `ElfHome`, the "From earlier conversations" summary editor saved with
   `saveUserEditedSummary`; `hoverText` for keeper-written lines), Clear history… (`ElfHistoryClearChoice`: all, or older than a day, a
@@ -195,7 +195,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending consent card; under More: steps per task, speak updates,
   show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits (`KitsSettingsContent`,
   KitsSettingsView.swift); Controls — input mode, keys, live captions, task reports; Privacy and permissions — macOS permissions, chats
-  (incl. "Name chats automatically") and memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces
+  (incl. "Summarize earlier conversation" and Delete all chats) and memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces
   (`RunTraceStorageSettingsSection`: Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete
   buttons are red-labelled and set apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets
   `usesSettingsListStyle`; one `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components;
@@ -204,7 +204,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
   on the right), and the `usesSettingsListStyle` environment flag with `SettingsRowMetrics` / `SettingsRowIcon`, so shared rows
   (`SettingsToggleRow`, `PermissionRow`, `InputModePicker`, the push-to-talk and Esc rows, `ScreenActionModeControls`, …) drop their icon
-  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages. Also
+  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and the Elf profile. Also
   `SettingsInfoButton` (ⓘ with a popover holding a line's full explanation), `SettingsInfoLine` (a line plus its ⓘ), `SettingsRowDetail`
   (a custom row's grey detail) and `SettingsMoreDisclosure` (rare rows behind a "More" row, closed on every visit); `info:` on
   `SettingsSection`, `SettingsLabeledRow`, `SettingsToggleRow`, `ModelLayerCard` and `subtitleInfo:` on `MainAppPage`.
@@ -928,7 +928,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfToolTags.swift`** (~210 lines) — For models without tool calling: `[FILE:path]…[/FILE]`, `[DELETE_FILE:path]`,
   `[SKILL:name]…[/SKILL]` (only when asked) parsed into the same tool calls (`ElfToolTags`, `ElfTagInvocation`; tags inside notepad lines
   don't count), their prompt instructions, `ElfPromptBudget` (the newest notes preloaded into the prompt, 6,000 characters), and
-  `lineWhenAHandOffIsRefused` (a refused `[ASSIGN_TASK]`'s reason in plain words for the reply).
+  `lineWhenAHandOffIsRefused` (a refused `[BACKGROUND_TASK:…]`'s reason in plain words for the reply).
 - **`ScreenAgent.swift`** (~855 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
   done-when; read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport`
   (status, update, findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600
@@ -1049,7 +1049,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `materializeRebuiltSession()` (an old file's rebuilt messages kept before its fields change),
   `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
-- **`ElfNotifications.swift`** (~300 lines) — `ElfNotificationRoute` (chat, an Elf's Work tab or a message in an Elf's stream,
+- **`ElfNotifications.swift`** (~300 lines) — `ElfNotificationRoute` (chat, an Elf's profile at Background work (`elfWork`) or a message in an Elf's stream,
   round-tripped through `userInfo`),
   `ElfNotification`, `ElfNotificationPermission` and `ElfNotificationPostResult`, `ElfNotificationPosting` (`currentPermission()` reads
   `getNotificationSettings`; `post` answers `.posted` or `.notPosted`), `UserNotificationCenterPoster` (the only code on
@@ -1071,7 +1071,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingArguments` and `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed
   en_US_POSIX wording), `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only
   addresses on hosts the user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~835 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own
+- **`ElfScheduleViews.swift`** (~835 lines) — The Scheduled card in an Elf's profile (Schedules): `ElfSchedulesSection` (only that Elf's own
   schedules; footer with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete
   with confirmation, the last run's task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and
   lateness wording) and `ElfScheduleEditDraft` (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the
@@ -1127,8 +1127,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   by its steps and hand-overs); a model that can't use tools falls back to main's (`workerConfiguration`); only `finish_task` finishes a
   task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
   tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks. Sessions: `continueTask` (a
-  finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the Work tab's typed words, the
-  user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
+  finished one back in the queue with a follow-up and a fresh allowance), `continueTaskFromTheWorkTab` (the words typed into Continue… in the
+  profile's Background work, the user's own, unmarked), `addFollowUpToQueuedTask` (keeps its queue place), `deleteFinishedTask` (not while its run is still closing),
   `workerTaskInstruction` (the instruction plus the newest follow-up) and `wordsThatCountAsTheUsersOwn`.
   A run whose tool parked an effect on its approval card parks the task (`parkOnApprovalCard`, with a notification) and
   `answerEffectApproval` carries out exactly the parked request when the user answers on the card, saving the task first with the card
@@ -1145,7 +1145,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfResultPageQuestion` (a parked question as a question card) and `ElfResultPageViewModel` (reads the page again on its
   change events; "Undo last change"; a unique id per drawn section).
 - **`ElfResultPageViews.swift`** (~240 lines) — `ElfResultPageView` (a page's sections with the reply card views, updating in
-  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the Work tab's answer field) and `ChatTaskResultPageCard`
+  place, and the page's "Undo last change"), `ElfTaskTellControl` ("Tell it…" for a running task, on its row and page), `ElfResultPageQuestionView` (the parked question with the task row's answer field) and `ChatTaskResultPageCard`
   (under the reply that started a task: title, state, a "Working on it in the background" line with Stop while it hasn't finished,
   question, page).
 - **`ElfEffectApproval.swift`** (~790 lines) — The approval card's pure parts: `ElfEffectKind`, `ElfEffectKindDefinition` (a feature's
@@ -1237,7 +1237,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (off forgets allowed patterns), `RunCommandPerformer`, the output file (`ElfCommandOutputFile`, no Undo copy, cleaned) and the
   fenced, cleaned excerpt (`ElfCommandResultText`).
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
-  words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
+  words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf profile's
   `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
 - **`ElfTaskTools.swift`** (~815 lines) — Every Elf's tools for its own background work while it answers the user (`.foreground`
   only; workers have none): `start_background_task` (always a background copy of itself, never another Elf; one hand-off per Elf per
@@ -1259,7 +1259,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   that ended in the last 24 hours, `recentlyEndedSessions`, one not yet told included, listed by id for continue_task; news lines
   carry the task id too; on every line a title from outside content is in «» only in the chat it came from and left out elsewhere,
   `titleShown(for:inConversation:)`, never marking the turn), `ElfTaskRowAction` / `ElfTaskRowActions` (what a task's row
-  in the Work tab offers for its state: stop, answer, continue, delete).
+  in the profile's Background work offers for its state: stop, answer, continue, delete).
 - **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
   turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
   link-local addresses; http(s) only. Also `addresses(writtenIn:)` and `comparableHost`, shared with `ElfScheduleAddressCheck`.
@@ -1318,7 +1318,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (writes nothing: name made unique, counts, matching model or a hint, other names), then `install` (unpacks into `Imports/<uuid>/` only the
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
-  the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
+  the matching model, marks it imported (`markAsImportedFromElfFile`), moves into `Elfs/`; an older package's chats are ignored: its stream starts on
+  this Mac).
 - **`ElfHubViews.swift`** (~1,970 lines) — The cards `ElfProfileSheet` lays out, and `NewElfSheet` (with `ElfImportPicker` →
   `ElfImportPreviewSheet` for "Import .elf…"): identity incl. other names (`ElfIdentitySection`), how it answers
   (`ElfBehaviourSection`), what it can use (`ElfPermissionSwitchesSection`: web, Calendar, Reminders, Contacts, Messages, connectors,

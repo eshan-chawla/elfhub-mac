@@ -11,8 +11,8 @@ by default, the main Elf included, unless the user switched it off; only in back
 or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
 web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
-nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
-(both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or analytics — except the update check
+nothing on the user's network is reached). Each Elf's memory and the summary of its earlier conversation send its stream's text to that Elf's own model (or a fallback from
+the user's list) in the background (both switchable in Settings › Privacy and permissions). Nothing else is contacted — no account or analytics — except the update check
 below, the balance check the user presses in Settings › Providers and keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for
 them), Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends
 a Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and
@@ -21,7 +21,7 @@ fetches them. Scheduled tasks the user made send their work to that same model i
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
 **Links and Services only show, never act**: any web page, document or app can open an `elfhub://` link without the user
-choosing to, so a link may only show what's already there (a chat, an Elf's page, a Settings page). A link that could send a message,
+choosing to, so a link may only show what's already there (the chat, an Elf's stream by selecting it, a Settings page). A link that could send a message,
 prefill one, change a setting or start a task would let any page drive elfhub, so the grammar is fixed and small, no query is read, and
 `ElfhubLinkDestination` has no case that carries text. Services › Ask elfhub is the user's own choice, but the text is someone else's:
 it only fills the composer, unsent, and counts as outside content, and its quoted lines are kept apart from the user's own words so a
@@ -31,7 +31,7 @@ selection that says "remind me daily" or "click Delete" can't be taken as the us
 automation, a message that triggers one), and its text can come from anywhere. So Ask an Elf, Start a task and Run a schedule now run
 only while elfhub was already open and set up — a run that launched elfhub only says to open it first, since nothing set up the
 Elf's models yet and the user may not know elfhub woke — under spend limits, as background tasks that never take over the foreground
-turn or the chat the user is in. Their text starts the task as outside content with no words of the user's, so it can't cause a
+turn; their report lands in their Elf's own stream, never another Elf's. Their text starts the task as outside content with no words of the user's, so it can't cause a
 screen step, kit command save, memory line or schedule without the in-app card. "Start dictation" was dropped instead of loosened:
 the Dictation rule allows only the user's own key, and App Intents can't tell an action whether its Shortcut was run by hand.
 
@@ -181,10 +181,10 @@ The coordinator checks again after the pointer preview, before a synthetic click
 character. The Accessibility insertion checks the process that owns the selected field. If a keyboard step follows a click or app open
 within one round and elfhub still has focus, it waits out the first 250 ms after that step before resolving the keyboard target again.
 
-**Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar is the chat list, with a Tutorial row
-while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and
+**Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar holds the Elf switcher, with a Tour row
+while it runs, and the detail pane the selected Elf's stream; a banner in the chat links to Settings › Models while no model is ready; Support and
 Settings buttons at the bottom of the sidebar, Settings last; Settings — also ⌘, — swaps the sidebar to `SettingsCategory` pages with a
-"Back to …" row (and Esc / ⌘[) to the chat, Elf page or tutorial via `MainAppNavigation`; every page except the chat uses `MainAppPage`, one
+"Back to …" row (and Esc / ⌘[) to the chat or the tour via `MainAppNavigation`; every page except the chat uses `MainAppPage`, one
 fixed reading column centered in the pane, so content never shifts; before setup has begun the whole window is the blue welcome, then
 onboarding takes over the detail pane until setup completes), while the menu bar panel hosts compact `CompanionPanelView` via
 `NSHostingView`. Both share row-level components from `CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`,
@@ -258,22 +258,22 @@ memory request, and an admitted turn's remaining rounds. A turn's rounds are bou
 one per hand-over it may make with action mode on (`ScreenWorkForTurn.maximumHandovers(totalStepsForRequest:)`: the request's steps in
 sub-tasks of `ScreenWorkForTurn.maximumStepsPerSubtask` plus 2, at least `minimumHandoversPerRequest`, 5), plus one when it may look at
 the screen (`offersLookAtScreen`); a model without tool calling gets one round. The screen agent's own steps are not among them: each is
-checked before it is sent. A foreground turn (typed chat, push-to-talk, a side Elf answering) is checked once, at its start, before the
+checked before it is sent. A foreground turn (typed chat or push-to-talk, whichever Elf answers) is checked once, at its start, before the
 turn takes or sends a screenshot (push-to-talk's key-up capture is skipped when every model that could answer is at a limit), and never
 again mid-reply: stopping between rounds would leave a half-done answer — a tool already run, files already saved, screen work half handed
 over — with no reply to say what happened, which is worse than a bounded overrun. Everything else is checked before every request (the
 backstop in `UsageRecordingLanguageModelProvider`), so the next turn, every background request and the screen agent's next step stop
 once the limit is reached. A stopped foreground turn shows its banner and pill line every time, not only when the once-a-month notice
 fires, so the way to raise the limit is always beside the reply that says nothing was sent; its Switch model leads to where the stopped
-model is chosen (a side Elf's own model in that Elf's settings), and the banner comes down once it no longer holds.
+model is chosen (Settings › Models, or the Elf's profile at Model and voice when another Elf than the main one answered on its
+own model), and the banner comes down once it no longer holds.
 
 Around that: at a limit the turn goes to the user's next fallback; with none allowed, the limit stops it (`SpendLimitRouting.admitTurn`, see
 Fallback models below), and free is never limited — the ChatGPT plan, On this Mac and a private-network host the user marked free pass every
 check, even with the total reached. Speech-to-text is refused at key-down and a reply's voice is decided once at its turn's start (shown,
-not spoken), for the same reason as turns: a take or a reply under way is never cut off. A voice turn whose main model is at its limit still
-sends its audio to speech-to-text, since the transcript may call a side Elf that answers with its own model; the turn then stops before the
-model. Background work asks or waits quietly instead of failing: a task pauses as needs-input, a scheduled run is skipped with its reason,
-memory, titles and automatic kit repairs skip (a repair the user asked for is queued and pauses like a task, so the repair an Elf promised
+not spoken), for the same reason as turns: a take or a reply under way is never cut off. A voice turn whose model is at its limit still
+sends its audio to speech-to-text (the transcript is shown and kept with the turn); the turn then stops before the model. Background work asks or waits quietly instead of failing: a task pauses as needs-input, a scheduled run is skipped with its reason,
+memory, the summary and automatic kit repairs skip (a repair the user asked for is queued and pauses like a task, so the repair an Elf promised
 is never dropped), and reminders (which never call a model) fall back to the system voice. Notices (80%, reached, unknown month) show once a
 month per limit and limit value, so raising a limit re-arms them, in the chat and the pill, never as a macOS notification, which would need
 a new permission. A usage file this build can't read is never written over: unreadable entries are kept value for value, an unreadable file
@@ -662,31 +662,32 @@ controls by DOM id (`devMode`, `loadUnpacked`), which no language changes; the o
 the browser's other than the page's own — macOS draws the panel in its own service process, so its window may show neither buttons nor
 a nesting); Go to Folder (⌘⇧G), the path, Return, Return.
 
-**Task sessions: multi-step work runs in the background, and side Elfs stay as profiles** (decided 2026-12-12): the user compared
-handing work to side Elfs with the main Elf running its own sessions, and kept both. Side Elfs are shareable profiles — persona, soul,
+**Task sessions: multi-step work runs in the background, and side Elfs stay as profiles** (decided 2026-12-12; since 2026-12-21 every
+Elf is a profile the user switches to, and each runs its own sessions): the user compared handing work to side Elfs with the main Elf
+running its own sessions, and kept both. Side Elfs are shareable profiles — persona, soul,
 skills, preset knowledge in `files/`, model and voice — that people build, export and publish (a tutor Elf for 10th graders), and they
 adapt to their user, so a session simply runs as its Elf and the profile needs no change. What changed is how work runs. A foreground
 turn answers or hands off within one model round, so the voice reply stays fast; anything needing the web, several files or many steps
 runs as a task session that reports back when done. Sessions are the existing `ElfTask` and `.elfhub/tasks/` (no rename, so old files
-keep loading; the UI still says "task"). Several run at once, even for one Elf, because a background copy of the main Elf and a
+keep loading; the UI says "background work" or "task"). Several run at once, even for one Elf, because a background copy of an Elf and a
 scheduled run shouldn't wait behind each other; each task still has one run at a time, which its journal assumes. A finished session
 can be continued rather than started over because research is usually followed up ("add two more sources"), and starting over would
 redo the work. It continues from compact state — its own text-only messages, the journal's brief and where things stand — never a
 full transcript or a screenshot, so a continue costs little and carries no image of the user's screen forward. Only the user's own
-words continue one (typed in the Work tab, through the same gate as a hand-off, or a side Elf's follow-up in the chat the session came
-from), since a continue starts paid background work. Kit repairs are app-made, so they are never continued. Sessions age out from
+words continue one (Continue… in the Elf profile's Background work, or the Elf's `continue_task` through the same gate as a
+hand-off), since a continue starts paid background work. Kit repairs are app-made, so they are never continued. Sessions age out from
 their last activity, and the user can delete a finished one; one whose run is still closing waits, so its journal can't come back.
 
 **The web runs only in background sessions, and screen work only in the foreground**: a web search or a page read takes seconds and
 often several rounds, which a spoken turn can't wait for, and what a page says is the most likely place for an injected instruction;
 in a session it lands in a run nobody is waiting on, is fenced, marks the task, and can only reach the user through a report. So no
-foreground turn — main or side Elf — gets web_search, fetch_page or the model's own search, and both tools also refuse outside a
+foreground turn — of any Elf — gets web_search, fetch_page or the model's own search, and both tools also refuse outside a
 `.task` origin. Every Elf, the main Elf included, may use the web there unless the user switches it off (imported Elfs arrive with it
 off) — except in a kit repair, whose instruction holds the command's code and counts as the user's words, so addresses written in
 that code would open; it reaches its kit's pages through the kit tools instead. Screen work is the opposite: the user should watch it and its approval cards are live, so it stays in the foreground (a session
 gets the screen only through `request_screen` and the user's yes). Background runs never write `user.md`: several sessions of one Elf
 can run at once, and whole-file writes would overwrite each other, and a run that read the web shouldn't edit what every Elf knows
-about the user. It stays with the foreground main Elf (`remember`, `forget`) and the memory keeper; a session writes under `files/`
+about the user. It stays with each Elf's foreground turn (`remember`, `forget`) and its memory keeper; a session writes under `files/`
 and says what it found in its summary.
 
 **Read before replace**: with several sessions running at once, and the user editing the same files, a run that replaced a file it had
@@ -695,3 +696,27 @@ delete or move an existing file only when its run has seen the file's current co
 it itself — and the file's SHA-256 still matches; otherwise the tool says to read it again. A read counts only from the next round,
 because the model sees a result only then. New files are always allowed, and foreground turns are unchanged: the user is there, and
 every change has Undo.
+
+**One continuous stream per Elf, in a SQLite file of its own** (decided 2026-12-21): separate chats made the user choose a chat before
+talking, split what an Elf knew about one piece of work across several of them, and needed titles (a background request per chat) to
+find anything. So each Elf has one stream, like a person you keep talking to, and the user switches Elfs instead of chats. The owner
+chose SQLite as the long-term fix over the monthly JSON files considered first: one file per Elf (`Streams/<elf id>/stream.sqlite`,
+outside the Elf's folder so it is never exported and the Elf tools can't reach it), full-text search over every message with FTS5
+instead of reading every file, and paging, so a stream of years opens at its newest 60 messages without loading the rest. It is the
+macOS SDK's own SQLite3 behind a small wrapper (`SQLiteDatabase`), so no package was added. There was no migration: 0.2.0's chats are
+moved to the Trash once at the first launch (`LegacyChatReset`), which the release notes and What's new say, because turning chats with
+their own titles and marks into one stream would have had to guess which of them belonged together and where their safety marks went.
+A file that is damaged is copied aside, never written over, and a newer elfhub's file is left untouched, so nothing is lost by guessing.
+With no titles, what the Elf remembers of older turns is a running summary in the Elf's own model's words, and exact old turns come
+back through `recall_conversation`, fenced, on request.
+
+**A session carries only clean turns**: the outside-content mark (a page, a file, the screen, a connector, shared text read) used to
+belong to a chat, and a chat ended when the user started a new one. A stream never ends, so the mark belongs to a session — a run of
+messages with no 30-minute gap, a relaunch starting one too — and a new session starts unmarked. If the mark simply ended with the
+session, what a page said yesterday would still reach today's turns through the history and be read as if it were clean; if the
+whole stream kept it, one page read once would weaken every later turn's Always allow, memory and schedules for good. So only clean
+turns cross a session break: an earlier session's turn that read outside content goes to the model as the user's question only (its
+reply left out, `replyLeftOutAfterOutsideContentText`), a report as one line with its title, the summary folds every marked turn as its
+question only, and a recalled excerpt that comes from a marked turn marks the current one (`.earlierConversation`). Within a session the
+mark holds for every turn after it, as a chat's did, and anything that can't be told — an unwritten mark, an unknown stream, a store
+that can't be read — counts as marked, so a failure is never taken as clean.

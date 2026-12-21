@@ -73,9 +73,10 @@ final class ElfToolContext {
     /// The one task whose report in the main Elf's status block is all the
     /// read text the prompt carried (`CompanionTurnPipeline.taskWhoseReportIsTheOnlyOutsideContent`).
     let taskWhoseReportIsTheOnlyOutsideContent: UUID?
-    /// An earlier turn of this chat read outside content
-    /// (`ChatConversation.hasReadOutsideContent`): it is still in the history
-    /// the model sees. Only the schedule tool's word check and `remember` read it;
+        /// An earlier turn of the current session of this Elf's stream read
+    /// outside content (the session's mark, `ElfStreamStore.currentSession()`,
+    /// mirrored in the loaded window's `ChatConversation.hasReadOutsideContent`):
+    /// it is still in the history the model sees. Only the schedule tool's word check and `remember` read it;
     /// this turn's own `influencedBy` doesn't count it.
     let chatHasReadOutsideContent: Bool
     let turnEffectLedger: ElfTurnEffectLedger

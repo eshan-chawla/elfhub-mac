@@ -6,8 +6,8 @@
 //  now; the App Intents in ElfhubAppIntents.swift only call in here). They
 //  run only while elfhub is already open and set up, under spend limits, as
 //  background work: a Shortcut can run while the user is away, so nothing
-//  speaks over them or cancels their turn, and a main Elf run gets a chat of
-//  its own (a side Elf's run goes to its one ongoing chat).
+//  speaks over them or cancels their turn, and a run reports in its Elf's
+//  stream (the Elf the Shortcut named, else the one selected), never another's.
 //
 //  Text that comes through a Shortcut can come from anywhere (another app,
 //  a web page, a message), so it is outside content, never the user's own
