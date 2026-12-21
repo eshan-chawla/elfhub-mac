@@ -479,7 +479,9 @@ nonisolated enum KitCommandWriter {
             if let host, !host.isEmpty {
                 let lowercasedHost = host.lowercased()
                 if !websiteHosts.contains(lowercasedHost) { websiteHosts.append(lowercasedHost) }
-            } else if !applicationBundleIdentifiers.contains(applicationBundleIdentifier) {
+            } else if !applicationBundleIdentifiers.contains(applicationBundleIdentifier),
+                      // A browser is never a kit's app, even on a step where its page can't be told: its pages are sites.
+                      !AccessibilityElementLocator.isBrowser(bundleIdentifier: applicationBundleIdentifier) {
                 applicationBundleIdentifiers.append(applicationBundleIdentifier)
             }
         }
@@ -1032,11 +1034,13 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
         if let siteKit = improvableKits.first(where: { kit in kit.websiteHosts.contains { draftHosts.contains(Self.withoutWWW($0)) } }) {
             return KitCommandPlacement(kitSlug: siteKit.slug)
         }
-        if let appKit = improvableKits.first(where: { kit in kit.applicationBundleIdentifiers.contains { draft.applicationBundleIdentifiers.contains($0) } }) {
+        // Never by a browser a kit lists (an older save may have put one there): every site's job happens in one.
+        let draftApplications = Set(draft.applicationBundleIdentifiers.filter { !AccessibilityElementLocator.isBrowser(bundleIdentifier: $0) })
+        if let appKit = improvableKits.first(where: { kit in kit.applicationBundleIdentifiers.contains { draftApplications.contains($0) } }) {
             return KitCommandPlacement(kitSlug: appKit.slug)
         }
         let newKitName = draft.websiteHosts.first.map(Self.siteName)
-            ?? draft.applicationBundleIdentifiers.first.map(applicationName)
+            ?? draft.applicationBundleIdentifiers.first(where: draftApplications.contains).map(applicationName)
             ?? "My commands"
         return KitCommandPlacement(
             kitSlug: library.uniqueSlug(startingFrom: ElfSkill.slug(forName: newKitName, fallback: "kit")),

@@ -23,14 +23,14 @@ struct KitSpecSavingTests {
         return (KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true)), rootURL, { try? FileManager.default.removeItem(at: rootURL) })
     }
 
-    private static func saver(_ library: KitLibrary, rootURL: URL, verdict: String = "pass") -> KitCommandSaver {
+    private static func saver(_ library: KitLibrary, rootURL: URL, verdict: String = "pass", applicationName: String? = nil) -> KitCommandSaver {
         KitCommandSaver(
             library: library,
             auditor: KitAuditor(library: library, modelReviewer: {
                 KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"\#(verdict)","reason":"checked"}"# }
             }),
             stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true),
-            applicationName: { bundleIdentifier in bundleIdentifier == Self.notes ? "Notes" : bundleIdentifier }
+            applicationName: { bundleIdentifier in applicationName ?? (bundleIdentifier == Self.notes ? "Notes" : bundleIdentifier) }
         )
     }
 
@@ -277,34 +277,116 @@ struct KitSpecSavingTests {
         #expect(KitDeclaredEffects.effects(of: screen, code: "\"$ELFHUB_ACT\" click --app 'com.apple.Safari' --role 'AXButton' --title 'Submit'\n") == [.navigate, .submit])
     }
 
-    /// A recorded click on a page's Send button, found by its DOM id: the command declares that it sends a message,
-    /// in its command.json and its kit's kit.json.
+    /// A recorded click on an app's Send button: the command declares that it sends a message, in its command.json and
+    /// its kit's kit.json, and its first run asks on the card.
     @Test func aRecordedSendClickDeclaresThatItSendsAMessage() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
-        let sendButton = KitRecordedTarget(applicationBundleIdentifier: "com.google.Chrome", domIdentifier: "b42", role: "AXButton", name: "Send", webPageHost: "www.linkedin.com")
+        let slack = "com.tinyspeck.slackmacgap"
+        let sendButton = KitRecordedTarget(applicationBundleIdentifier: slack, role: "AXButton", name: "Send", pointInWindow: CGPoint(x: 700, y: 640))
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "send it", doneWhen: "sent"),
+            recordedKitSteps: [.openApplication(bundleIdentifier: slack), .click(sendButton)],
+            stepRecordLines: ["open", "click Send"]
+        )
+        let request = KitSaveRequest(kitName: nil, commandName: "send message", description: "Sends the typed message", inputs: [])
+        let saving = await Self.saver(library, rootURL: rootURL, applicationName: "Slack").saveScreenSteps(recording, as: request, mayReplaceHandWrittenCode: true)
+        #expect(saving.chatNote != nil, "\(saving.resultSentence)")
+        let commandJSON = try Self.jsonObject(atPath: "slack/commands/send-message/command.json", in: library)
+        #expect((commandJSON["effects"] as? [String])?.contains("message") == true)
+        #expect(commandJSON["app"] as? String == slack)
+        let kitJSON = try Self.jsonObject(atPath: "slack/kit.json", in: library)
+        #expect((kitJSON["effects"] as? [String])?.contains("message") == true)
+        // elfhub reads the same in its code, so its first run asks on the card.
+        let sendReference = try #require(KitCommandReference("slack/send-message"))
+        let (kit, command) = try #require(library.command(sendReference))
+        #expect(KitEffectInference.effects(of: command, in: kit, library: library).highImpact == [.message])
+    }
+
+    /// A job on a website, done in a browser: the browser is never a kit's app or a command's (as format 1 always kept
+    /// it out), so a screen command on a site, which Kit Spec says must name the app it acts in, is kept in elfhub's
+    /// format 1; an Elf-made Kit Spec kit for that site refuses it, saying to save a page command instead.
+    @Test func aSiteJobInABrowserNeverMakesTheBrowserAKitApp() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let chrome = "com.google.Chrome"
+        let sendButton = KitRecordedTarget(applicationBundleIdentifier: chrome, domIdentifier: "b42", role: "AXButton", name: "Send", webPageHost: "www.linkedin.com")
         let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
             subtaskNumber: 1,
             subtask: ScreenAgentSubtask(task: "send it", doneWhen: "sent"),
             recordedKitSteps: [
-                .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/")), browserBundleIdentifier: "com.google.Chrome"),
+                .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/")), browserBundleIdentifier: chrome),
+                .keys(combo: "cmd+l", applicationBundleIdentifier: chrome),
                 .click(sendButton),
             ],
-            stepRecordLines: ["open", "click Send"]
+            stepRecordLines: ["open", "address bar", "click Send"]
         )
         let request = KitSaveRequest(kitName: nil, commandName: "send message", description: "Sends the open message", inputs: [])
         let saving = await Self.saver(library, rootURL: rootURL).saveScreenSteps(recording, as: request, mayReplaceHandWrittenCode: true)
         #expect(saving.chatNote != nil, "\(saving.resultSentence)")
-        let commandJSON = try Self.jsonObject(atPath: "linkedin/commands/send-message/command.json", in: library)
-        #expect((commandJSON["effects"] as? [String])?.contains("message") == true)
-        #expect(commandJSON["app"] as? String == "com.google.Chrome")
-        let kitJSON = try Self.jsonObject(atPath: "linkedin/kit.json", in: library)
-        #expect((kitJSON["effects"] as? [String])?.contains("message") == true)
-        #expect(library.readKit(slug: "linkedin")?.command(withSlug: "send-message")?.effects.contains(.message) == true)
-        // elfhub reads the same in its code, so its first run asks on the card.
-        let sendReference = try #require(KitCommandReference("linkedin/send-message"))
-        let (kit, command) = try #require(library.command(sendReference))
+        let linkedInKit = try #require(library.readKit(slug: "linkedin"))
+        #expect(linkedInKit.format == .elfhubFormat1)
+        #expect(linkedInKit.applicationBundleIdentifiers.isEmpty)
+        #expect(linkedInKit.websiteHosts == ["www.linkedin.com"])
+        // The Send button keeps its role and name in the script, so the first run asks on the card.
+        let linkedInSendReference = try #require(KitCommandReference("linkedin/send-message"))
+        let (kit, command) = try #require(library.command(linkedInSendReference))
         #expect(KitEffectInference.effects(of: command, in: kit, library: library).highImpact == [.message])
+
+        // An Elf-made Kit Spec kit for the site (from a page command) refuses a screen command, with what to do instead.
+        var listNames = KitCommand(slug: "list-names", name: "list names", description: "", kind: .page, inputs: [], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: "")
+        listNames.pageAddress = "https://github.com/notifications"
+        let pageCommandSave = await Self.saver(library, rootURL: rootURL).save(
+            KitCommandDraft(command: listNames, script: "return 1;\n", applicationBundleIdentifiers: [], websiteHosts: ["github.com"]),
+            request: KitSaveRequest(kitName: "GitHub", commandName: "list names", description: "", inputs: [])
+        )
+        guard case .saved = pageCommandSave else {
+            Issue.record("the page command wasn't saved: \(pageCommandSave)")
+            return
+        }
+        #expect(library.readKit(slug: "github")?.format.isKitSpec == true)
+        let githubRecording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1, subtask: recording.subtask,
+            recordedKitSteps: [
+                .openWebsite(url: try #require(URL(string: "https://github.com/notifications")), browserBundleIdentifier: chrome),
+                .click(KitRecordedTarget(applicationBundleIdentifier: chrome, role: "AXButton", name: "Mark all as read", webPageHost: "github.com")),
+            ],
+            stepRecordLines: ["open", "click"]
+        )
+        let refused = await Self.saver(library, rootURL: rootURL).saveScreenSteps(githubRecording, as: KitSaveRequest(kitName: nil, commandName: "mark read", description: "", inputs: []), mayReplaceHandWrittenCode: true)
+        #expect(refused.chatNote == nil)
+        #expect(refused.resultSentence.contains(KitCommandSaver.siteScreenCommandInAKitSpecKitReason(kitName: "GitHub")))
+    }
+
+    /// A kit is never chosen because it lists a browser: a github.com job doesn't go into a LinkedIn kit an older save
+    /// gave Chrome as an app.
+    @Test func aKitIsNeverChosenByABrowserItLists() throws {
+        let (library, _, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let chrome = "com.google.Chrome"
+        let linkedInWithChrome = Kit(slug: "linkedin", name: "LinkedIn", description: "", applicationBundleIdentifiers: [chrome], websiteHosts: ["www.linkedin.com"],
+                                     version: "1", author: "", source: .madeByElf, formatVersion: 1, notes: "", commands: [])
+        let githubDraft = KitCommandDraft(
+            command: KitCommand(slug: "x", name: "x", description: "", kind: .screen, inputs: [], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""),
+            script: nil, applicationBundleIdentifiers: [chrome], websiteHosts: ["github.com"]
+        )
+        let placement = KitCommandPlacement.choose(
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "x", description: "", inputs: []),
+            draft: githubDraft, kitsInUse: [linkedInWithChrome], library: library, applicationName: { _ in "Chrome" }
+        )
+        #expect(placement == KitCommandPlacement(kitSlug: "github", newKitName: "Github"))
+        // And the writer leaves a browser out of a site job's apps.
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .openWebsite(url: try #require(URL(string: "https://github.com/notifications")), browserBundleIdentifier: chrome),
+                .keys(combo: "cmd+r", applicationBundleIdentifier: chrome),
+            ],
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "reload", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        #expect(draft.applicationBundleIdentifiers.isEmpty)
+        #expect(draft.websiteHosts == ["github.com"])
     }
 
     // MARK: Shape (Kit Spec 0.1's schemas)

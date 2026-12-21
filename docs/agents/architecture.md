@@ -3094,14 +3094,17 @@
     command folder holding a COMMAND.md (`KitCommandSaver.describedByACommandJSONReason`, `unreadableKitJSONReason`,
     `describedByACommandMarkdownReason`, before anything is written; an unasked save's refusal stays quiet), and a KIT.md is never
     written beside a kit.json. **Elf saves in Kit Spec** (`KitSpecWriting.swift`): a new Elf kit for a site or app (one with
-    `targets`; a terminal-only kit, or an http page command, stays format 1) is written as kit.json (kitSpec "0.1", version 1.0.0,
+    `targets`; a terminal-only kit, an http page command, or a screen command only on a site in a browser, stays format 1) is written as kit.json (kitSpec "0.1", version 1.0.0,
     no publisher), SKILL.md (the commands listed with their effects, the body kept on later saves) and per command command.json
     with run.sh or run.js and notes.md; each kept save bumps the patch version. Effects are elfhub's (`KitDeclaredEffects`, never a
     model's): page code reads and navigates, and fills and submits when it may change the page; a screen command navigates, fills
     when it types, and a clicked control's or menu item's name sends a message (publishes for post, publish, share, tweet), deletes,
     buys or submits (`ConsentPolicy.sensitiveEffect`); a terminal one reads, and reaches the network or local files as its check
     found; and every effect `KitEffectInference` finds in the code is declared too (so a recorded Send click, its DOM id written
-    with its role and title, declares message); the kit's are the union of its commands'. Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
+    with its role and title, declares message); the kit's are the union of its commands'. A browser is never a kit's app or a command's
+    `app` (a site job's pages are its sites, as format 1 kept them; `KitCommandSaver.firstApplicationActedIn` skips browsers), placement
+    never matches a kit by a browser it lists, and a screen command only on a site isn't saved into a Kit Spec kit
+    (`siteScreenCommandInAKitSpecKitReason`: save a page command instead). Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
     elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
   - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
     built-in kit's slug whose KIT.md is the one elfhub writes there and with no kit.json or command.json added (they'd be read instead;

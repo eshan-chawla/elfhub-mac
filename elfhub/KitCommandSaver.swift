@@ -84,10 +84,23 @@ final class KitCommandSaver {
         "\(commandReference) is described by its COMMAND.md, which a Kit Spec save's command.json would hide, so it was left as it is."
     }
 
-    /// The app a screen script acts in first (its first --app), the command.json's `app`.
+    /// The first app a screen script acts in that isn't a browser (its --app), the command.json's `app`. A browser
+    /// is never a kit's app: its pages are sites, as elfhub's format 1 always kept them.
     static func firstApplicationActedIn(script: String?) -> String? {
-        guard let script, let appRange = script.range(of: #"--app '([^']+)'"#, options: .regularExpression) else { return nil }
-        return String(script[appRange].dropFirst("--app '".count).dropLast())
+        guard let script, let appPattern = try? NSRegularExpression(pattern: #"--app '([^']+)'"#) else { return nil }
+        let scriptRange = NSRange(script.startIndex..., in: script)
+        for appMatch in appPattern.matches(in: script, range: scriptRange) {
+            guard let bundleIdentifierRange = Range(appMatch.range(at: 1), in: script) else { continue }
+            let bundleIdentifier = String(script[bundleIdentifierRange])
+            if !AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier) { return bundleIdentifier }
+        }
+        return nil
+    }
+
+    /// Why a screen command on a site isn't saved into a Kit Spec kit: Kit Spec's screen commands name the app they act
+    /// in, and a browser is never a kit's app.
+    static func siteScreenCommandInAKitSpecKitReason(kitName: String) -> String {
+        "the \(kitName) kit is in the Kit Spec format, whose screen commands act in an app, not on a site in a browser; save a page command for the site instead."
     }
 
     /// Why a note isn't written when the command's code changed (or the command went) after the note read it.
@@ -179,9 +192,12 @@ final class KitCommandSaver {
             )
             // Kit Spec's format for a kit with a site or app to name (the spec's targets), and a page command only on
             // an https page; else elfhub's format 1. Kits already on disk are never rewritten into another format.
+            // A screen command needs an app that isn't a browser (Kit Spec's screen commands name the app they act in);
+            // one only on a site stays in format 1, which keeps browsers out of a kit's apps.
             let draftNamesATarget = !draft.websiteHosts.isEmpty || !draft.applicationBundleIdentifiers.isEmpty
             let opensAPlainHTTPPage = draft.command.kind == .page && draft.command.pageAddress.lowercased().hasPrefix("http://")
-            if draftNamesATarget && !opensAPlainHTTPPage {
+            let isAScreenCommandOnlyOnASite = draft.command.kind == .screen && Self.firstApplicationActedIn(script: draft.script) == nil
+            if draftNamesATarget && !opensAPlainHTTPPage && !isAScreenCommandOnlyOnASite {
                 kit.format = .kitSpec(version: KitSpecWriter.specVersion)
                 kit.version = KitSpecWriter.firstVersion
             }
@@ -191,8 +207,13 @@ final class KitCommandSaver {
         if writesKitSpec, draft.command.kind == .page, draft.command.pageAddress.lowercased().hasPrefix("http://") {
             return .notSaved(reason: "the \(kit.name) kit is in the Kit Spec format, whose page commands open https addresses only.")
         }
+        if writesKitSpec, draft.command.kind == .screen, draft.command.applicationIdentifier.isEmpty,
+           Self.firstApplicationActedIn(script: draft.script) == nil {
+            return .notSaved(reason: Self.siteScreenCommandInAKitSpecKitReason(kitName: kit.name))
+        }
         let kitBeforeThisCommand = kit
-        for applicationBundleIdentifier in draft.applicationBundleIdentifiers where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) {
+        for applicationBundleIdentifier in draft.applicationBundleIdentifiers
+            where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) && !AccessibilityElementLocator.isBrowser(bundleIdentifier: applicationBundleIdentifier) {
             kit.applicationBundleIdentifiers.append(applicationBundleIdentifier)
         }
         for websiteHost in draft.websiteHosts where !kit.websiteHosts.contains(websiteHost) {
