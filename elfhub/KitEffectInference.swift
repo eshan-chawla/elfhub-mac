@@ -25,7 +25,9 @@
 //     changing its password or email are account;
 //   - a screen command's `elfhub act` steps: a click on, a drag onto or a
 //     menu item named with those words, or ⌘⌫ (Move to Trash);
-//   - a terminal command's script: rm, rmdir, unlink, srm, shred or trash
+//   - a terminal command's script (lines continued with a backslash read
+//     as one, a heredoc as the input of the command that opened it, or as
+//     commands for `sh <<EOF`): rm, rmdir, unlink, srm, shred or trash
 //     (also through xargs or find -exec, and find -delete) on a path outside
 //     its own scratch folder (anything but a plain relative path or
 //     $TMPDIR); mail, mailx, sendmail; git push, npm/yarn/pnpm publish, gh …
@@ -473,10 +475,123 @@ nonisolated enum KitEffectInference {
         return inferredEffects
     }
 
+    /// Programs whose heredoc is a script of their own, read as the script's commands.
+    private static let shellInterpreterNames: Set<String> = ["sh", "bash", "zsh", "dash", "ksh"]
+
     /// One command's words, unquoted, from the start of the command (after
     /// `if`, `sudo`, `xargs`, `NAME=value`…). A word that held an unquoted or
-    /// double-quoted `$` keeps it, so a variable reads as unknown.
+    /// double-quoted `$` keeps it, so a variable reads as unknown. Lines
+    /// continued with a backslash are one command; a heredoc's lines are
+    /// the input of the command that opened it — one more word for it
+    /// (`osascript <<EOF`), or, for a shell (`sh <<EOF`), commands of their own.
     static func shellCommands(inScript script: String) -> [[String]] {
+        let (liftedScript, heredocBodies) = scriptWithHeredocsLifted(script.replacingOccurrences(of: "\\\n", with: " "))
+        return wordsOfCommands(inScript: liftedScript).flatMap { commandWords -> [[String]] in
+            let heredocIndexes = commandWords.compactMap(heredocIndex(ofPlaceholderWord:))
+            guard !heredocIndexes.isEmpty else { return [commandWords] }
+            if let firstWord = commandWords.first, shellInterpreterNames.contains(commandName(firstWord)) {
+                return heredocIndexes.flatMap { shellCommands(inScript: heredocBodies[$0]) }
+            }
+            return [commandWords.map { word in heredocIndex(ofPlaceholderWord: word).map { heredocBodies[$0] } ?? word }]
+        }
+    }
+
+    /// Stands for a heredoc's body in the lifted script (control characters no script writes).
+    private static func heredocPlaceholderWord(_ heredocIndex: Int) -> String {
+        "\u{1}heredoc\(heredocIndex)\u{1}"
+    }
+
+    private static func heredocIndex(ofPlaceholderWord word: String) -> Int? {
+        guard word.hasPrefix("\u{1}heredoc"), word.hasSuffix("\u{1}") else { return nil }
+        return Int(word.dropFirst("\u{1}heredoc".count).dropLast())
+    }
+
+    /// The script with each heredoc's `<<WORD` (also `<<-WORD`, `<<'WORD'`,
+    /// `<<"WORD"`; never `<<<` or inside quotes or a comment) replaced by a
+    /// placeholder word and its body lines taken out, and the bodies in order.
+    private static func scriptWithHeredocsLifted(_ script: String) -> (script: String, heredocBodies: [String]) {
+        let scriptLines = script.components(separatedBy: "\n")
+        var liftedLines: [String] = []
+        var heredocBodies: [String] = []
+        var lineIndex = 0
+        while lineIndex < scriptLines.count {
+            let (liftedLine, openedHeredocs) = lineWithHeredocsLifted(scriptLines[lineIndex], firstHeredocIndex: heredocBodies.count)
+            liftedLines.append(liftedLine)
+            lineIndex += 1
+            for openedHeredoc in openedHeredocs {
+                var bodyLines: [String] = []
+                while lineIndex < scriptLines.count {
+                    let bodyLine = scriptLines[lineIndex]
+                    lineIndex += 1
+                    let comparedLine = openedHeredoc.stripsLeadingTabs ? String(bodyLine.drop { $0 == "\t" }) : bodyLine
+                    if comparedLine == openedHeredoc.delimiter { break }
+                    bodyLines.append(comparedLine)
+                }
+                heredocBodies.append(bodyLines.joined(separator: "\n"))
+            }
+        }
+        return (liftedLines.joined(separator: "\n"), heredocBodies)
+    }
+
+    private static func lineWithHeredocsLifted(
+        _ line: String,
+        firstHeredocIndex: Int
+    ) -> (line: String, openedHeredocs: [(delimiter: String, stripsLeadingTabs: Bool)]) {
+        let lineCharacters = Array(line)
+        var liftedLine = ""
+        var openedHeredocs: [(delimiter: String, stripsLeadingTabs: Bool)] = []
+        var quoteCharacter: Character?
+        var characterIndex = 0
+        while characterIndex < lineCharacters.count {
+            let character = lineCharacters[characterIndex]
+            if let openQuote = quoteCharacter {
+                if character == openQuote { quoteCharacter = nil }
+                liftedLine.append(character)
+                characterIndex += 1
+                continue
+            }
+            if character == "\"" || character == "'" {
+                quoteCharacter = character
+            } else if character == "#", characterIndex == 0 || lineCharacters[characterIndex - 1].isWhitespace {
+                // The rest is a comment.
+                liftedLine += String(lineCharacters[characterIndex...])
+                break
+            } else if character == "<", characterIndex + 1 < lineCharacters.count, lineCharacters[characterIndex + 1] == "<",
+                      characterIndex == 0 || lineCharacters[characterIndex - 1] != "<",
+                      characterIndex + 2 >= lineCharacters.count || lineCharacters[characterIndex + 2] != "<" {
+                var delimiterIndex = characterIndex + 2
+                let stripsLeadingTabs = delimiterIndex < lineCharacters.count && lineCharacters[delimiterIndex] == "-"
+                if stripsLeadingTabs { delimiterIndex += 1 }
+                while delimiterIndex < lineCharacters.count, lineCharacters[delimiterIndex] == " " { delimiterIndex += 1 }
+                var delimiter = ""
+                var delimiterQuote: Character?
+                if delimiterIndex < lineCharacters.count, lineCharacters[delimiterIndex] == "'" || lineCharacters[delimiterIndex] == "\"" {
+                    delimiterQuote = lineCharacters[delimiterIndex]
+                    delimiterIndex += 1
+                }
+                while delimiterIndex < lineCharacters.count,
+                      lineCharacters[delimiterIndex].isLetter || lineCharacters[delimiterIndex].isNumber || lineCharacters[delimiterIndex] == "_" {
+                    delimiter.append(lineCharacters[delimiterIndex])
+                    delimiterIndex += 1
+                }
+                if let delimiterQuote, delimiterIndex < lineCharacters.count, lineCharacters[delimiterIndex] == delimiterQuote {
+                    delimiterIndex += 1
+                }
+                if !delimiter.isEmpty {
+                    liftedLine += " " + heredocPlaceholderWord(firstHeredocIndex + openedHeredocs.count) + " "
+                    openedHeredocs.append((delimiter, stripsLeadingTabs))
+                    characterIndex = delimiterIndex
+                    continue
+                }
+            }
+            liftedLine.append(character)
+            characterIndex += 1
+        }
+        return (liftedLine, openedHeredocs)
+    }
+
+    /// The tokenizer: each command's words, before any heredoc is put back.
+    private static func wordsOfCommands(inScript script: String) -> [[String]] {
         var commands: [[String]] = []
         var currentWords: [String] = []
         var currentWord = ""

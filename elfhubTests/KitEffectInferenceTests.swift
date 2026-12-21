@@ -115,6 +115,17 @@ struct KitEffectInferenceTests {
         #expect(Self.inferred(.terminal, code: "osascript -e 'tell application \"Mail\" to send (first outgoing message)'\n") == [.message])
     }
 
+    @Test func continuedLinesAndHeredocsAreReadAsTheCommandsTheyAre() {
+        #expect(Self.inferred(.terminal, code: "rm -rf \\\n  \"$HOME/x\"\n") == [.delete])
+        #expect(Self.inferred(.terminal, code: "git \\\n  push origin main\n") == [.publish])
+        #expect(Self.inferred(.terminal, code: "osascript <<EOF\ntell application \"Mail\"\n  send (first outgoing message)\nend tell\nEOF\necho done\n") == [.message])
+        #expect(Self.inferred(.terminal, code: "osascript <<'APPLESCRIPT'\ntell application \"Finder\" to delete file \"x\"\nAPPLESCRIPT\n") == [.delete])
+        #expect(Self.inferred(.terminal, code: "/bin/sh <<-END\n\trm -rf ~/Documents/old\n\tEND\n") == [.delete])
+        // A heredoc's lines are the input, never commands of the script itself.
+        #expect(Self.inferred(.terminal, code: "cat <<EOF\nrm -rf ~\ngit push\nEOF\n").isEmpty)
+        #expect(Self.inferred(.screen, code: "\"$ELFHUB_ACT\" click --app com.apple.mail \\\n  --role AXButton \\\n  --title \"Send\"\n") == [.message])
+    }
+
     @Test func aScriptWhoseWordsOnlyMentionSuchThingsHasNone() {
         // Its own scratch folder (the run's working folder) and $TMPDIR are its to clean.
         #expect(Self.inferred(.terminal, code: "rm -f out.txt\nrm -rf \"$TMPDIR/elfhub-x\"\n").isEmpty)
