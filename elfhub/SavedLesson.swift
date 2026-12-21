@@ -2,10 +2,12 @@
 //  SavedLesson.swift
 //  elfhub
 //
-//  Lessons (Show S5): a reply that drew on the screen can be kept from the
-//  chat ("Keep as lesson", the user's choice — never automatic) and replayed
-//  inside that reply: the screenshot with the Elf's marks drawn in time with
-//  the voice, as it was said.
+//  Lessons (Show S5): a reply that drew on the screen is kept as a lesson
+//  once it finishes speaking (while "Keep drawn answers as lessons" is on;
+//  off, only the reply's "Keep as lesson" keeps one) and replayed inside that
+//  reply: the screenshot with the Elf's marks drawn in time with the voice,
+//  as it was said. Lessons kept automatically make room for newer ones past
+//  the caps; pinned ones never do.
 //
 //  What a lesson keeps, and nothing more:
 //   - the masked, privacy-filtered screenshot the marks were drawn over —
@@ -114,9 +116,18 @@ struct SavedLesson: Codable, Equatable, Identifiable {
     let sentences: [SavedLessonSentence]
     /// Every file of the lesson together.
     let sizeInBytes: Int64
+    /// The user's own words that led to the reply, on one line, cut to about
+    /// 80 characters (`SavedLessonIndex.title`): what the lesson index lists.
+    /// Nil for lessons kept before lessons had titles.
+    var title: String? = nil
+    /// The app whose window the marks were drawn on, when it could be told.
+    var appName: String? = nil
+    /// A pinned lesson is never dropped to make room. The ones the user kept
+    /// with the button are pinned; automatic ones aren't until pinned.
+    var isPinned = false
 
     enum CodingKeys: String, CodingKey {
-        case id, createdAt, displaySizeInPoints, screenshotFileName, pointer, marks, sentences, sizeInBytes
+        case id, createdAt, displaySizeInPoints, screenshotFileName, pointer, marks, sentences, sizeInBytes, title, appName, isPinned
     }
 
     var hasSound: Bool {
@@ -177,19 +188,27 @@ extension SavedLesson {
         marks = try container.decode([SavedLessonMark].self, forKey: .marks)
         sentences = try container.decode([SavedLessonSentence].self, forKey: .sentences)
         sizeInBytes = try container.decode(Int64.self, forKey: .sizeInBytes)
+        title = try? container.decodeIfPresent(String.self, forKey: .title)
+        appName = try? container.decodeIfPresent(String.self, forKey: .appName)
+        // Lessons kept before they were kept automatically were all kept by
+        // the user's press: they count as pinned.
+        isPinned = (try? container.decodeIfPresent(Bool.self, forKey: .isPinned)) ?? true
     }
 }
 
 // MARK: - Limits
 
-/// How much lessons may take on this Mac. A lesson over its cap, or one that
-/// would take all lessons over theirs, isn't kept (nothing already kept is
-/// ever removed to make room); the user removes lessons or their chats.
+/// How much lessons may take on this Mac. A lesson over its cap isn't kept;
+/// one that would take all lessons over theirs (or past their count) makes
+/// room by dropping the oldest unpinned lessons (`SavedLessonSpace`), and
+/// isn't kept when only pinned ones fill the space.
 enum SavedLessonLimits {
     /// One lesson: its screenshot and every sentence's audio.
     static let maximumLessonSizeInBytes: Int64 = 12 * 1024 * 1024
     /// Every lesson together, on disk and kept in memory.
     static let maximumTotalSizeInBytes: Int64 = 200 * 1024 * 1024
+    /// Lessons kept at once, across every chat.
+    static let maximumLessonCount = 100
 
     static func fitsInTotal(
         newLessonSizeInBytes: Int64,
@@ -198,6 +217,20 @@ enum SavedLessonLimits {
     ) -> Bool {
         storedLessonsSizeInBytes + newLessonSizeInBytes <= maximumTotalSizeInBytes
     }
+}
+
+/// The caps a keep is checked against: `SavedLessonLimits`' own, or smaller
+/// ones in tests.
+struct SavedLessonCaps: Equatable {
+    var maximumLessonSizeInBytes: Int64
+    var maximumTotalSizeInBytes: Int64
+    var maximumLessonCount: Int
+
+    static let standard = SavedLessonCaps(
+        maximumLessonSizeInBytes: SavedLessonLimits.maximumLessonSizeInBytes,
+        maximumTotalSizeInBytes: SavedLessonLimits.maximumTotalSizeInBytes,
+        maximumLessonCount: SavedLessonLimits.maximumLessonCount
+    )
 }
 
 // MARK: - Timing without audio
@@ -230,6 +263,9 @@ struct ReplyLessonScreen {
     let displaySizeInPoints: CGSize
     let pointer: SavedScreenGuidance.SavedPointer?
     let marks: [SavedLessonMark]
+    /// The app whose window the marks were drawn on (set by the pipeline;
+    /// nil when it couldn't be told, or it's privacy-blocked).
+    var appName: String? = nil
 
     /// The reply's pointer and marks on the guidance screenshot's display,
     /// made display-local; nil when it drew nothing there.
@@ -295,6 +331,16 @@ final class ReplySpeechRecording {
         recordedSentences[sentenceIndex].audioData = audioData
     }
 
+    /// Adds `finishedHandler` to what is told when the utterance ends (the
+    /// lesson keep and a replay waiting for the reply's voice both wait for it).
+    func addFinishedHandler(_ finishedHandler: @escaping () -> Void) {
+        let earlierFinishedHandler = onFinished
+        onFinished = {
+            earlierFinishedHandler?()
+            finishedHandler()
+        }
+    }
+
     func finish() {
         guard !isFinished else { return }
         isFinished = true
@@ -327,13 +373,15 @@ struct LessonSentenceMaterial: Equatable {
     }
 }
 
-/// Everything held for one reply until the user keeps it as a lesson.
+/// Everything held for one reply until it is kept as a lesson.
 struct ReplyLessonMaterial {
     let conversationIdentifier: UUID
     let replyMessageIdentifier: UUID
     let screen: ReplyLessonScreen
     let spokenText: String
     let speechRecording: ReplySpeechRecording?
+    /// The lesson's title: the user's own words that led to the reply.
+    var title: String? = nil
 
     /// Ready once the reply has finished speaking (at once when unspoken),
     /// so its last sentences' audio is in.
@@ -463,7 +511,8 @@ enum SavedLessonKeeper {
             pointer: screen.pointer,
             marks: screen.marks,
             sentences: savedSentences,
-            sizeInBytes: lessonSizeInBytes
+            sizeInBytes: lessonSizeInBytes,
+            appName: screen.appName
         )
         return .success(KeptLessonFiles(lesson: lesson, fileDataByName: fileDataByName))
     }

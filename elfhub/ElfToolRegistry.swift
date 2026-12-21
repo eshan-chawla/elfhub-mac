@@ -221,6 +221,9 @@ enum ElfToolsThatOnlyRead {
         ContactsAndMessagesTools.lookUpContactToolName,
         ContactsAndMessagesTools.findMessagesToolName,
         ElfMorningBrief.openTasksToolName,
+        // Records which lesson the reply replays or builds on; the replay
+        // starts only after the reply is said.
+        LessonTool.toolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something

@@ -89,8 +89,13 @@ struct SavedLessonTests {
 
         var userDefaults: UserDefaults { UserDefaults(suiteName: userDefaultsSuiteName)! }
 
+        /// "Keep drawn answers as lessons" is off here, so these tests see the
+        /// button keep a lesson as it did before lessons were kept
+        /// automatically (AutomaticLessonTests covers the switch on).
         func makeStore() -> ChatConversationStore {
-            ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
+            let chatConversationStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
+            chatConversationStore.setKeepingDrawnAnswersAsLessonsEnabled(false)
+            return chatConversationStore
         }
 
         func removeEverything() {

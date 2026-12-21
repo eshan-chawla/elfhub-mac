@@ -151,6 +151,7 @@ enum ElfExporter {
                     // A kept lesson holds a screenshot and this Mac's voice
                     // audio: it stays with the chat on this Mac.
                     cleanedMessage.keptLesson = nil
+                    cleanedMessage.lessonUse = nil
                     // The user's attached files stay on this Mac.
                     cleanedMessage.attachments = []
                     keptMessages.append(cleanedMessage)

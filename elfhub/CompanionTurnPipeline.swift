@@ -69,6 +69,9 @@ final class CompanionTurnPipeline {
         /// only (whatever "Save screenshots with chats" says) until the user
         /// keeps it. Nil when nothing was drawn.
         var lessonScreen: ReplyLessonScreen? = nil
+        /// The kept lesson this reply replays or builds on (the `lesson`
+        /// tool), shown under it; nil when it used none.
+        var lessonUse: SavedLessonUse? = nil
         /// The reply's sentences and its voice's audio, set by whoever spoke
         /// it (`StreamingReplyPresenter.speechRecording`); nil when unspoken.
         var replySpeechRecording: ReplySpeechRecording? = nil
@@ -231,6 +234,14 @@ final class CompanionTurnPipeline {
     /// The Elf's marks still on screen from earlier replies (the overlay's
     /// board), so the Elf is told their ids and new marks get names not in use.
     private let marksOnScreenProvider: () -> [PlacedAnnotation]
+    /// The lessons kept in the chats of the Elf answering (by its id), for
+    /// the lesson index and the `lesson` tool.
+    private let lessonCatalogProvider: (_ speakingElfIdentifier: String) -> [SavedLessonCatalogEntry]
+    /// The app in front as the turn starts (nil when it's elfhub), which the
+    /// lesson index ranks first.
+    private let currentAppNameProvider: () -> String?
+    /// The app whose window a reply's marks were drawn on, kept with its lesson.
+    private let appNameUnderGuidance: (PlacedPointer?, [PlacedAnnotation]) -> String?
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -254,9 +265,15 @@ final class CompanionTurnPipeline {
         /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
         spendLimitGate: SpendLimitGate? = nil,
         onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in },
-        marksOnScreenProvider: @escaping () -> [PlacedAnnotation] = { [] }
+        marksOnScreenProvider: @escaping () -> [PlacedAnnotation] = { [] },
+        lessonCatalogProvider: @escaping (_ speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] = { _ in [] },
+        currentAppNameProvider: @escaping () -> String? = { nil },
+        appNameUnderGuidance: @escaping (PlacedPointer?, [PlacedAnnotation]) -> String? = { _, _ in nil }
     ) {
         self.marksOnScreenProvider = marksOnScreenProvider
+        self.lessonCatalogProvider = lessonCatalogProvider
+        self.currentAppNameProvider = currentAppNameProvider
+        self.appNameUnderGuidance = appNameUnderGuidance
         self.spendLimitGate = spendLimitGate ?? .shared
         self.onTurnAdmittedUnderSpendLimits = onTurnAdmittedUnderSpendLimits
         self.kitsForTurnProvider = kitsForTurnProvider
@@ -984,8 +1001,20 @@ final class CompanionTurnPipeline {
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
             onScreenAgentProgress(.kitActivityChanged(kitActivity))
         }
+        // Kept lessons, for the user's own foreground turns only: the index
+        // below and the `lesson` tool, which records what the reply uses.
+        let lessonsForTurn = Self.lessonsOfferedForTurn(
+            role: elfTurnSetup.role,
+            modelCallsTools: usesNativeGuidanceTools && elfToolContextForTurn != nil,
+            userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
+            catalog: elfToolContextForTurn.map { lessonCatalogProvider($0.id) } ?? []
+        )
+        let lessonUseForTurn = LessonUseForTurn()
+        let lessonTools: [ElfTool] = lessonsForTurn.map { lessonCatalog in
+            [LessonTool(catalog: lessonCatalog, currentConversationIdentifier: conversationIdentifier, lessonUseForTurn: lessonUseForTurn)]
+        } ?? []
         let elfToolRegistry = ElfToolRegistry(
-            tools: Self.elfToolsForTurn(
+            tools: lessonTools + Self.elfToolsForTurn(
                 role: elfTurnSetup.role,
                 elf: elfToolContextForTurn,
                 mainElfManagerTools: mainElfManagerToolsProvider,
@@ -1043,6 +1072,17 @@ final class CompanionTurnPipeline {
         if capabilities.supportsVision,
            let marksPromptNote = ScreenMarkSummary.promptNote(marksOnScreen: marksOnScreenProvider(), usesTools: usesNativeGuidanceTools) {
             userTextForModel += "\n\n" + marksPromptNote
+        }
+
+        // Lessons whose titles share words with the user's own words, by id,
+        // title, app and date only (never their sentences or screenshot).
+        if let lessonsForTurn,
+           let lessonIndexSection = SavedLessonIndex.promptSection(listing: SavedLessonIndex.matchingEntries(
+               forRequest: usersOwnWords,
+               currentAppName: currentAppNameProvider(),
+               in: lessonsForTurn
+           )) {
+            userTextForModel += "\n\n" + lessonIndexSection
         }
 
         // The user's drawing always goes with the first message; otherwise
@@ -1369,6 +1409,17 @@ final class CompanionTurnPipeline {
             onMainElfStatusDelivered(mainElfStatusUpdate.reportedTaskIdentifiers)
         }
 
+        var lessonScreen: ReplyLessonScreen? = capabilities.supportsVision
+            ? ReplyLessonScreen.make(
+                placedPointer: placedGuidance.pointer,
+                placedAnnotations: placedGuidance.annotations,
+                guidanceScreenshotJPEGData: guidanceCaptures.first?.imageData,
+                guidanceDisplayFrame: guidanceCaptures.first?.displayFrame
+            )
+            : nil
+        if lessonScreen != nil {
+            lessonScreen?.appName = appNameUnderGuidance(placedGuidance.pointer, placedGuidance.annotations)
+        }
         return TurnResult(
             spokenText: spokenText,
             consentCardIsPending: screenActionCoordinator.pendingConsent != nil,
@@ -1380,14 +1431,8 @@ final class CompanionTurnPipeline {
             elfIdentifier: elfToolContextForTurn?.id,
             guidanceScreenshotJPEGData: savedTurnScreenshots.replyScreenshotJPEGData,
             startedTaskIdentifiers: turnEffectLedger.handedOffTaskIdentifiers,
-            lessonScreen: capabilities.supportsVision
-                ? ReplyLessonScreen.make(
-                    placedPointer: placedGuidance.pointer,
-                    placedAnnotations: placedGuidance.annotations,
-                    guidanceScreenshotJPEGData: guidanceCaptures.first?.imageData,
-                    guidanceDisplayFrame: guidanceCaptures.first?.displayFrame
-                )
-                : nil,
+            lessonScreen: lessonScreen,
+            lessonUse: lessonUseForTurn.lessonUse,
             attachmentDeliveryNotes: attachmentContent.deliveryNotes
         )
     }
@@ -1843,6 +1888,47 @@ final class CompanionTurnPipeline {
             try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
         }
         return (heldCaptures, nil)
+    }
+
+    /// The kept lessons a turn may list and use: only the user's own
+    /// foreground turns (main or side Elf; never background work) with a
+    /// model that calls tools, never a hands-free sentence (words that may be
+    /// the room's), and only when there is a lesson. Nil: no index, no tool.
+    static func lessonsOfferedForTurn(
+        role: ElfPromptRole,
+        modelCallsTools: Bool,
+        userWordsMayAuthorizeScreenEffects: Bool,
+        catalog: [SavedLessonCatalogEntry]
+    ) -> [SavedLessonCatalogEntry]? {
+        guard role == .mainForeground || role == .sideElfForeground,
+              modelCallsTools,
+              userWordsMayAuthorizeScreenEffects,
+              !catalog.isEmpty else { return nil }
+        return catalog
+    }
+
+    /// The app whose ordinary window is under the reply's first mark (or its
+    /// pointer), never elfhub's own or a privacy-blocked app's.
+    static func appNameUnderGuidanceOnScreen(placedPointer: PlacedPointer?, placedAnnotations: [PlacedAnnotation]) -> String? {
+        let markPoint: CGPoint? = placedAnnotations.first.map { placedAnnotation in
+            switch placedAnnotation.shape {
+            case let .highlight(frame): return CGPoint(x: frame.midX, y: frame.midY)
+            case let .circle(center, _): return center
+            case let .arrow(_, head): return head
+            case let .underline(start, end): return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+            case let .note(anchor, _): return anchor
+            }
+        } ?? placedPointer?.appKitGlobalPoint
+        guard let markPoint,
+              let windowInfo = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let owningProcess = WindowOwnerAtPoint.owningProcess(
+                  at: GlobalCoordinateSpaceConversion.coreGraphicsPoint(fromAppKitGlobalPoint: markPoint),
+                  in: WindowOwnerAtPoint.entries(fromWindowInfo: windowInfo),
+                  ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier
+              ),
+              let owningApplication = NSRunningApplication(processIdentifier: owningProcess),
+              !ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: owningApplication.bundleIdentifier) else { return nil }
+        return owningApplication.localizedName
     }
 
     /// The elf's own tools for a turn, before the screen and kit tools: its

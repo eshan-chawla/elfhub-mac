@@ -2,12 +2,17 @@
 //  TextChatViewModel+Lessons.swift
 //  elfhub
 //
-//  "Keep as lesson" on a reply that drew on the screen (Show S5). After a
-//  reply, the masked screenshot its marks were placed on, the marks and the
-//  voice's audio are held in memory for the last few replies that drew; the
-//  user's press keeps them beside the chat (`ChatConversationStore`), and the
-//  reply then replays them in place (`SavedLessonReplayCard`). Nothing is
-//  ever kept without that press, and replay sends nothing.
+//  Lessons in the chat (Show S5). After a reply that drew on the screen, the
+//  masked screenshot its marks were placed on, the marks and the voice's
+//  audio are held in memory for the last few replies that drew. While "Keep
+//  drawn answers as lessons" is on (the default) the reply is kept as a
+//  lesson as soon as it finishes speaking; off, the user's "Keep as lesson"
+//  press keeps it. Either way it is kept beside the chat
+//  (`ChatConversationStore`), following "Save chats", and the reply offers
+//  Pin and Replay (`SavedLessonReplayCard`). Past the caps the oldest
+//  unpinned lessons make room; pinned ones never do. A reply that replayed or
+//  built on a lesson through the `lesson` tool shows its replay, or "Play the
+//  original". Replay sends nothing.
 //
 
 import Combine
@@ -24,6 +29,39 @@ enum ReplyLessonOffer: Equatable {
     case keeping
 }
 
+/// Which lesson card under a reply: the lesson kept from the reply itself,
+/// or the one it replayed or built on (a reply that built on a lesson and
+/// drew has both).
+enum ReplyLessonCard: Hashable {
+    case ownLesson
+    case linkedLesson
+}
+
+struct ReplyLessonCardKey: Hashable {
+    let replyIdentifier: UUID
+    let card: ReplyLessonCard
+}
+
+/// A reply that used a kept lesson through the `lesson` tool.
+enum ReplyLessonLink: Equatable {
+    /// It replayed the lesson: its card opens under the reply.
+    case replaying(SavedLesson, conversationIdentifier: UUID)
+    /// It built on the lesson: "Play the original" under the reply.
+    case playTheOriginal(SavedLesson, conversationIdentifier: UUID)
+
+    var lesson: SavedLesson {
+        switch self {
+        case let .replaying(lesson, _), let .playTheOriginal(lesson, _): return lesson
+        }
+    }
+
+    var conversationIdentifier: UUID {
+        switch self {
+        case let .replaying(_, conversationIdentifier), let .playTheOriginal(_, conversationIdentifier): return conversationIdentifier
+        }
+    }
+}
+
 extension TextChatViewModel {
     /// Replies holding a screenshot and audio in memory at once.
     static let maximumRepliesHoldingLessonMaterial = 5
@@ -38,45 +76,99 @@ extension TextChatViewModel {
         lessonNoticeByReplyIdentifier[replyIdentifier]
     }
 
-    /// Keeps the reply's lesson: masks the screenshot again, compacts the
-    /// audio, checks both caps, stores the files and saves the chat. Says why
-    /// under the reply when it can't. Keeps run one at a time, each after
-    /// the one before has stored its files, so two can never both pass the
-    /// total cap against the same free space.
+    /// The user's press: keeps the reply's lesson, pinned (they chose it).
+    /// Masks the screenshot again, compacts the audio, checks the caps
+    /// (making room by dropping the oldest unpinned lessons), stores the
+    /// files and saves the chat. Says why under the reply when it can't.
     func keepLesson(
         forReplyWithIdentifier replyIdentifier: UUID,
-        screenshotMasker: @escaping (Data) async -> Data = SavedLessonKeeper.defaultScreenshotMasker,
+        screenshotMasker: ((Data) async -> Data)? = nil,
         audioCompressor injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)? = nil,
-        maximumTotalSizeInBytes: Int64 = SavedLessonLimits.maximumTotalSizeInBytes
+        maximumTotalSizeInBytes: Int64? = nil
     ) async {
         guard lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available,
               let lessonMaterial = lessonMaterialByReplyIdentifier[replyIdentifier] else { return }
         lessonNoticeByReplyIdentifier[replyIdentifier] = nil
         replyIdentifiersKeepingLesson.insert(replyIdentifier)
         defer { replyIdentifiersKeepingLesson.remove(replyIdentifier) }
+        var caps = lessonCaps
+        if let maximumTotalSizeInBytes {
+            caps.maximumTotalSizeInBytes = maximumTotalSizeInBytes
+        }
+        let thisLessonKeep = enqueueLessonKeep(
+            lessonMaterial,
+            replyIdentifier: replyIdentifier,
+            isAutomatic: false,
+            screenshotMasker: screenshotMasker ?? lessonScreenshotMaskerForKeeping,
+            injectedAudioCompressor: injectedAudioCompressor ?? lessonAudioCompressorForKeeping,
+            caps: caps
+        )
+        await thisLessonKeep.value
+    }
 
+    /// Keeps run one at a time, each after the one before has stored its
+    /// files, so two can never both pass the caps against the same space.
+    /// The queue's tail is set at once, so a test can wait for it.
+    private func enqueueLessonKeep(
+        _ lessonMaterial: ReplyLessonMaterial,
+        replyIdentifier: UUID,
+        isAutomatic: Bool,
+        screenshotMasker: @escaping (Data) async -> Data,
+        injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)?,
+        caps: SavedLessonCaps
+    ) -> Task<Void, Never> {
         let previousLessonKeep = lessonKeepingQueueTail
         let thisLessonKeep = Task { [weak self] in
             await previousLessonKeep?.value
             await self?.keepHeldLesson(
                 lessonMaterial,
                 replyIdentifier: replyIdentifier,
+                isAutomatic: isAutomatic,
                 screenshotMasker: screenshotMasker,
                 injectedAudioCompressor: injectedAudioCompressor,
-                maximumTotalSizeInBytes: maximumTotalSizeInBytes
+                caps: caps
             )
+            // The press clears its own mark when it's done waiting.
+            if isAutomatic {
+                self?.replyIdentifiersKeepingLesson.remove(replyIdentifier)
+            }
         }
         lessonKeepingQueueTail = thisLessonKeep
-        await thisLessonKeep.value
+        return thisLessonKeep
+    }
+
+    /// A reply that drew finished speaking: kept without a press while the
+    /// switch is on. Nothing is said when it can't be kept (too long, no
+    /// screenshot, only pinned lessons fill the space, its chat is gone).
+    private func keepLessonAutomatically(forReplyWithIdentifier replyIdentifier: UUID) {
+        guard chatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled,
+              lessonOffer(forReplyWithIdentifier: replyIdentifier) == .available,
+              let lessonMaterial = lessonMaterialByReplyIdentifier[replyIdentifier] else { return }
+        // Held from here, so neither a second finish nor a press keeps it twice.
+        replyIdentifiersKeepingLesson.insert(replyIdentifier)
+        _ = enqueueLessonKeep(
+            lessonMaterial,
+            replyIdentifier: replyIdentifier,
+            isAutomatic: true,
+            screenshotMasker: lessonScreenshotMaskerForKeeping,
+            injectedAudioCompressor: lessonAudioCompressorForKeeping,
+            caps: lessonCaps
+        )
     }
 
     private func keepHeldLesson(
         _ lessonMaterial: ReplyLessonMaterial,
         replyIdentifier: UUID,
+        isAutomatic: Bool,
         screenshotMasker: (Data) async -> Data,
         injectedAudioCompressor: ((Data) async -> CompactLessonAudio?)?,
-        maximumTotalSizeInBytes: Int64
+        caps: SavedLessonCaps
     ) async {
+        // A lesson kept automatically says nothing when it isn't kept.
+        func tellWhyItWasntKept(_ keepFailure: SavedLessonKeeper.KeepFailure) {
+            guard !isAutomatic else { return }
+            lessonNoticeByReplyIdentifier[replyIdentifier] = keepFailure.explanation
+        }
         // With "Save chats" off, no voice audio may touch the disk, not even
         // a work file to transcode it: it's kept in memory as it came.
         let mayWriteTemporaryFiles = chatConversationStore.isSavingChatsEnabled
@@ -88,16 +180,26 @@ extension TextChatViewModel {
             screen: lessonMaterial.screen,
             sentences: lessonMaterial.sentences,
             screenshotMasker: screenshotMasker,
-            audioCompressor: audioCompressor
+            audioCompressor: audioCompressor,
+            maximumLessonSizeInBytes: caps.maximumLessonSizeInBytes
         )
-        let keptLessonFiles: SavedLessonKeeper.KeptLessonFiles
+        var keptLessonFiles: SavedLessonKeeper.KeptLessonFiles
         switch keepResult {
         case let .failure(keepFailure):
-            lessonNoticeByReplyIdentifier[replyIdentifier] = keepFailure.explanation
+            if isAutomatic { forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier) }
+            tellWhyItWasntKept(keepFailure)
             return
         case let .success(madeLessonFiles):
             keptLessonFiles = madeLessonFiles
         }
+        let lessonToKeep: SavedLesson = {
+            var lesson = keptLessonFiles.lesson
+            lesson.title = lessonMaterial.title
+            // The user's press pins it; one kept automatically may make room later.
+            lesson.isPinned = !isAutomatic
+            return lesson
+        }()
+        keptLessonFiles = SavedLessonKeeper.KeptLessonFiles(lesson: lessonToKeep, fileDataByName: keptLessonFiles.fileDataByName)
 
         // The chat may have been deleted (alone, or with Delete all chats)
         // before the press or while the lesson was made. Every chat with a
@@ -107,27 +209,83 @@ extension TextChatViewModel {
         guard chatConversationStore.conversation(withIdentifier: conversationIdentifier)?
                 .messages.contains(where: { $0.id == replyIdentifier }) == true else {
             forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
-            lessonNoticeByReplyIdentifier[replyIdentifier] = SavedLessonKeeper.KeepFailure.chatDeleted.explanation
+            tellWhyItWasntKept(.chatDeleted)
             return
         }
-        guard SavedLessonLimits.fitsInTotal(
-            newLessonSizeInBytes: keptLessonFiles.lesson.sizeInBytes,
-            storedLessonsSizeInBytes: chatConversationStore.lessonStorageSizeInBytes(),
-            maximumTotalSizeInBytes: maximumTotalSizeInBytes
-        ) else {
-            lessonNoticeByReplyIdentifier[replyIdentifier] = SavedLessonKeeper.KeepFailure
-                .noRoomLeft(maximumTotalSizeInBytes: maximumTotalSizeInBytes)
-                .explanation
+        guard makeRoom(forLessonOfSizeInBytes: lessonToKeep.sizeInBytes, caps: caps) else {
+            if isAutomatic { forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier) }
+            tellWhyItWasntKept(.noRoomLeft(maximumTotalSizeInBytes: caps.maximumTotalSizeInBytes))
             return
         }
         guard chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversationIdentifier) else {
-            lessonNoticeByReplyIdentifier[replyIdentifier] = SavedLessonKeeper.KeepFailure.couldntSave.explanation
+            if isAutomatic { forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier) }
+            tellWhyItWasntKept(.couldntSave)
             return
         }
         updateConversation(withIdentifier: conversationIdentifier, savingToDisk: true) { conversation in
-            conversation.recordKeptLesson(keptLessonFiles.lesson, assistantMessageIdentifier: replyIdentifier)
+            conversation.recordKeptLesson(lessonToKeep, assistantMessageIdentifier: replyIdentifier)
         }
         forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
+    }
+
+    /// Drops the oldest unpinned lessons (their files and their record on
+    /// the reply) until a lesson of this size fits the total size and the
+    /// count. False, dropping nothing, when only pinned lessons fill it.
+    private func makeRoom(forLessonOfSizeInBytes newLessonSizeInBytes: Int64, caps: SavedLessonCaps) -> Bool {
+        guard let lessonsToDrop = SavedLessonSpace.lessonsToDrop(
+            makingRoomForLessonOfSizeInBytes: newLessonSizeInBytes,
+            storedLessons: allKeptLessons(),
+            storedLessonsSizeInBytes: chatConversationStore.lessonStorageSizeInBytes(),
+            caps: caps
+        ) else { return false }
+        for lessonToDrop in lessonsToDrop {
+            chatConversationStore.deleteLessonFiles(
+                lessonIdentifier: lessonToDrop.lesson.id,
+                conversationIdentifier: lessonToDrop.conversationIdentifier
+            )
+            changeConversationInPlace(withIdentifier: lessonToDrop.conversationIdentifier) { conversation in
+                conversation.recordKeptLesson(nil, assistantMessageIdentifier: lessonToDrop.replyIdentifier)
+            }
+        }
+        // Measured again: the plan counts each lesson's recorded size.
+        return SavedLessonLimits.fitsInTotal(
+            newLessonSizeInBytes: newLessonSizeInBytes,
+            storedLessonsSizeInBytes: chatConversationStore.lessonStorageSizeInBytes(),
+            maximumTotalSizeInBytes: caps.maximumTotalSizeInBytes
+        )
+    }
+
+    /// Every kept lesson in every chat, the chat on screen as it is now.
+    private func allKeptLessons() -> [SavedLessonCatalogEntry] {
+        var conversations = chatConversationStore.conversations.filter { $0.id != activeConversation.id }
+        conversations.append(activeConversation)
+        return conversations.flatMap { conversation in
+            conversation.messages.compactMap { message in
+                message.keptLesson.map { keptLesson in
+                    SavedLessonCatalogEntry(conversationIdentifier: conversation.id, replyIdentifier: message.id, lesson: keptLesson)
+                }
+            }
+        }
+    }
+
+    /// The lessons kept in the chats of the Elf answering a turn: a side
+    /// Elf's own chat, or the main Elf's chats. A deleted chat's are gone.
+    func lessonCatalog(forSpeakingElfIdentifier speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] {
+        let conversationIdentifiersOfTheElf = Set(chatConversationStore.conversations.filter { conversation in
+            (conversation.elfIdentifier ?? ElfManager.mainElfIdentifier) == speakingElfIdentifier
+        }.map(\.id))
+        return allKeptLessons().filter { conversationIdentifiersOfTheElf.contains($0.conversationIdentifier) }
+    }
+
+    /// Pin or unpin the lesson kept on a reply of the chat on screen; the
+    /// chat keeps its place in the list.
+    func setLessonPinned(_ isPinned: Bool, forReplyWithIdentifier replyIdentifier: UUID) {
+        guard var keptLesson = activeConversation.messages.first(where: { $0.id == replyIdentifier })?.keptLesson,
+              keptLesson.isPinned != isPinned else { return }
+        keptLesson.isPinned = isPinned
+        changeConversationInPlace(withIdentifier: activeConversation.id) { conversation in
+            conversation.recordKeptLesson(keptLesson, assistantMessageIdentifier: replyIdentifier)
+        }
     }
 
     /// Removes a kept lesson from its reply and this Mac; the reply stays.
@@ -137,6 +295,7 @@ extension TextChatViewModel {
         updateConversation(withIdentifier: activeConversation.id, savingToDisk: true) { conversation in
             conversation.recordKeptLesson(nil, assistantMessageIdentifier: replyIdentifier)
         }
+        hideLessonReplay(forReplyWithIdentifier: replyIdentifier, card: .ownLesson)
     }
 
     /// One of a kept lesson's files in the chat on screen.
@@ -148,18 +307,79 @@ extension TextChatViewModel {
         )
     }
 
-    /// What the chat on screen's replay card reads its lesson's files with.
-    func lessonFileReader(for keptLesson: SavedLesson) -> LessonFileReading {
+    /// What a replay card reads its lesson's files with: the chat on
+    /// screen's, or another chat's for a lesson a reply replayed or built on.
+    func lessonFileReader(for keptLesson: SavedLesson, inConversationWithIdentifier conversationIdentifier: UUID? = nil) -> LessonFileReading {
         ChatLessonFileReader(
             chatConversationStore: chatConversationStore,
             lessonIdentifier: keptLesson.id,
-            conversationIdentifier: activeConversation.id
+            conversationIdentifier: conversationIdentifier ?? activeConversation.id
         )
+    }
+
+    // MARK: Replay under a reply
+
+    func isLessonReplayShown(forReplyWithIdentifier replyIdentifier: UUID, card: ReplyLessonCard) -> Bool {
+        lessonCardsShowingReplay.contains(ReplyLessonCardKey(replyIdentifier: replyIdentifier, card: card))
+    }
+
+    /// Replay (or "Play the original") pressed: the card opens and plays.
+    func showLessonReplay(forReplyWithIdentifier replyIdentifier: UUID, card: ReplyLessonCard) {
+        let lessonCardKey = ReplyLessonCardKey(replyIdentifier: replyIdentifier, card: card)
+        lessonCardsShowingReplay.insert(lessonCardKey)
+        lessonCardsWaitingToStartReplay.insert(lessonCardKey)
+    }
+
+    func hideLessonReplay(forReplyWithIdentifier replyIdentifier: UUID, card: ReplyLessonCard) {
+        let lessonCardKey = ReplyLessonCardKey(replyIdentifier: replyIdentifier, card: card)
+        lessonCardsShowingReplay.remove(lessonCardKey)
+        lessonCardsWaitingToStartReplay.remove(lessonCardKey)
+    }
+
+    func isLessonReplayWaitingToStart(forReplyWithIdentifier replyIdentifier: UUID, card: ReplyLessonCard) -> Bool {
+        lessonCardsWaitingToStartReplay.contains(ReplyLessonCardKey(replyIdentifier: replyIdentifier, card: card))
+    }
+
+    /// Whether the reply's open card should start playing now; answers yes
+    /// once per request.
+    func takeLessonReplayStartRequest(forReplyWithIdentifier replyIdentifier: UUID, card: ReplyLessonCard) -> Bool {
+        lessonCardsWaitingToStartReplay.remove(ReplyLessonCardKey(replyIdentifier: replyIdentifier, card: card)) != nil
+    }
+
+    /// The kept lesson a reply replayed or built on, while it is still kept.
+    func lessonLink(forReplyWithIdentifier replyIdentifier: UUID) -> ReplyLessonLink? {
+        guard let lessonUse = activeConversation.messages.first(where: { $0.id == replyIdentifier })?.lessonUse else { return nil }
+        let lessonConversation = lessonUse.conversationIdentifier == activeConversation.id
+            ? activeConversation
+            : chatConversationStore.conversation(withIdentifier: lessonUse.conversationIdentifier)
+        guard let keptLesson = lessonConversation?.messages
+                .compactMap(\.keptLesson)
+                .first(where: { $0.id == lessonUse.lessonIdentifier }) else { return nil }
+        switch lessonUse.mode {
+        case .replay: return .replaying(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier)
+        case .buildOn: return .playTheOriginal(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier)
+        }
+    }
+
+    /// The Elf replayed a lesson: its card opens under the reply and starts
+    /// once the reply's own voice is done, so the two never talk at once.
+    func openReplayedLesson(of turnResult: CompanionTurnPipeline.TurnResult, for recordedExchange: RecordedExchange) {
+        guard turnResult.lessonUse?.mode == .replay else { return }
+        let lessonCardKey = ReplyLessonCardKey(replyIdentifier: recordedExchange.assistantMessageIdentifier, card: .linkedLesson)
+        lessonCardsShowingReplay.insert(lessonCardKey)
+        guard let speechRecording = turnResult.replySpeechRecording, !speechRecording.isFinished else {
+            lessonCardsWaitingToStartReplay.insert(lessonCardKey)
+            return
+        }
+        speechRecording.addFinishedHandler { [weak self] in
+            self?.lessonCardsWaitingToStartReplay.insert(lessonCardKey)
+        }
     }
 
     // MARK: Holding material
 
-    /// After a reply that drew: holds what it could be kept with. Only the
+    /// After a reply that drew: holds what it could be kept with, and keeps
+    /// it once it has finished speaking while the switch is on. Only the
     /// newest few are held; older ones are let go.
     func holdLessonMaterial(of turnResult: CompanionTurnPipeline.TurnResult, for recordedExchange: RecordedExchange) {
         guard let lessonScreen = turnResult.lessonScreen else { return }
@@ -169,14 +389,9 @@ extension TextChatViewModel {
             replyMessageIdentifier: replyIdentifier,
             screen: lessonScreen,
             spokenText: turnResult.spokenText,
-            speechRecording: turnResult.replySpeechRecording
+            speechRecording: turnResult.replySpeechRecording,
+            title: lessonTitle(forQuestionWithIdentifier: recordedExchange.userMessageIdentifier, in: recordedExchange.conversationIdentifier)
         )
-        if let speechRecording = turnResult.replySpeechRecording, !speechRecording.isFinished {
-            // "Keep as lesson" turns on once the reply finishes speaking.
-            speechRecording.onFinished = { [weak self] in
-                self?.objectWillChange.send()
-            }
-        }
         lessonMaterialByReplyIdentifier[replyIdentifier] = lessonMaterial
         replyIdentifiersHoldingLessonMaterial.removeAll { $0 == replyIdentifier }
         replyIdentifiersHoldingLessonMaterial.append(replyIdentifier)
@@ -184,6 +399,26 @@ extension TextChatViewModel {
             let oldestReplyIdentifier = replyIdentifiersHoldingLessonMaterial.removeFirst()
             lessonMaterialByReplyIdentifier[oldestReplyIdentifier] = nil
         }
+        if let speechRecording = turnResult.replySpeechRecording, !speechRecording.isFinished {
+            // Kept, or "Keep as lesson" turns on, once the reply finishes speaking.
+            speechRecording.addFinishedHandler { [weak self] in
+                self?.objectWillChange.send()
+                self?.keepLessonAutomatically(forReplyWithIdentifier: replyIdentifier)
+            }
+        } else {
+            keepLessonAutomatically(forReplyWithIdentifier: replyIdentifier)
+        }
+    }
+
+    /// The user's own words that led to the reply (a Services quote's lines
+    /// left out), as the lesson's title.
+    private func lessonTitle(forQuestionWithIdentifier questionIdentifier: UUID, in conversationIdentifier: UUID) -> String? {
+        let conversation = activeConversation.id == conversationIdentifier
+            ? activeConversation
+            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
+        guard let question = conversation?.messages.first(where: { $0.id == questionIdentifier }) else { return nil }
+        let usersOwnWords = question.quotesOutsideText ? ServicesQuote.usersOwnWords(in: question.text) : question.text
+        return SavedLessonIndex.title(fromUsersOwnWords: usersOwnWords)
     }
 
     func dropLessonMaterial(ofConversationWithIdentifier conversationIdentifier: UUID) {

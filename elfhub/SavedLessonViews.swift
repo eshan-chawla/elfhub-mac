@@ -2,10 +2,11 @@
 //  SavedLessonViews.swift
 //  elfhub
 //
-//  Lessons in chat (Show S5): "Keep as lesson" under a reply that drew on
-//  the screen, and the kept lesson's replay card inside that reply — the
-//  stored screenshot with the Elf's marks drawn in time with the stored
-//  voice, with play, pause and stop. The marks keep Annotation Orange (they
+//  Lessons in chat (Show S5): under a reply with a kept lesson, Pin and
+//  Replay ("Keep as lesson" while lessons aren't kept automatically), "Play
+//  the original" under a reply that built on one, and the lesson's replay
+//  card inside the reply — the stored screenshot with the Elf's marks drawn
+//  in time with the stored voice, with play, pause and stop. The marks keep Annotation Orange (they
 //  are what an Elf drew, through the overlay's own mark views); everything
 //  else is the design system's. Nothing slides or fades in; with Reduce
 //  Motion each mark appears whole as its sentence starts.
@@ -69,27 +70,121 @@ struct KeepLessonRow: View {
     }
 }
 
+// MARK: - A kept lesson's row
+
+/// Under a reply with a kept lesson: Pin (a pinned lesson is never dropped
+/// to make room) and Replay, which opens the replay card below and plays it.
+struct KeptLessonRow: View {
+    let isPinned: Bool
+    let isReplayShown: Bool
+    let onSetPinned: (Bool) -> Void
+    let onShowReplay: () -> Void
+    let onHideReplay: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Spacing.xs) {
+            Button(action: { isReplayShown ? onHideReplay() : onShowReplay() }) {
+                HStack(spacing: DS.Spacing.xs) {
+                    Image(systemName: isReplayShown ? "chevron.up" : "play.circle")
+                    Text(isReplayShown
+                        ? String(localized: "Hide lesson", comment: "Chat reply: button that closes the lesson's replay card.")
+                        : String(localized: "Replay lesson", comment: "Chat reply: button that replays the lesson kept from this reply."))
+                }
+            }
+            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+            .pointerCursor()
+            .help(isReplayShown
+                ? String(localized: "Close the lesson", comment: "Chat reply: help on the Hide lesson button.")
+                : String(localized: "Play this explanation again: its screenshot, marks and voice", comment: "Chat reply: help on the Replay button."))
+
+            Button(action: { onSetPinned(!isPinned) }) {
+                HStack(spacing: DS.Spacing.xs) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                    Text(isPinned
+                        ? String(localized: "Unpin", comment: "Chat reply: button that unpins the lesson kept from this reply.")
+                        : String(localized: "Pin", comment: "Chat reply: button that pins the lesson kept from this reply."))
+                }
+            }
+            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+            .pointerCursor()
+            .help(isPinned
+                ? String(localized: "Pinned: this lesson is never removed to make room", comment: "Chat reply: help on Unpin.")
+                : String(localized: "Keep this lesson when older ones make room for new ones", comment: "Chat reply: help on Pin."))
+        }
+        .foregroundColor(DS.Colors.textSecondary)
+    }
+}
+
+/// Under a reply that replayed or built on a kept lesson: opens that
+/// lesson's replay card.
+struct PlayTheOriginalLessonRow: View {
+    let isReplayShown: Bool
+    let onShowReplay: () -> Void
+    let onHideReplay: () -> Void
+
+    var body: some View {
+        Button(action: { isReplayShown ? onHideReplay() : onShowReplay() }) {
+            HStack(spacing: DS.Spacing.xs) {
+                Image(systemName: isReplayShown ? "chevron.up" : "play.circle")
+                Text(isReplayShown
+                    ? String(localized: "Hide lesson", comment: "Chat reply: button that closes the lesson's replay card.")
+                    : String(localized: "Play the original", comment: "Chat reply: button that replays the lesson this reply built on."))
+            }
+        }
+        .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+        .pointerCursor()
+        .help(String(
+            localized: "The earlier lesson this reply used, as it was said",
+            comment: "Chat reply: help on Play the original."
+        ))
+        .foregroundColor(DS.Colors.textSecondary)
+    }
+}
+
 // MARK: - Replay card
 
 /// A kept lesson inside its reply.
 struct SavedLessonReplayCard: View {
     let keptLesson: SavedLesson
-    let onRemove: () -> Void
+    /// Nil for a lesson another reply keeps (one this reply replayed or
+    /// built on): only its own reply offers Remove.
+    let onRemove: (() -> Void)?
+    /// Replay was asked for: the card plays once its window is on screen.
+    let shouldStartPlaying: Bool
+    /// Told when it starts on that request, so it starts only once.
+    let onStartedPlayingOnRequest: () -> Void
 
     @StateObject private var replayPlayer: SavedLessonReplayPlayer
     @State private var screenshotImage: NSImage?
     @State private var isConfirmingRemoval = false
+    @State private var isWindowVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The lesson's files are read once, when the card first appears (a
     /// state object's value is made only once), and everything the card
     /// shows and plays comes from them.
-    init(keptLesson: SavedLesson, lessonFileReader: LessonFileReading, onRemove: @escaping () -> Void) {
+    init(
+        keptLesson: SavedLesson,
+        lessonFileReader: LessonFileReading,
+        shouldStartPlaying: Bool = false,
+        onStartedPlayingOnRequest: @escaping () -> Void = {},
+        onRemove: (() -> Void)?
+    ) {
         self.keptLesson = keptLesson
         self.onRemove = onRemove
+        self.shouldStartPlaying = shouldStartPlaying
+        self.onStartedPlayingOnRequest = onStartedPlayingOnRequest
         _replayPlayer = StateObject(wrappedValue: SavedLessonReplayPlayer(
             lessonFiles: SavedLessonFiles.load(lesson: keptLesson, from: lessonFileReader)
         ))
+    }
+
+    /// Plays on a request only while its window is on screen: a replay
+    /// nobody can see doesn't start.
+    private func startPlayingIfAsked() {
+        guard shouldStartPlaying, isWindowVisible else { return }
+        onStartedPlayingOnRequest()
+        replayPlayer.play()
     }
 
     /// The card's picture, at most this wide in the reading column.
@@ -134,11 +229,23 @@ struct SavedLessonReplayCard: View {
         }
         // Closing, minimizing or covering the window (or hiding elfhub)
         // stops the replay: nobody's watching it.
-        .background(WindowHiddenObserver(onWindowHidden: { replayPlayer.stop() }))
+        .background(WindowHiddenObserver(
+            onWindowHidden: {
+                isWindowVisible = false
+                replayPlayer.stop()
+            },
+            onWindowVisible: {
+                isWindowVisible = true
+                startPlayingIfAsked()
+            }
+        ))
+        .onChange(of: shouldStartPlaying) { _, _ in
+            startPlayingIfAsked()
+        }
         .confirmationDialog("Remove this lesson?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
             Button("Remove lesson", role: .destructive) {
                 replayPlayer.stop()
-                onRemove()
+                onRemove?()
             }
         } message: {
             Text("Its screenshot and voice are removed from this Mac. The reply stays.")
@@ -155,13 +262,15 @@ struct SavedLessonReplayCard: View {
                 .font(DS.Typography.micro)
                 .foregroundColor(DS.Colors.textTertiary)
             Spacer(minLength: DS.Spacing.sm)
-            Button(action: { isConfirmingRemoval = true }) {
-                Image(systemName: "trash")
+            if onRemove != nil {
+                Button(action: { isConfirmingRemoval = true }) {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
+                .help("Remove lesson")
+                .accessibilityLabel("Remove lesson")
+                .pointerCursor()
             }
-            .buttonStyle(DSButtonStyle(kind: .ghost, size: .small))
-            .help("Remove lesson")
-            .accessibilityLabel("Remove lesson")
-            .pointerCursor()
         }
         .foregroundColor(DS.Colors.textSecondary)
     }
@@ -310,9 +419,11 @@ struct SavedLessonReplayCard: View {
 
 /// Calls `onWindowHidden` when the window holding this view stops being
 /// visible: closed (the main window only hides), minimized, fully covered,
-/// or elfhub hidden.
+/// or elfhub hidden; and `onWindowVisible` when it is on screen (also when
+/// the view first lands in a visible window).
 private struct WindowHiddenObserver: NSViewRepresentable {
     let onWindowHidden: () -> Void
+    var onWindowVisible: () -> Void = {}
 
     func makeNSView(context: Context) -> WindowHiddenObserverView {
         WindowHiddenObserverView()
@@ -320,10 +431,12 @@ private struct WindowHiddenObserver: NSViewRepresentable {
 
     func updateNSView(_ windowHiddenObserverView: WindowHiddenObserverView, context: Context) {
         windowHiddenObserverView.onWindowHidden = onWindowHidden
+        windowHiddenObserverView.onWindowVisible = onWindowVisible
     }
 
     final class WindowHiddenObserverView: NSView {
         var onWindowHidden: (() -> Void)?
+        var onWindowVisible: (() -> Void)?
         private var occlusionObserver: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
@@ -333,14 +446,25 @@ private struct WindowHiddenObserver: NSViewRepresentable {
                 self.occlusionObserver = nil
             }
             guard let window else { return }
+            if window.occlusionState.contains(.visible) {
+                // After this layout pass: the card's state changes with it.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.window?.occlusionState.contains(.visible) == true else { return }
+                    self.onWindowVisible?()
+                }
+            }
             occlusionObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification,
                 object: window,
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let window = self.window, !window.occlusionState.contains(.visible) else { return }
-                    self.onWindowHidden?()
+                    guard let self, let window = self.window else { return }
+                    if window.occlusionState.contains(.visible) {
+                        self.onWindowVisible?()
+                    } else {
+                        self.onWindowHidden?()
+                    }
                 }
             }
         }

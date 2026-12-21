@@ -799,7 +799,20 @@ final class CompanionManager: ObservableObject {
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
         },
-        marksOnScreenProvider: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] }
+        marksOnScreenProvider: { [weak self] in self?.screenGuidanceOverlayModel.marksOnBoard ?? [] },
+        lessonCatalogProvider: { [weak self] speakingElfIdentifier in
+            self?.textChatViewModel.lessonCatalog(forSpeakingElfIdentifier: speakingElfIdentifier) ?? []
+        },
+        currentAppNameProvider: {
+            // Only an app the user is in: never elfhub itself or a privacy-blocked app.
+            guard let frontmostApplication = NSWorkspace.shared.frontmostApplication,
+                  frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  !ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: frontmostApplication.bundleIdentifier) else { return nil }
+            return frontmostApplication.localizedName
+        },
+        appNameUnderGuidance: { placedPointer, placedAnnotations in
+            CompanionTurnPipeline.appNameUnderGuidanceOnScreen(placedPointer: placedPointer, placedAnnotations: placedAnnotations)
+        }
     )
 
     // MARK: Importing .elf files
@@ -4332,7 +4345,7 @@ final class CompanionManager: ObservableObject {
                         showTaskReportHintWhenIdle(voiceSkippedPillText)
                     }
                 }
-                // The voice's audio goes with the reply, for "Keep as lesson".
+                // The voice's audio goes with the reply, for its lesson.
                 turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
@@ -4487,7 +4500,7 @@ final class CompanionManager: ObservableObject {
             if turnResult.consentCardIsPending {
                 screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
             }
-            // The voice's audio goes with the reply, for "Keep as lesson".
+            // The voice's audio goes with the reply, for its lesson.
             turnResult.replySpeechRecording = streamingReplyPresenter.speechRecording
             return turnResult
         } catch {

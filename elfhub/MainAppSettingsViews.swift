@@ -603,6 +603,23 @@ struct ChatHistorySettingsSection: View {
             .opacity(chatConversationStore.isSavingChatsEnabled ? 1 : 0.5)
             SettingsRowDivider()
             SettingsToggleRow(
+                iconName: "graduationcap",
+                title: String(localized: "Keep drawn answers as lessons", comment: "Settings: row title."),
+                detail: String(
+                    localized: "Keeps each reply that drew on screen, to replay or build on later.",
+                    comment: "Settings: detail of “Keep drawn answers as lessons”."
+                ),
+                info: String(
+                    localized: "When a reply that drew on your screen finishes speaking, its screenshot, marks and voice are kept as a lesson, only on this Mac — with your chats, or until elfhub quits when chats aren't saved. Ask to see one again and it replays as it was; for a similar question your Elf can build on it. Your Elf sees only the lessons' titles until it uses one. Past 200 MB or 100 lessons the oldest unpinned lessons are removed; pinned ones never are. Off: only “Keep as lesson” under a reply keeps one.",
+                    comment: "Settings: info of “Keep drawn answers as lessons”."
+                ),
+                isOn: Binding(
+                    get: { chatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled },
+                    set: { chatConversationStore.setKeepingDrawnAnswersAsLessonsEnabled($0) }
+                )
+            )
+            SettingsRowDivider()
+            SettingsToggleRow(
                 iconName: "textformat",
                 title: String(localized: "Name chats automatically", comment: "Settings: row title."),
                 detail: namesChatsAutomatically

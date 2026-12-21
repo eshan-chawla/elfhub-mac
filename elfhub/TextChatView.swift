@@ -263,6 +263,17 @@ final class TextChatViewModel: ObservableObject {
     @Published var lessonNoticeByReplyIdentifier: [UUID: String] = [:]
     /// The last keep asked for; the next one waits for it.
     var lessonKeepingQueueTail: Task<Void, Never>?
+    /// What keeping runs the screenshot and the voice's audio through: the
+    /// personal-number masker and AVFoundation (stand-ins in tests).
+    var lessonScreenshotMaskerForKeeping: (Data) async -> Data = SavedLessonKeeper.defaultScreenshotMasker
+    /// Nil: `SavedLessonAudioCompressor`, writing a work file only while chats are saved.
+    var lessonAudioCompressorForKeeping: ((Data) async -> CompactLessonAudio?)?
+    var lessonCaps = SavedLessonCaps.standard
+    /// Lesson replay cards open under their replies.
+    @Published var lessonCardsShowingReplay: Set<ReplyLessonCardKey> = []
+    /// Open replay cards that start playing as soon as they're on screen
+    /// (Replay pressed, or the Elf replayed a lesson and finished speaking).
+    @Published var lessonCardsWaitingToStartReplay: Set<ReplyLessonCardKey> = []
 
     init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
         self.companionManager = companionManager
@@ -858,6 +869,8 @@ final class TextChatViewModel: ObservableObject {
         attachments: [ChatAttachment] = [],
         wasHeardHandsFree: Bool = false
     ) -> RecordedExchange {
+        // A replay asked for earlier and never seen doesn't start over a new question.
+        lessonCardsWaitingToStartReplay.removeAll()
         switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
         case .activeConversation:
             if !isResponding, activeConversation.startsNewConversation(
@@ -997,6 +1010,7 @@ final class TextChatViewModel: ObservableObject {
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            conversation.recordLessonUse(turnResult.lessonUse, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             conversation.setAttachmentDeliveryNotes(
                 turnResult.attachmentDeliveryNotes,
                 userMessageIdentifier: recordedExchange.userMessageIdentifier
@@ -1031,6 +1045,7 @@ final class TextChatViewModel: ObservableObject {
         }
         endLiveScreenWork(for: recordedExchange)
         holdLessonMaterial(of: turnResult, for: recordedExchange)
+        openReplayedLesson(of: turnResult, for: recordedExchange)
         generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
     }
 
@@ -1621,6 +1636,18 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Like `updateConversation`, but the chat keeps its place in the list
+    /// and its "updated" time: for a lesson pinned, unpinned or dropped.
+    func changeConversationInPlace(withIdentifier conversationIdentifier: UUID, change: (inout ChatConversation) -> Void) {
+        if activeConversation.id == conversationIdentifier {
+            change(&activeConversation)
+            chatConversationStore.replaceConversationInPlace(activeConversation)
+        } else if var savedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) {
+            change(&savedConversation)
+            chatConversationStore.replaceConversationInPlace(savedConversation)
+        }
+    }
+
     /// Applies a change to the conversation on screen, or — if the user has
     /// since opened another chat — to its saved copy.
     func updateConversation(
@@ -2066,28 +2093,73 @@ struct TextChatView: View {
         }
     }
 
-    /// A kept lesson's replay card, or "Keep as lesson" while the reply's
-    /// screenshot and voice are still held (Show S5).
+    /// Under a reply: its kept lesson's Pin and Replay (and the replay card
+    /// when open), "Keep as lesson" while lessons aren't kept automatically,
+    /// and the lesson it replayed or built on (Show S5).
     @ViewBuilder
     private func lessonSection(for message: StoredChatMessage) -> some View {
         if let keptLesson = message.keptLesson {
-            SavedLessonReplayCard(
-                keptLesson: keptLesson,
-                lessonFileReader: viewModel.lessonFileReader(for: keptLesson),
-                onRemove: { viewModel.removeLesson(forReplyWithIdentifier: message.id) }
+            let isReplayShown = viewModel.isLessonReplayShown(forReplyWithIdentifier: message.id, card: .ownLesson)
+            KeptLessonRow(
+                isPinned: keptLesson.isPinned,
+                isReplayShown: isReplayShown,
+                onSetPinned: { isPinned in viewModel.setLessonPinned(isPinned, forReplyWithIdentifier: message.id) },
+                onShowReplay: { viewModel.showLessonReplay(forReplyWithIdentifier: message.id, card: .ownLesson) },
+                onHideReplay: { viewModel.hideLessonReplay(forReplyWithIdentifier: message.id, card: .ownLesson) }
             )
-            .id(keptLesson.id)
+            if isReplayShown {
+                SavedLessonReplayCard(
+                    keptLesson: keptLesson,
+                    lessonFileReader: viewModel.lessonFileReader(for: keptLesson),
+                    shouldStartPlaying: viewModel.isLessonReplayWaitingToStart(forReplyWithIdentifier: message.id, card: .ownLesson),
+                    onStartedPlayingOnRequest: {
+                        _ = viewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: message.id, card: .ownLesson)
+                    },
+                    onRemove: { viewModel.removeLesson(forReplyWithIdentifier: message.id) }
+                )
+                .id(keptLesson.id)
+            }
         } else {
             let lessonOffer = viewModel.lessonOffer(forReplyWithIdentifier: message.id)
             let lessonNotice = viewModel.lessonNotice(forReplyWithIdentifier: message.id)
-            if lessonOffer != .none || lessonNotice != nil {
+            // Kept automatically, the reply offers no press while it speaks or
+            // is being kept; the press stays for one held from before the switch.
+            let offersThePress = !chatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled
+                ? lessonOffer != .none
+                : lessonOffer == .available
+            if offersThePress || lessonNotice != nil {
                 KeepLessonRow(
-                    lessonOffer: lessonOffer,
+                    lessonOffer: offersThePress ? lessonOffer : .none,
                     lessonNotice: lessonNotice,
                     onKeep: {
                         Task { await viewModel.keepLesson(forReplyWithIdentifier: message.id) }
                     }
                 )
+            }
+        }
+        if let lessonLink = viewModel.lessonLink(forReplyWithIdentifier: message.id) {
+            let isReplayShown = viewModel.isLessonReplayShown(forReplyWithIdentifier: message.id, card: .linkedLesson)
+            // Also for a lesson the reply replayed: its card opens by itself,
+            // and this closes it or opens it again (after a relaunch too).
+            PlayTheOriginalLessonRow(
+                isReplayShown: isReplayShown,
+                onShowReplay: { viewModel.showLessonReplay(forReplyWithIdentifier: message.id, card: .linkedLesson) },
+                onHideReplay: { viewModel.hideLessonReplay(forReplyWithIdentifier: message.id, card: .linkedLesson) }
+            )
+            if isReplayShown {
+                SavedLessonReplayCard(
+                    keptLesson: lessonLink.lesson,
+                    lessonFileReader: viewModel.lessonFileReader(
+                        for: lessonLink.lesson,
+                        inConversationWithIdentifier: lessonLink.conversationIdentifier
+                    ),
+                    shouldStartPlaying: viewModel.isLessonReplayWaitingToStart(forReplyWithIdentifier: message.id, card: .linkedLesson),
+                    onStartedPlayingOnRequest: {
+                        _ = viewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: message.id, card: .linkedLesson)
+                    },
+                    onRemove: nil
+                )
+                .id(ReplyLessonCardKey(replyIdentifier: message.id, card: .linkedLesson))
             }
         }
     }

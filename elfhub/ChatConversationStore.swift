@@ -76,6 +76,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// S5). Its screenshot and audio are in the chat's lesson folder. Shown
     /// in chat, never sent to a model, never exported.
     var keptLesson: SavedLesson?
+    /// On a reply: the kept lesson it replayed or built on through the
+    /// `lesson` tool (its replay card, or "Play the original", shows under
+    /// it). Never sent to a model, never exported.
+    var lessonUse: SavedLessonUse?
     /// On a question: the files the user attached (images and documents),
     /// kept beside the chat by ChatAttachmentStore. Never the user's own
     /// words: what they hold went to the model as outside content.
@@ -121,6 +125,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenAgentRun: SavedScreenAgentRun? = nil,
         kitActivities: [SavedKitActivity] = [],
         keptLesson: SavedLesson? = nil,
+        lessonUse: SavedLessonUse? = nil,
         attachments: [ChatAttachment] = [],
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil,
@@ -145,6 +150,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.screenAgentRun = screenAgentRun
         self.kitActivities = kitActivities
         self.keptLesson = keptLesson
+        self.lessonUse = lessonUse
         self.attachments = attachments
         self.kind = kind
         self.taskIdentifier = taskIdentifier
@@ -154,7 +160,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, keptLesson, kind, taskIdentifier, startedTaskIdentifiers, quotesOutsideText, attachments, wasHeardHandsFree
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, keptLesson, lessonUse, kind, taskIdentifier, startedTaskIdentifiers, quotesOutsideText, attachments, wasHeardHandsFree
     }
 
     init(from decoder: Decoder) throws {
@@ -182,6 +188,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
         // Replies saved before lessons; an unreadable lesson is dropped, never the chat.
         keptLesson = (try? container.decodeIfPresent(SavedLesson.self, forKey: .keptLesson)) ?? nil
+        // Replies saved before the lesson tool; an unreadable record is dropped, never the chat.
+        lessonUse = (try? container.decodeIfPresent(SavedLessonUse.self, forKey: .lessonUse)) ?? nil
         // Questions saved before attachments; an unreadable list is dropped, never the chat.
         attachments = (try? container.decodeIfPresent([ChatAttachment].self, forKey: .attachments)) ?? []
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
@@ -556,6 +564,12 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         messages[assistantMessageIndex].keptLesson = keptLesson
     }
 
+    /// The kept lesson a reply replayed or built on (the `lesson` tool).
+    mutating func recordLessonUse(_ lessonUse: SavedLessonUse?, assistantMessageIdentifier: UUID) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        messages[assistantMessageIndex].lessonUse = lessonUse
+    }
+
     mutating func markStoppedByUser(assistantMessageIdentifier: UUID) {
         guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
         messages[assistantMessageIndex].wasStoppedByUser = true
@@ -721,6 +735,10 @@ final class ChatConversationStore: ObservableObject {
     /// Off by default: screenshots can show anything on screen, so keeping
     /// them is the user's explicit choice. Only applies while chats are saved.
     @Published private(set) var isSavingScreenshotsEnabled: Bool
+    /// On by default: a reply that drew is kept as a lesson once it finishes
+    /// speaking. Off: only the reply's "Keep as lesson" keeps one. Lessons
+    /// follow "Save chats" either way.
+    @Published private(set) var isKeepingDrawnAnswersAsLessonsEnabled: Bool
 
     let storageDirectoryURL: URL
     /// The files attached to questions, beside the chats (Attachments/).
@@ -729,6 +747,7 @@ final class ChatConversationStore: ObservableObject {
 
     private static let isSavingChatsEnabledKey = "isSavingChatsOnThisMacEnabled"
     private static let isSavingScreenshotsEnabledKey = "isSavingChatScreenshotsOnThisMacEnabled"
+    private static let isKeepingDrawnAnswersAsLessonsEnabledKey = "isKeepingDrawnAnswersAsLessonsEnabled"
 
     nonisolated static var defaultStorageDirectoryURL: URL {
         // The unit-test host starts the whole app, and its Elf roster is a
@@ -754,6 +773,7 @@ final class ChatConversationStore: ObservableObject {
         let isSavingChatsEnabled = userDefaults.object(forKey: Self.isSavingChatsEnabledKey) as? Bool ?? true
         self.isSavingChatsEnabled = isSavingChatsEnabled
         self.isSavingScreenshotsEnabled = userDefaults.bool(forKey: Self.isSavingScreenshotsEnabledKey)
+        self.isKeepingDrawnAnswersAsLessonsEnabled = userDefaults.object(forKey: Self.isKeepingDrawnAnswersAsLessonsEnabledKey) as? Bool ?? true
         self.attachmentStore = ChatAttachmentStore(
             rootDirectoryURL: storageDirectoryURL.appendingPathComponent("Attachments", isDirectory: true),
             isSavingToDisk: isSavingChatsEnabled
@@ -832,6 +852,24 @@ final class ChatConversationStore: ObservableObject {
         }
     }
 
+    /// Puts back a chat's changed copy where it is in the list, keeping its
+    /// "updated" time (nothing was said in it): a lesson pinned, unpinned or
+    /// dropped to make room. Nothing happens for a chat that isn't here.
+    func replaceConversationInPlace(_ changedConversation: ChatConversation) {
+        guard let conversationIndex = conversations.firstIndex(where: { $0.id == changedConversation.id }) else { return }
+        var replacedConversation = changedConversation
+        let storedConversation = conversations[conversationIndex]
+        replacedConversation.updatedAt = storedConversation.updatedAt
+        if storedConversation.hasReadOutsideContent {
+            replacedConversation.hasReadOutsideContent = true
+            replacedConversation.outsideContentKindsRead.formUnion(storedConversation.outsideContentKindsRead)
+        }
+        conversations[conversationIndex] = replacedConversation
+        if isSavingChatsEnabled {
+            writeConversationToDisk(replacedConversation)
+        }
+    }
+
     /// Gives a saved chat a new title — the user's own, or a generated one.
     /// Unlike `save`, it keeps the chat where it is in the list and its
     /// "updated" time, since nothing was said in it. Empty titles are
@@ -886,6 +924,11 @@ final class ChatConversationStore: ObservableObject {
             writeLessonFilesKeptInMemoryToDisk()
             attachmentStore.writeAttachmentsKeptInMemoryToDisk()
         }
+    }
+
+    func setKeepingDrawnAnswersAsLessonsEnabled(_ enabled: Bool) {
+        isKeepingDrawnAnswersAsLessonsEnabled = enabled
+        userDefaults.set(enabled, forKey: Self.isKeepingDrawnAnswersAsLessonsEnabledKey)
     }
 
     // MARK: - Screenshots
