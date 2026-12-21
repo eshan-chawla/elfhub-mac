@@ -317,6 +317,42 @@ struct KitSpecFormatTests {
         #expect(library.readKit(slug: "older")?.source == .madeByElf)
     }
 
+    @Test func aBuiltInKitsFolderWithKitSpecFilesAddedIsNoLongerBuiltInButStillRefreshed() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        try library.installBuiltInKits(BuiltInKits.all)
+        let shippedScript = try #require(BuiltInKits.chrome.files["commands/load-extension/run.sh"])
+        let scriptURL = library.directory.appendingPathComponent("chrome/commands/load-extension/run.sh")
+
+        // A kit.json added to the built-in folder is read instead of its KIT.md: that kit isn't elfhub's.
+        try Self.write(#"{"kitSpec":"0.1","name":"Chrome","targets":{"apps":[{"platform":"macos","id":"com.google.Chrome"}]},"effects":["read"]}"#,
+                       to: "chrome/kit.json", in: library)
+        #expect(library.readKit(slug: "chrome")?.source == .thirdParty)
+        // Launch still puts back the shipped files it changed, as for any changed built-in kit.
+        try "echo changed\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        try library.installBuiltInKits(BuiltInKits.all)
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == shippedScript)
+        #expect(library.readKit(slug: "chrome")?.source == .thirdParty)
+
+        // So does a command.json added to one of its commands.
+        try FileManager.default.removeItem(at: library.directory.appendingPathComponent("chrome/kit.json"))
+        #expect(library.readKit(slug: "chrome")?.source == .builtIn)
+        try Self.write(#"{"name":"Load","description":"x","kind":"terminal","effects":["read"]}"#,
+                       to: "chrome/commands/load-extension/command.json", in: library)
+        #expect(library.readKit(slug: "chrome")?.source == .thirdParty)
+        try "echo changed\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        try library.installBuiltInKits(BuiltInKits.all)
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == shippedScript)
+
+        // A Kit Spec kit of the user's own at the name (no KIT.md) is left alone.
+        let (otherLibrary, cleanUpOther) = Self.makeTemporaryLibrary()
+        defer { cleanUpOther() }
+        try KitSpecFixtures.write(KitSpecFixtures.minimalKitFiles, asKitSlug: "chrome", into: otherLibrary.directory)
+        try otherLibrary.installBuiltInKits(BuiltInKits.all)
+        #expect(!FileManager.default.fileExists(atPath: otherLibrary.directory.appendingPathComponent("chrome/KIT.md").path))
+        #expect(otherLibrary.readKit(slug: "chrome")?.source == .thirdParty)
+    }
+
     @Test func elfsDontSaveIntoASpecKitAndPlacementPassesItBy() throws {
         let (library, cleanUp) = Self.makeTemporaryLibrary()
         defer { cleanUp() }

@@ -185,7 +185,8 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// Where the kit came from, by elfhub's own records, never by what the
     /// kit's files claim: built in when it has a built-in kit's name and is
     /// the folder `installBuiltInKits` writes (whose KIT.md elfhub writes
-    /// over at every launch); official when it has the registry's record
+    /// over at every launch), read as it writes it — no kit.json or
+    /// command.json added, which would be read instead; official when it has the registry's record
     /// (.official.json); made by an Elf when it has .made-by-elf.json. Else
     /// what its files may give (`Kit.parse`: made-by-elf for kits Elfs made
     /// before that record was kept, which grants nothing more), else
@@ -194,12 +195,23 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         if BuiltInKits.all.contains(where: { $0.slug == kitSlug }),
            let kitMarkdownURL = Self.exactlyNamedFileURL(Kit.fileName, inFolder: kitFolderURL),
            let kitMarkdown = try? String(contentsOf: kitMarkdownURL, encoding: .utf8),
-           Kit.markdownSaysBuiltIn(kitMarkdown) {
+           Kit.markdownSaysBuiltIn(kitMarkdown),
+           !Self.holdsKitSpecDescriptionFiles(kitFolderURL: kitFolderURL) {
             return .builtIn
         }
         if readOfficialRecord(forKitSlug: kitSlug) != nil { return .official }
         if FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent(Self.madeByElfFileName).path) { return .madeByElf }
         return sourceItsFilesMayGive == .madeByElf ? .madeByElf : .thirdParty
+    }
+
+    /// Whether the kit's folder holds a kit.json or any command folder a
+    /// command.json (exactly so named, as `readKit` reads them).
+    private static func holdsKitSpecDescriptionFiles(kitFolderURL: URL) -> Bool {
+        if exactlyNamedFileURL(KitSpecFormat.kitFileName, inFolder: kitFolderURL) != nil { return true }
+        let commandsFolderURL = kitFolderURL.appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+        return fileNames(inFolder: commandsFolderURL).contains { commandFolderName in
+            exactlyNamedFileURL(KitSpecFormat.commandFileName, inFolder: commandsFolderURL.appendingPathComponent(commandFolderName)) != nil
+        }
     }
 
     /// Keeps the record that Elfs made the kit (a new kit an Elf's save
@@ -245,7 +257,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// Writes each built-in kit's files when they're missing or differ.
     /// A folder with the same name whose KIT.md isn't a built-in one (the
     /// user's own, or one they imported) is left alone, and so is one whose
-    /// KIT.md doesn't parse.
+    /// KIT.md doesn't parse and a Kit Spec kit with no KIT.md. The built-in
+    /// folder with files added (a kit.json or command.json too, which make
+    /// it third-party: `sourceFromRecords`) still gets its shipped files
+    /// back; what was added stays.
     func installBuiltInKits(_ builtInKits: [BuiltInKit]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for builtInKit in builtInKits {
@@ -256,9 +271,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
                       Kit.markdownSaysBuiltIn(existingKitMarkdown) else {
                     continue
                 }
+            } else if FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent(KitSpecFormat.kitFileName).path) {
+                // A Kit Spec kit the user put at the name is theirs too.
+                continue
             }
-            // A Kit Spec kit the user put at the name is theirs too.
-            if FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent(KitSpecFormat.kitFileName).path) { continue }
             for (relativePath, fileText) in builtInKit.files {
                 let fileURL = try resolvedURLInsideLibrary("\(builtInKit.slug)/\(relativePath)")
                 try Self.writeFileIfChanged(fileText, to: fileURL)

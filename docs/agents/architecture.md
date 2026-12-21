@@ -3091,7 +3091,8 @@
     parsing or not (`KitCommandSaver.describedByACommandJSONReason`, before anything is written; an unasked save's refusal stays quiet). Its commands run like format-1 ones, with Kit Spec's names alongside
     elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
   - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
-    built-in kit's slug whose KIT.md is the one elfhub writes there; official while `.official.json` is there; Elf-made when
+    built-in kit's slug whose KIT.md is the one elfhub writes there and with no kit.json or command.json added (they'd be read instead;
+    launch still puts the shipped files back in such a folder, as in any changed built-in one, and leaves what was added); official while `.official.json` is there; Elf-made when
     `.made-by-elf.json` is there (written by `KitCommandSaver` for a new kit) or an older Elf-made KIT.md says so (a label only:
     it grants nothing a third-party kit lacks); anything else third-party. A KIT.md's `source: built-in` or `official`, or anything in
     kit.json, makes no kit trusted. `KitLibrary`
