@@ -173,8 +173,6 @@ final class TextChatViewModel: ObservableObject {
     /// stream keeps its own, so a file meant for one Elf never goes with
     /// another's message. Memory only, like the composer's.
     private var pendingAttachmentsWaitingByStreamIdentifier: [String: [PendingChatAttachment]] = [:]
-    /// The elf picked for the next message, if any (else: by name, or main).
-    @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
     /// until the user dismisses it or presses its button.
     @Published private(set) var languageModelSwitchChatNotice: LanguageModelSwitchChatNotice?
@@ -185,8 +183,8 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var spendLimitNotice: SpendLimitNotice?
     /// Where the spend-limit banner's buttons lead (CompanionManager opens the Settings page).
     var onSpendLimitNoticeAction: ((SpendLimitNotice.Action) -> Void)?
-    /// Set when a message typed in the main elf's chat went to a side elf:
-    /// the main window opens that elf's page, where the reply is.
+    /// Set when text was put in the composer of a side Elf's stream on screen (a Services quote, What's new's example):
+    /// the main window opens that Elf's page, where its stream is.
     @Published var elfThreadToShowForTypedMessage: String?
 
     /// Whether the chat on screen is a side elf's own ongoing chat.
@@ -242,9 +240,22 @@ final class TextChatViewModel: ObservableObject {
     /// starts only if no newer question began meanwhile.
     var lessonReplayExchangeGeneration = 0
 
-    init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
+    /// Which Elf the user is talking to (`SelectedElfStore`): the chat shows its stream and it answers what is typed.
+    let selectedElfStore: SelectedElfStore
+    private var selectedElfCancellable: AnyCancellable?
+
+    /// `selectedElfStore` nil: a selection of the view model's own, kept in memory (tests); the app passes its own.
+    init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore, selectedElfStore: SelectedElfStore? = nil) {
         self.companionManager = companionManager
         self.chatConversationStore = chatConversationStore
+        if let selectedElfStore {
+            self.selectedElfStore = selectedElfStore
+        } else {
+            let ownSelectedElfStore = SelectedElfStore.keptInMemory()
+            self.selectedElfStore = ownSelectedElfStore
+            ownSelectedElfStore.isWorkRunning = { [weak self] in self?.isAnyTurnUnderWay ?? false }
+        }
+        activeConversation = ChatConversation.stream(ofElf: self.selectedElfStore.selectedElfIdentifier)
         pendingScreenActionConsentCancellable = companionManager.screenActionCoordinator.$pendingConsent
             .map { $0 != nil }
             .removeDuplicates()
@@ -266,6 +277,11 @@ final class TextChatViewModel: ObservableObject {
         streamNoticeCancellable = chatConversationStore.streamLibrary.$noticeByElfIdentifier
             .sink { [weak self] _ in self?.objectWillChange.send() }
         loadNewestPage(ofStreamWithIdentifier: activeConversation.streamIdentifier)
+        // The chat follows the selection, whoever changed it.
+        selectedElfCancellable = self.selectedElfStore.$selectedElfIdentifier
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] newlySelectedElfIdentifier in self?.showStream(withIdentifier: newlySelectedElfIdentifier) }
     }
 
     var messages: [StoredChatMessage] {
@@ -278,7 +294,7 @@ final class TextChatViewModel: ObservableObject {
         if let elfIdentifier = activeConversation.elfIdentifier {
             let elfName = elfName(forIdentifier: elfIdentifier)
             return String(
-                localized: "This is your chat with \(elfName). Type below, or say “\(elfName), …” anywhere — whatever you ask \(elfName) lands here, and so do the tasks you give it.",
+                localized: "This is your chat with \(elfName). Whatever you ask \(elfName), typed or spoken, lands here, and so do the tasks it works on.",
                 comment: "Empty side Elf chat hint; the Elf's name."
             )
         }
@@ -317,8 +333,15 @@ final class TextChatViewModel: ObservableObject {
 
     // MARK: Streams
 
-    /// The Elf whose stream is on screen (the main Elf's until another is chosen; the tour's stream doesn't change it).
-    @Published private(set) var selectedElfIdentifier: String = ElfManager.mainElfIdentifier
+    /// The Elf the user is talking to (`SelectedElfStore`); its stream is on screen, unless the tour's is.
+    var selectedElfIdentifier: String { selectedElfStore.selectedElfIdentifier }
+
+    /// The Elf that answers a message now: the selected Elf, or the main Elf in the tour's stream (which is no Elf's).
+    var answeringElfIdentifier: String {
+        activeConversation.streamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier
+            ? ElfManager.mainElfIdentifier
+            : selectedElfIdentifier
+    }
     /// The streams loaded this launch other than the one on screen, by stream identifier (an Elf's, or the tour's).
     private var streamWindowsByStreamIdentifier: [String: ChatConversation] = [:]
     /// The question and replies of the turn under way in each stream (more than one after a restart on the fallback
@@ -399,16 +422,18 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
-    /// Shows an Elf's stream; what the user types then goes to that Elf.
-    func selectElf(withIdentifier elfIdentifier: String) {
-        showStream(withIdentifier: elfIdentifier)
-        if elfIdentifier != ElfManager.mainElfIdentifier {
-            composerElfSelection = ChatComposerElfSelection()
-        }
+    /// Selects an Elf (`SelectedElfStore`): its stream comes on screen and what the user says or types goes to it.
+    /// Refused while a turn or screen work runs. Already selected: its stream comes back on screen (after the tour's).
+    @discardableResult
+    func selectElf(withIdentifier elfIdentifier: String) -> SelectedElfStore.SelectionRefusal? {
+        if let selectionRefusal = selectedElfStore.select(elfIdentifier) { return selectionRefusal }
+        showStream(withIdentifier: selectedElfIdentifier)
+        return nil
     }
 
     /// Back to the main Elf's stream.
-    func showMainChat() {
+    @discardableResult
+    func showMainChat() -> SelectedElfStore.SelectionRefusal? {
         selectElf(withIdentifier: ElfManager.mainElfIdentifier)
     }
 
@@ -419,9 +444,6 @@ final class TextChatViewModel: ObservableObject {
         streamWindowsByStreamIdentifier[previousConversation.streamIdentifier] = previousConversation
         streamWindowsByStreamIdentifier[streamIdentifier] = nil
         activeConversation = nextConversation
-        if streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier {
-            selectedElfIdentifier = streamIdentifier
-        }
         movePendingAttachments(from: previousConversation, to: nextConversation)
         revealedMessageIdentifier = nil
     }
@@ -436,17 +458,21 @@ final class TextChatViewModel: ObservableObject {
         }
         streamWindowsByStreamIdentifier = streamWindowsByStreamIdentifier.filter { streamStillHasItsElf($0.key) }
         pendingAttachmentsWaitingByStreamIdentifier = pendingAttachmentsWaitingByStreamIdentifier.filter { streamStillHasItsElf($0.key) }
-        guard !streamStillHasItsElf(activeConversation.streamIdentifier) else { return }
-        activeConversation = streamWindow(forStreamIdentifier: ElfManager.mainElfIdentifier)
-        streamWindowsByStreamIdentifier[ElfManager.mainElfIdentifier] = nil
-        selectedElfIdentifier = ElfManager.mainElfIdentifier
-        pendingAttachments = pendingAttachmentsWaitingByStreamIdentifier.removeValue(forKey: ElfManager.mainElfIdentifier) ?? []
-        attachmentIntakeNotice = nil
+        if !streamStillHasItsElf(activeConversation.streamIdentifier) {
+            activeConversation = streamWindow(forStreamIdentifier: ElfManager.mainElfIdentifier)
+            streamWindowsByStreamIdentifier[ElfManager.mainElfIdentifier] = nil
+            pendingAttachments = pendingAttachmentsWaitingByStreamIdentifier.removeValue(forKey: ElfManager.mainElfIdentifier) ?? []
+            attachmentIntakeNotice = nil
+        }
+        // The selection moves to the main Elf too (its stream is already on screen, so the gone one isn't kept).
+        selectedElfStore.selectMainElfIfTheSelectedElfIsGone(existingElfIdentifiers: existingElfIdentifiers)
     }
 
     /// An Elf was deleted in elfhub: its stream and the files beside its messages go too.
     func removeStream(ofDeletedElfWithIdentifier elfIdentifier: String) async {
         guard elfIdentifier != ElfManager.mainElfIdentifier else { return }
+        // The main Elf is selected (and its stream comes on screen) when the deleted Elf was the selected one.
+        selectedElfStore.elfWasDeleted(withIdentifier: elfIdentifier)
         streamWindowsByStreamIdentifier[elfIdentifier] = nil
         pendingAttachmentsWaitingByStreamIdentifier[elfIdentifier] = nil
         dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: elfIdentifier))
@@ -846,14 +872,9 @@ final class TextChatViewModel: ObservableObject {
         let trimmed = outgoingChatMessage.text
         guard !isResponding, !trimmed.isEmpty || !attachmentsToSend.isEmpty else { return }
 
-        // Who answers is decided now, so the reply is theirs from the start.
-        // In an elf's own chat, that elf answers. A quoted name ("> Tom, …")
-        // never picks an Elf: only the user's own words do.
-        let pickedElfIdentifier = composerElfSelection.takeElfIdentifierForSending()
-        let speakingElf = companionManager.addressedElf(
-            for: outgoingChatMessage.usersOwnWords,
-            chosenElfIdentifier: activeConversation.elfIdentifier ?? pickedElfIdentifier
-        )
+        // Who answers is decided now, so the reply is theirs from the start: the selected Elf, whatever names the
+        // message has in it ("Researcher, find hotels" to the main Elf is the main Elf's).
+        let speakingElf = companionManager.answeringElf(forElfIdentifier: answeringElfIdentifier)
         let chosenElfIdentifier = speakingElf?.id ?? ElfManager.mainElfIdentifier
         var recordedExchange = beginExchange(
             userText: trimmed,
@@ -878,12 +899,6 @@ final class TextChatViewModel: ObservableObject {
         let attachmentPayloads = attachmentsToSend.map { ChatAttachmentPayload(attachment: $0.attachment, data: $0.data) }
         isResponding = true
         respondingConversationIdentifier = recordedExchange.conversationIdentifier
-        // Typed in main's chat to a side elf: show its stream, where the
-        // question and the reply now are.
-        if recordedExchange.conversationIdentifier != activeConversation.id, let sideElfIdentifier = recordedExchange.speakingElfIdentifier {
-            elfThreadToShowForTypedMessage = sideElfIdentifier
-            selectElf(withIdentifier: sideElfIdentifier)
-        }
 
         currentTask = Task { [weak self] in
             guard let self else { return }
@@ -1288,11 +1303,6 @@ final class TextChatViewModel: ObservableObject {
         return chatConversationStore.attachmentStore.replyCardAttachments(of: window.messagesInCurrentSession, inStream: streamIdentifier)
     }
 
-    /// Every elf, main first, for the composer's picker.
-    var elfsForComposer: [Elf] {
-        companionManager.elfManager.elfs
-    }
-
     /// Shows a file change under the reply as soon as the elf makes it, so
     /// a reply stopped with Esc still lists (and can undo) what it saved.
     func recordFileChange(_ fileChange: ElfChangeLogEntry, elfIdentifier: String, for recordedExchange: RecordedExchange) {
@@ -1674,12 +1684,17 @@ final class TextChatViewModel: ObservableObject {
         endTurn(of: recordedExchange)
     }
 
-    /// A background task's report, in the stream it came from (the main Elf's for work it handed out), else in its own
-    /// Elf's stream. A report from work that read outside content, or from a Shortcut's run, marks the session with
-    /// it: its words then never pass for the user's, and never cross a quiet break.
-    func appendTaskReport(_ reportText: String, for reportedTask: ElfTask) {
-        let originStreamIdentifier = reportedTask.originConversationIdentifier.flatMap(streamIdentifier(forConversationIdentifier:))
-        let reportStreamIdentifier = originStreamIdentifier ?? reportedTask.elfIdentifier
+    /// A background task's report, in the stream of the Elf whose work it was (the tour's own stream for work its demos
+    /// started). A report from work that read outside content, or from a Shortcut's run, marks the session with it: its
+    /// words then never pass for the user's, and never cross a quiet break. A report of an Elf no longer on the roster
+    /// is dropped: deleting an Elf forgets its work, and writing the report would make its stream again. Returns where
+    /// the report went (nil: dropped).
+    @discardableResult
+    func appendTaskReport(_ reportText: String, for reportedTask: ElfTask) -> (streamIdentifier: String, messageIdentifier: UUID?)? {
+        guard let reportStreamIdentifier = reportStreamIdentifier(for: reportedTask) else {
+            companionLogger.info("A background report of an Elf that was deleted was dropped.")
+            return nil
+        }
         var reportMessageIdentifier: UUID?
         updateStream(withIdentifier: reportStreamIdentifier, savingToDisk: true) { conversation in
             conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
@@ -1689,8 +1704,19 @@ final class TextChatViewModel: ObservableObject {
         if reportedTask.instructionCameFromAShortcut {
             reportInfluence.insert(.sharedText)
         }
-        guard !reportInfluence.isEmpty else { return }
-        markStream(withIdentifier: reportStreamIdentifier, messageIdentifiers: reportMessageIdentifier.map { [$0] } ?? [], kinds: reportInfluence)
+        if !reportInfluence.isEmpty {
+            markStream(withIdentifier: reportStreamIdentifier, messageIdentifiers: reportMessageIdentifier.map { [$0] } ?? [], kinds: reportInfluence)
+        }
+        return (reportStreamIdentifier, reportMessageIdentifier)
+    }
+
+    /// The stream a task's report and parked card belong in: its Elf's own (the tour's for the tour's demos), or nil for
+    /// an Elf that is no longer on the roster.
+    func reportStreamIdentifier(for reportedTask: ElfTask) -> String? {
+        let originStreamIdentifier = reportedTask.originConversationIdentifier.flatMap(streamIdentifier(forConversationIdentifier:))
+        if originStreamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier { return originStreamIdentifier }
+        guard selectedElfStore.isOnTheRoster(reportedTask.elfIdentifier) else { return nil }
+        return reportedTask.elfIdentifier
     }
 
     /// The stream a Shortcut's run reports in: the Elf's own.
@@ -2380,10 +2406,6 @@ struct TextChatView: View {
                     isEnabled: viewModel.pendingAttachments.count < ChatAttachmentLimits.maximumAttachmentsPerMessage,
                     onPickFiles: viewModel.addAttachments(fromFileURLs:)
                 )
-                // In an elf's own chat, that elf answers: no picker.
-                if !viewModel.isShowingElfThread {
-                    ChatComposerElfPicker(viewModel: viewModel)
-                }
                 Spacer()
                 if showsStopButton {
                     // While a reply streams, the send button stops it (the
@@ -2921,63 +2943,3 @@ private struct ChatFileChangeRow: View {
     }
 }
 
-// MARK: - Choosing the elf in chat
-
-/// The elf picked in the chat's composer for the next message. It wins
-/// over a name in the message, and goes back to "by name" after sending.
-struct ChatComposerElfSelection: Equatable {
-    var chosenElfIdentifier: String?
-
-    mutating func takeElfIdentifierForSending() -> String? {
-        defer { chosenElfIdentifier = nil }
-        return chosenElfIdentifier
-    }
-}
-
-/// The composer's elf picker: who the next message goes to. "By name" lets
-/// a name in the message decide ("Juniper, …"), otherwise the main elf.
-private struct ChatComposerElfPicker: View {
-    @ObservedObject var viewModel: TextChatViewModel
-
-    private var chosenElf: Elf? {
-        viewModel.composerElfSelection.chosenElfIdentifier.flatMap { chosenElfIdentifier in
-            viewModel.elfsForComposer.first { $0.id == chosenElfIdentifier }
-        }
-    }
-
-    /// Who the next message goes to, as the picker's tooltip and its name for VoiceOver.
-    private var pickerHelp: String {
-        chosenElf.map { (chosenElf: Elf) -> String in
-            let chosenElfName = chosenElf.configuration.identity.name
-            return String(localized: "Sending to \(chosenElfName)", comment: "Composer Elf picker tooltip; the chosen Elf's name.")
-        } ?? String(localized: "Who answers: by name, or the main Elf", comment: "Composer Elf picker tooltip when no Elf is chosen.")
-    }
-
-    var body: some View {
-        Menu {
-            Button("By name (or the main Elf)") { viewModel.composerElfSelection.chosenElfIdentifier = nil }
-            Divider()
-            ForEach(viewModel.elfsForComposer) { elf in
-                Button(elf.configuration.identity.name) {
-                    viewModel.composerElfSelection.chosenElfIdentifier = elf.id
-                }
-            }
-        } label: {
-            if let chosenElf {
-                ElfAvatar(elf: chosenElf, size: 22)
-            } else {
-                Image(systemName: "person.2")
-                    .font(DS.Typography.interface(size: 12))
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        // The detail pane tints its controls blue; this picker is neither a
-        // switch nor a link, so it takes the quiet text color instead.
-        .tint(DS.Colors.textSecondary)
-        .fixedSize()
-        .pointerCursor()
-        .help(pickerHelp)
-        .accessibilityLabel(pickerHelp)
-    }
-}

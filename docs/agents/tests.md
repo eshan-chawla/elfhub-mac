@@ -1046,8 +1046,6 @@ One entry per test file, with what it covers.
   0.0.1's default means automatic, side Elfs get different lasting voices, older local settings load, the voice list request and reading it,
   the test host never calls ElevenLabs)
 - `ElfVoiceTests` (an elf's own voice or main's, Apple voice override, per-Mac settings per elf)
-- `ElfAddressRouterTests` (vocative, hey, ask/tell, trailing, alone, mid-sentence, possessive, everyday-word names, longest match, aliases,
-  accents, main's own name)
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
 - `ElfAgentLoopTests` (a loop run inside a round, as the screen agent's, doesn't count that round's reads as seen; stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
   only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
@@ -1183,9 +1181,15 @@ One entry per test file, with what it covers.
   inside the fence; personal numbers hidden; marks the turn only for a marked turn's reply, never its question or a clean turn; a
   `remember` can't quote recalled text, and after a marked recall keeps only the user's own words; only the answering Elf's stream;
   foreground turns only, and counted as only reading)
+- `SelectedElfStoreTests` (the main Elf first, a pick remembered across launches, a remembered Elf that's gone falls back to main, no
+  switch while work runs, the main Elf selected when the selected Elf is deleted or gone and not for an empty roster read)
+- `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;
+  deleting the selected Elf selects main, refuses steps while its stream goes, removes its folder and search hits, and drops a late report
+  instead of making its stream again; a Shortcut with no Elf picked reaches the selected Elf, one naming another reports in that Elf's
+  stream marked, and the selection never changes)
 - `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
   move retried at the next launch, nothing else touched)
-- `ChatHistoryTests` (who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit
+- `ChatHistoryTests` (who answered, a task reported by its title never its code, file changes under replies, kit
   activities under replies (updated in place, closed when the reply ends, older and damaged lists), voice turns, screenshot storage and
   clearing a stream's history deleting its screenshots, saved marks, exchange lookup and screen steps, a stream's history keeping what was
   done on the screen, a reply's speaker round-tripping, the test host's streams folder being none)

@@ -845,6 +845,20 @@ final class CompanionManager: ObservableObject {
         }
     )
 
+    // MARK: Deleting an Elf
+
+    /// Deletes an Elf the user chose to delete: its background work stops and is forgotten first (so no report or
+    /// parked card of it lands later), its folder goes (to the Trash in the app), the main Elf is selected if it was
+    /// the selected one, and its stream — the database, the files beside its messages and its lessons — is removed, so
+    /// search finds none of it. The main Elf can't be deleted.
+    func deleteElf(withIdentifier deletedElfIdentifier: String) async throws {
+        guard deletedElfIdentifier != ElfManager.mainElfIdentifier else { throw ElfManagerError.cannotDeleteMainElf }
+        await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: deletedElfIdentifier)
+        try elfManager.deleteElf(withIdentifier: deletedElfIdentifier)
+        selectedElfStore.elfWasDeleted(withIdentifier: deletedElfIdentifier)
+        await textChatViewModel.removeStream(ofDeletedElfWithIdentifier: deletedElfIdentifier)
+    }
+
     // MARK: Importing .elf files
 
     /// An import waiting for the user to look at its preview.
@@ -1118,8 +1132,7 @@ final class CompanionManager: ObservableObject {
             turnSpendLimitCheck: { turnSelection?.answeringSpendLimitCheck }
         )
         guard handOffAtSpendLimit != .leaveToTheTurn else { return nil }
-        // What was said to the elf, without its name ("Juniper, research…").
-        let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
+        let requestText = userText
         // Its own session from this chat that ended in the last day, which long work may continue.
         let recentSession = ElfTaskClassifier.recentSessionToContinue(
             forElfIdentifier: speakingElf.id,
@@ -1574,6 +1587,7 @@ final class CompanionManager: ObservableObject {
             }
             return nil
         },
+        selectedElfIdentifier: { [weak self] in self?.selectedElfStore.selectedElfIdentifier ?? ElfManager.mainElfIdentifier },
         conversationIdentifierForShortcutRun: { [weak self] workingElf in
             self?.textChatViewModel.conversationIdentifierForShortcutRun(elfIdentifier: workingElf.id) ?? UUID()
         },
@@ -1771,8 +1785,24 @@ final class CompanionManager: ObservableObject {
     /// window), backed by the on-device conversation store.
     lazy var textChatViewModel = TextChatViewModel(
         companionManager: self,
-        chatConversationStore: chatConversationStore
+        chatConversationStore: chatConversationStore,
+        selectedElfStore: selectedElfStore
     )
+
+    /// Which Elf the user is talking to, picked by hand (SelectedElfStore.swift): the one source every way in reads —
+    /// typing, push-to-talk, hands-free, Services and a Shortcut with no Elf picked. Never the app's defaults in the
+    /// unit-test host. Switching waits while a reply, push-to-talk or screen work runs.
+    lazy var selectedElfStore: SelectedElfStore = {
+        let selectedElfStore = SelectedElfStore(
+            userDefaults: Self.isRunningUnitTests ? nil : .standard,
+            elfExists: { [elfManager] elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
+        )
+        selectedElfStore.isWorkRunning = { [weak self] in
+            guard let self else { return false }
+            return self.textChatViewModel.isAnyTurnUnderWay || self.voiceState != .idle || self.isScreenWorkRunning
+        }
+        return selectedElfStore
+    }()
 
     /// Manages the in-app text-chat window (the no-voice experience).
     private lazy var textChatWindowManager = TextChatWindowManager(textChatViewModel: textChatViewModel)
@@ -2200,14 +2230,11 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The elf the user called by name ("Juniper, …"), or nil for the main
-    /// elf. `chosenElfIdentifier` (the chat's elf picker) wins over the words.
-    func addressedElf(for userText: String, chosenElfIdentifier: String? = nil) -> Elf? {
-        if let chosenElfIdentifier {
-            return chosenElfIdentifier == ElfManager.mainElfIdentifier ? nil : elfManager.elf(withIdentifier: chosenElfIdentifier)
-        }
-        guard let elfAddressRoute = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs) else { return nil }
-        return elfManager.elf(withIdentifier: elfAddressRoute.elfIdentifier)
+    /// The Elf that answers a turn, by its identifier (the selected Elf's, `TextChatViewModel.answeringElfIdentifier`),
+    /// or nil for the main Elf — and for an Elf no longer on the roster, whose turn the main Elf answers. Names in what
+    /// the user said never pick an Elf.
+    func answeringElf(forElfIdentifier elfIdentifier: String) -> Elf? {
+        elfIdentifier == ElfManager.mainElfIdentifier ? nil : elfManager.elf(withIdentifier: elfIdentifier)
     }
 
     /// The voice for a turn answered by `speakingElf` (nil: the main elf).
@@ -2406,7 +2433,6 @@ final class CompanionManager: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "hasCompletedOnboarding") }
     }
 
-    private var elfNamesForDictationCancellable: AnyCancellable?
 
     /// Which elf may point, annotate and act: whoever the user is talking to.
     @Published private(set) var elfScreenHolder = ElfScreenHolder()
@@ -2577,14 +2603,6 @@ final class CompanionManager: ObservableObject {
         companionEventBus.emit(.screenHolderChanged(elfName: speakingElf?.configuration.identity.name))
     }
 
-    /// The speech recognizer listens for every elf's names, so "Juniper, …"
-    /// is heard as Juniper.
-    private func bindElfNamesForDictation() {
-        elfNamesForDictationCancellable = elfManager.$elfs.sink { [weak self] rosterElfs in
-            self?.buddyDictationManager.updateContextualKeyterms(ElfAddressRouter.dictationKeyterms(for: rosterElfs))
-        }
-    }
-
     func start() {
         // Developer mode's onboarding preview left running by a quit: undone,
         // so elfhub doesn't open in setup.
@@ -2622,7 +2640,6 @@ final class CompanionManager: ObservableObject {
         bindEscapeStop()
         screenMarkPageTracker.start()
         screenMarkAnchorTracker.start()
-        bindElfNamesForDictation()
         bindSpendLimitNotices()
         bindLanguageModelSwitchNoticeActions()
         // A lesson replay the user asked for brings the main window forward
@@ -4264,9 +4281,9 @@ final class CompanionManager: ObservableObject {
         // Voice turns are part of the conversation history, next to typed
         // ones. Recorded before the turn runs, in the stream of the Elf that
         // answers.
-        // "Juniper, …" goes to Juniper: its model, voice, folder and history,
-        // and it holds the screen for this turn.
-        let speakingElf = addressedElf(for: transcript)
+        // The selected Elf answers (its model, voice, folder and history) and holds the screen for this turn, whatever
+        // names were said.
+        let speakingElf = answeringElf(forElfIdentifier: textChatViewModel.answeringElfIdentifier)
         handOverScreen(to: speakingElf)
         var recordedVoiceExchange = textChatViewModel.beginExchange(
             userText: transcript,
@@ -4492,7 +4509,7 @@ final class CompanionManager: ObservableObject {
             companionEventBus.emit(.turnFinished)
         }
 
-        let speakingElf = addressedElf(for: userText, chosenElfIdentifier: chosenElfIdentifier)
+        let speakingElf = answeringElf(forElfIdentifier: chosenElfIdentifier ?? textChatViewModel.answeringElfIdentifier)
         handOverScreen(to: speakingElf)
         // Decided once for this turn, like a spoken one.
         let chatTurnVoiceDecisionToken = UUID()

@@ -58,6 +58,8 @@ private struct ContextRecordingTool: ElfTool {
         var readinessRefusal: String?
         var backgroundWorkRefusal: String?
         var recordedBubbles: [ElfhubShortcutActions.ShortcutRunStartedBubble] = []
+        /// The Elf the user has selected, which a Shortcut with no Elf picked reaches.
+        var selectedElfIdentifier = ElfManager.mainElfIdentifier
         let shortcutConversationIdentifier = UUID()
         lazy var shortcutActions = ElfhubShortcutActions(
             elfManager: elfManager,
@@ -65,6 +67,7 @@ private struct ContextRecordingTool: ElfTool {
             elfScheduleRunner: elfScheduleRunner,
             readinessRefusal: { [unowned self] in self.readinessRefusal },
             whyBackgroundWorkCantStart: { [unowned self] _ in self.backgroundWorkRefusal },
+            selectedElfIdentifier: { [unowned self] in self.selectedElfIdentifier },
             conversationIdentifierForShortcutRun: { [unowned self] _ in self.shortcutConversationIdentifier },
             recordShortcutRunStarted: { [unowned self] startedBubble in self.recordedBubbles.append(startedBubble) },
             maximumSecondsToWaitForAnAnswer: maximumSecondsToWaitForAnAnswer,

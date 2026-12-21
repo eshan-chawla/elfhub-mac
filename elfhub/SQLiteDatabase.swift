@@ -81,6 +81,8 @@ nonisolated struct SQLiteError: Error, Equatable {
 
 nonisolated final class SQLiteDatabase {
     private let databaseHandle: OpaquePointer
+    /// `close()` was called: the connection is gone and every statement after it throws.
+    private var isClosed = false
 
     /// SQLite copies a bound value (SQLITE_TRANSIENT), so nothing handed to a statement has to outlive the call.
     private static let copyBoundValue = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -140,7 +142,17 @@ nonisolated final class SQLiteDatabase {
     }
 
     deinit {
+        if !isClosed {
+            sqlite3_close_v2(databaseHandle)
+        }
+    }
+
+    /// Closes the connection now rather than when the last reference goes, so the file can be removed with nothing
+    /// left open on it (a deleted Elf's stream). Every statement after it throws; closing twice does nothing.
+    func close() {
+        guard !isClosed else { return }
         sqlite3_close_v2(databaseHandle)
+        isClosed = true
     }
 
     // MARK: - Statements
@@ -231,6 +243,7 @@ nonisolated final class SQLiteDatabase {
         _ bindings: [SQLiteValue],
         _ work: (OpaquePointer) throws -> T
     ) throws -> T {
+        guard !isClosed else { throw SQLiteError(resultCode: SQLITE_MISUSE, message: "The database was closed.") }
         var preparedStatement: OpaquePointer?
         var prepareResult: Int32 = SQLITE_OK
         var textAfterStatementIsMoreSQL = false

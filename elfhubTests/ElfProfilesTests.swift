@@ -1,0 +1,231 @@
+//
+//  ElfProfilesTests.swift
+//  elfhubTests
+//
+//  Every Elf is a profile the user picks by hand: names in a message never
+//  route it to another Elf, switching waits while a turn runs, and deleting
+//  the selected Elf selects the main Elf and removes its stream (closed first,
+//  with no step let in meanwhile), and a late report of it is dropped rather
+//  than making its stream again. A Shortcut with no Elf picked reaches the
+//  selected Elf; one naming another Elf reports in that Elf's stream and
+//  leaves the selection as it was.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct ElfProfilesTests {
+    @MainActor private struct IsolatedChatStorage {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-elf-profiles-tests-\(UUID().uuidString)", isDirectory: true)
+        let userDefaultsSuiteName = "elfhub-elf-profiles-tests-\(UUID().uuidString)"
+
+        var userDefaults: UserDefaults { UserDefaults(suiteName: userDefaultsSuiteName)! }
+
+        func makeStore() -> ChatConversationStore {
+            let chatConversationStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
+            chatConversationStore.setSavingChatsEnabled(true)
+            return chatConversationStore
+        }
+
+        func removeEverything() {
+            try? FileManager.default.removeItem(at: storageDirectoryURL)
+            userDefaults.removePersistentDomain(forName: userDefaultsSuiteName)
+        }
+    }
+
+    private static func answer(_ spokenText: String) -> CompanionTurnPipeline.TurnResult {
+        CompanionTurnPipeline.TurnResult(
+            spokenText: spokenText,
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: nil,
+            shownUserInk: nil,
+            shownScreenGuidance: nil,
+            shownNotepad: nil
+        )
+    }
+
+    private static func waitUntilNotResponding(_ textChatViewModel: TextChatViewModel) async {
+        for _ in 0..<300 where textChatViewModel.isResponding {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private static func storedRecords(ofElf elfIdentifier: String, in chatConversationStore: ChatConversationStore) async throws -> [ElfStreamMessageRecord] {
+        try await chatConversationStore.streamLibrary.perform(onStreamOf: elfIdentifier) { store in
+            try await store.newestMessages(limit: 50)
+        }
+    }
+
+    // MARK: Names don't route
+
+    @Test func anotherElfsNameTypedToTheMainElfIsTheMainElfsMessage() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        var typedTurnRequests: [TextChatViewModel.TypedTurnRequest] = []
+        textChatViewModel.typedTurnResponderForTests = { typedTurnRequest in
+            typedTurnRequests.append(typedTurnRequest)
+            return Self.answer("Here are three hotels.")
+        }
+        #expect(textChatViewModel.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+
+        textChatViewModel.draft = "Researcher, find hotels"
+        textChatViewModel.sendDraft()
+        await Self.waitUntilNotResponding(textChatViewModel)
+
+        #expect(typedTurnRequests.map(\.chosenElfIdentifier) == [ElfManager.mainElfIdentifier])
+        #expect(typedTurnRequests.first?.text == "Researcher, find hotels", "the whole message, its name included, as ordinary text")
+        #expect(textChatViewModel.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+        let mainConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: ElfManager.mainElfIdentifier)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: mainConversationIdentifier)
+        let mainRecords = try await Self.storedRecords(ofElf: ElfManager.mainElfIdentifier, in: chatConversationStore)
+        #expect(mainRecords.first?.message.text == "Researcher, find hotels")
+        #expect(CompanionManager.shared.answeringElf(forElfIdentifier: ElfManager.mainElfIdentifier) == nil, "the main Elf answers")
+    }
+
+    // MARK: Switching
+
+    @Test func switchingIsRefusedWhileATurnRuns() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: isolatedChatStorage.makeStore())
+        var releaseTheReply: CheckedContinuation<Void, Never>?
+        textChatViewModel.typedTurnResponderForTests = { _ in
+            await withCheckedContinuation { continuation in releaseTheReply = continuation }
+            return Self.answer("Done.")
+        }
+        textChatViewModel.draft = "what's on my calendar?"
+        textChatViewModel.sendDraft()
+        for _ in 0..<300 where releaseTheReply == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(textChatViewModel.isResponding)
+
+        #expect(textChatViewModel.selectElf(withIdentifier: "juniper") == .workIsRunning)
+        #expect(textChatViewModel.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+        #expect(textChatViewModel.activeConversation.streamIdentifier == ElfManager.mainElfIdentifier)
+
+        releaseTheReply?.resume()
+        await Self.waitUntilNotResponding(textChatViewModel)
+        #expect(textChatViewModel.selectElf(withIdentifier: "juniper") == nil)
+        #expect(textChatViewModel.selectedElfIdentifier == "juniper")
+        #expect(textChatViewModel.activeConversation.streamIdentifier == "juniper")
+    }
+
+    // MARK: Deleting the selected Elf
+
+    @Test func deletingTheSelectedElfSelectsTheMainElfAndRemovesItsStream() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let elfsDirectory = isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Elfs", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let selectedElfStore = SelectedElfStore(
+            userDefaults: nil,
+            elfExists: { elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
+        )
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let streamsDirectory = isolatedChatStorage.storageDirectoryURL
+        let textChatViewModel = TextChatViewModel(
+            companionManager: CompanionManager.shared,
+            chatConversationStore: chatConversationStore,
+            selectedElfStore: selectedElfStore
+        )
+        selectedElfStore.isWorkRunning = { textChatViewModel.isAnyTurnUnderWay }
+        #expect(textChatViewModel.selectElf(withIdentifier: juniper.id) == nil)
+        #expect(textChatViewModel.activeConversation.streamIdentifier == juniper.id)
+        let juniperExchange = textChatViewModel.beginExchange(userText: "find hotels in Porto", inputSource: .typed, speakingElfIdentifier: juniper.id)
+        textChatViewModel.completeExchange(juniperExchange, with: Self.answer("The Porto hotel list is ready."))
+        let juniperConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: juniper.id)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: juniperConversationIdentifier)
+        let juniperStreamFolder = streamsDirectory.appendingPathComponent(juniper.id, isDirectory: true)
+        #expect(FileManager.default.fileExists(atPath: juniperStreamFolder.path))
+
+        try elfManager.deleteElf(withIdentifier: juniper.id)
+        let removal = Task { await textChatViewModel.removeStream(ofDeletedElfWithIdentifier: juniper.id) }
+        // A step asked for while the stream is going is refused, never let in to open the store again.
+        await Task.yield()
+        let lateStepWasRefused: Bool
+        do {
+            try await chatConversationStore.streamLibrary.perform(onStreamOf: juniper.id) { _ in () }
+            lateStepWasRefused = false
+        } catch {
+            lateStepWasRefused = (error as? ElfStreamLibraryError) == .streamIsBeingRemoved(juniper.id)
+        }
+        await removal.value
+
+        #expect(lateStepWasRefused)
+        #expect(selectedElfStore.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+        #expect(textChatViewModel.activeConversation.streamIdentifier == ElfManager.mainElfIdentifier)
+        #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path), "its database, attachments and lessons are gone")
+        #expect(!chatConversationStore.streamLibrary.everyStreamIdentifier().contains(juniper.id))
+        let searchHits = await chatConversationStore.streamLibrary.search(
+            words: "Porto", elfIdentifiers: elfManager.elfs.map(\.id), limit: 10
+        )
+        #expect(searchHits.isEmpty, "search finds none of its messages")
+
+        // A report of the deleted Elf arriving late is dropped: its stream isn't made again.
+        var lateTask = ElfTask(elfIdentifier: juniper.id, instruction: "find hotels", originConversationIdentifier: juniperConversationIdentifier)
+        lateTask.status = .done
+        #expect(textChatViewModel.appendTaskReport("Juniper finished it.", for: lateTask) == nil)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: juniperConversationIdentifier)
+        #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path))
+    }
+
+    // MARK: Shortcuts
+
+    @Test func aShortcutReachesTheSelectedElfOrTheOneItNamesAndNeverChangesTheSelection() async throws {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        let researcher = try elfManager.createElf(identity: .init(name: "Researcher"))
+        let selectedElfStore = SelectedElfStore(userDefaults: nil, elfExists: { elfManager.elf(withIdentifier: $0) != nil })
+        selectedElfStore.select(juniper.id)
+        let elfTaskScheduler = ElfTaskScheduler(
+            elfManager: elfManager,
+            languageModelProviderForWorker: { _ in ScriptedLanguageModelProvider(scriptedResponses: []) }
+        )
+        let elfScheduleRunner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: NoScheduleFiring(),
+            notificationPoster: RecordingNotificationPoster(),
+            sleeper: { _ in }
+        )
+        var recordedBubbles: [ElfhubShortcutActions.ShortcutRunStartedBubble] = []
+        let shortcutActions = ElfhubShortcutActions(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            elfScheduleRunner: elfScheduleRunner,
+            readinessRefusal: { nil },
+            whyBackgroundWorkCantStart: { _ in nil },
+            selectedElfIdentifier: { selectedElfStore.selectedElfIdentifier },
+            conversationIdentifierForShortcutRun: { workingElf in ElfStreamLibrary.conversationIdentifier(forElf: workingElf.id) },
+            recordShortcutRunStarted: { startedBubble in recordedBubbles.append(startedBubble) }
+        )
+
+        _ = shortcutActions.startTask(elfIdentifier: nil, instruction: "tidy my notes")
+        _ = shortcutActions.startTask(elfIdentifier: researcher.id, instruction: "find hotels in Porto")
+
+        #expect(recordedBubbles.map(\.elfIdentifier) == [juniper.id, researcher.id])
+        #expect(recordedBubbles.last?.conversationIdentifier == ElfStreamLibrary.conversationIdentifier(forElf: researcher.id))
+        let researcherTask = try #require(elfTaskScheduler.tasks.first { $0.elfIdentifier == researcher.id })
+        #expect(researcherTask.instructionCameFromAShortcut)
+        #expect(researcherTask.influencedBy.contains(.sharedText))
+        #expect(selectedElfStore.selectedElfIdentifier == juniper.id, "a Shortcut never changes the selection")
+        await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: juniper.id)
+        await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: researcher.id)
+    }
+}
+
+@MainActor
+private final class NoScheduleFiring: ElfScheduleFiring {
+    func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        .taskStarted(taskIdentifier: UUID())
+    }
+}

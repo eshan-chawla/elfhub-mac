@@ -102,9 +102,10 @@ final class ElfhubShortcutActions {
     /// Nil when this Elf's background work can start now; else why not: no
     /// model that can use tools, or the message a turn shows at a spend limit.
     private let whyBackgroundWorkCantStart: (Elf) -> String?
-    /// The chat a run's bubbles go to: a side Elf's one ongoing chat (even
-    /// when it is on screen), or a new chat of the main Elf's (never the main
-    /// Elf chat the user is in).
+    /// The Elf the user has selected, which a Shortcut with no Elf picked
+    /// reaches. Only read: a Shortcut never changes the selection.
+    private let selectedElfIdentifier: () -> String
+    /// The stream a run's bubbles go to: its Elf's own.
     private let conversationIdentifierForShortcutRun: (Elf) -> UUID
     /// Shows that the run started, in that chat, and marks the chat as having
     /// read outside content.
@@ -118,6 +119,7 @@ final class ElfhubShortcutActions {
         elfScheduleRunner: ElfScheduleRunner,
         readinessRefusal: @escaping () -> String?,
         whyBackgroundWorkCantStart: @escaping (Elf) -> String?,
+        selectedElfIdentifier: @escaping () -> String,
         conversationIdentifierForShortcutRun: @escaping (Elf) -> UUID,
         recordShortcutRunStarted: @escaping (ShortcutRunStartedBubble) -> Void,
         maximumSecondsToWaitForAnAnswer: TimeInterval = ElfhubShortcutActions.defaultMaximumSecondsToWaitForAnAnswer,
@@ -128,6 +130,7 @@ final class ElfhubShortcutActions {
         self.elfScheduleRunner = elfScheduleRunner
         self.readinessRefusal = readinessRefusal
         self.whyBackgroundWorkCantStart = whyBackgroundWorkCantStart
+        self.selectedElfIdentifier = selectedElfIdentifier
         self.conversationIdentifierForShortcutRun = conversationIdentifierForShortcutRun
         self.recordShortcutRunStarted = recordShortcutRunStarted
         self.maximumSecondsToWaitForAnAnswer = maximumSecondsToWaitForAnAnswer
@@ -165,7 +168,7 @@ final class ElfhubShortcutActions {
 
     // MARK: Actions
 
-    /// Ask an Elf: the Elf (the main Elf when none is picked) works on the
+    /// Ask an Elf: the Elf (the selected one when none is picked) works on the
     /// text as a background task and the answer comes back to the Shortcut;
     /// the run shows in that Elf's chat. When it takes longer than the wait,
     /// the Shortcut is told where the answer will appear.
@@ -265,7 +268,8 @@ final class ElfhubShortcutActions {
             }
             workingElf = pickedElf
         } else {
-            workingElf = elfManager.mainElf
+            // None picked: the Elf the user has selected (the main Elf if it is gone meanwhile).
+            workingElf = elfManager.elf(withIdentifier: selectedElfIdentifier()) ?? elfManager.mainElf
         }
         if let backgroundWorkRefusal = whyBackgroundWorkCantStart(workingElf) { return .refused(backgroundWorkRefusal) }
         let conversationIdentifier = conversationIdentifierForShortcutRun(workingElf)

@@ -23,6 +23,8 @@ import os
 nonisolated enum ElfStreamLibraryError: Error, Equatable {
     /// An Elf identifier that isn't a plain folder name ("", ".hidden", "a/b").
     case unusableElfIdentifier(String)
+    /// The Elf's stream is being removed (the Elf was deleted): no new step is taken for it.
+    case streamIsBeingRemoved(String)
 }
 
 /// A one-line notice a stream shows the user about its storage.
@@ -70,6 +72,9 @@ final class ElfStreamLibrary: ObservableObject {
     private var elfIdentifiersWhoseRelaunchSessionStarted: Set<String> = []
     /// Elfs whose file a newer elfhub made: their stream stays in memory, whatever "Save chats" says, until quit.
     private var elfIdentifiersKeptInMemory: Set<String> = []
+    /// Elfs whose stream is being removed: a step asked for meanwhile is refused, so it can't open the store again or
+    /// write into the folder as it goes.
+    private var elfIdentifiersWhoseStreamIsBeingRemoved: Set<String> = []
 
     /// The guided tour's own stream: in memory only, gone at quit. A space never appears in an Elf's identifier (a
     /// slug of its name, `ElfNameRules.uniqueIdentifier`), so no Elf's stream can be taken for it.
@@ -288,6 +293,9 @@ final class ElfStreamLibrary: ObservableObject {
         onStreamOf elfIdentifier: String,
         _ step: @escaping @Sendable (ElfStreamStore) async throws -> StepResult
     ) throws -> Task<StepResult, Error> {
+        guard !elfIdentifiersWhoseStreamIsBeingRemoved.contains(elfIdentifier) else {
+            throw ElfStreamLibraryError.streamIsBeingRemoved(elfIdentifier)
+        }
         let storeOpening = try storeOpening(forElf: elfIdentifier)
         let previousStep = lastStepByElfIdentifier[elfIdentifier]
         let stepTask = Task { () throws -> StepResult in
@@ -305,15 +313,21 @@ final class ElfStreamLibrary: ObservableObject {
 
     // MARK: Removing and switching
 
-    /// Deletes the Elf's stream and its folder (the Elf is gone), once the steps asked of it have run.
+    /// Deletes the Elf's stream and its folder (the Elf is gone). From the start, no new step is taken for it (one asked
+    /// for meanwhile throws `streamIsBeingRemoved`); the steps already asked for run to their end, then the store is
+    /// closed, so nothing is open on the file, and the folder is removed.
     func removeStream(forElf elfIdentifier: String) async throws {
         guard Self.isUsableElfIdentifier(elfIdentifier) else { throw ElfStreamLibraryError.unusableElfIdentifier(elfIdentifier) }
-        if storeOpeningByElfIdentifier[elfIdentifier] != nil {
-            await waitForQueuedSteps(ofElf: elfIdentifier)
-        }
+        elfIdentifiersWhoseStreamIsBeingRemoved.insert(elfIdentifier)
+        defer { elfIdentifiersWhoseStreamIsBeingRemoved.remove(elfIdentifier) }
+        let removedStoreOpening = storeOpeningByElfIdentifier[elfIdentifier]
+        await lastStepByElfIdentifier[elfIdentifier]?.value
         storeOpeningByElfIdentifier[elfIdentifier] = nil
         lastStepByElfIdentifier[elfIdentifier] = nil
         noticeByElfIdentifier[elfIdentifier] = nil
+        if let removedStore = try? await removedStoreOpening?.value {
+            await removedStore.close()
+        }
         if let streamsDirectoryURL {
             let elfFolderURL = streamsDirectoryURL.appendingPathComponent(elfIdentifier, isDirectory: true)
             if FileManager.default.fileExists(atPath: elfFolderURL.path) {

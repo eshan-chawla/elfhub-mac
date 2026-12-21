@@ -182,14 +182,6 @@ struct ChatHistoryTests {
         ])
     }
 
-    @Test func thePickerOverridesTheRouterAndResetsAfterSending() {
-        var chatComposerElfSelection = ChatComposerElfSelection()
-        #expect(chatComposerElfSelection.takeElfIdentifierForSending() == nil)
-        chatComposerElfSelection.chosenElfIdentifier = "juniper"
-        #expect(chatComposerElfSelection.takeElfIdentifierForSending() == "juniper")
-        #expect(chatComposerElfSelection.chosenElfIdentifier == nil)
-    }
-
     @Test func aSideElfsReplyIsMarkedFromTheStart() {
         var conversation = ChatConversation()
         let exchangeIdentifiers = conversation.appendExchange(userText: "Juniper, what's this?", inputSource: .typed, speakingElfIdentifier: "juniper")

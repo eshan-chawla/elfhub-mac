@@ -252,6 +252,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and spend limits; marked turns as their question only; answer cleaned and capped at 4,000; saved only while nothing it was made from
   changed; a stale summary rebuilt; `saveUserEditedSummary`) and `ElfStreamFoldPlan` (the rules, without side effects). Wired by
   CompanionManager only outside the unit-test host.
+- **`SelectedElfStore.swift`** (~105 lines) — Which Elf the user is talking to, the one source every way in reads (typing,
+  push-to-talk, hands-free, Services, a Shortcut with no Elf picked): `select` (refused with `.workIsRunning` while a turn or screen work
+  runs, `.noSuchElf` off the roster), remembered under `selectedElfIdentifier`, back to the main Elf when the remembered or selected Elf is
+  gone (`selectMainElfIfTheSelectedElfIsGone`, `elfWasDeleted`); `isOnTheRoster` for reports and cards; `keptInMemory()` for tests.
 - **`RecallConversationTool.swift`** (~165 lines) — `recall_conversation` for foreground turns: the answering Elf's own stream only, by
   words and an optional date range, ≤ 8 excerpts of ≤ 600 characters with date and speaker, personal numbers hidden as in page results,
   fenced; a reply of a marked turn adds `.earlierConversation` to the turn's influences (judged as a file). Never the user's words.
@@ -888,11 +892,6 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `[SKILL:name]…[/SKILL]` (only when asked) parsed into the same tool calls (`ElfToolTags`, `ElfTagInvocation`; tags inside notepad lines
   don't count), their prompt instructions, `ElfPromptBudget` (the newest notes preloaded into the prompt, 6,000 characters), and
   `lineWhenAHandOffIsRefused` (a refused `[ASSIGN_TASK]`'s reason in plain words for the reply).
-- **`ElfAddressRouter.swift`** (~280 lines) — Which elf the user is talking to (`ElfAddressRouter.route` → `ElfAddressRoute`): a leading
-  name (with a pause, or an uncommon name without one unless the sentence is about it — "Juniper got it wrong"), "hey <name>" (not "Hey,
-  will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
-  possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
-  case/accents ignored, fillers skipped, longest name wins, aliases count.
 - **`ScreenAgent.swift`** (~855 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf,
   done-when; read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport`
   (status, update, findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600

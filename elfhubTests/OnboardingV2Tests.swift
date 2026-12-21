@@ -16,31 +16,13 @@ struct OnboardingV2Tests {
 
     // MARK: - Name suggestions
 
-    @Test func everySuggestedNamePassesTheNameRulesAndRoutesWithoutAPause() {
+    @Test func everySuggestedNamePassesTheNameRules() {
         let starterElfNames = ElfStarterTemplate.allCases.map(\.identity.name)
         for suggestedName in ElfNameSuggestions.names {
             #expect(ElfNameRules.problems(forName: suggestedName, otherElfNames: starterElfNames).isEmpty, "\(suggestedName) passes the name rules")
-            #expect(!ElfAddressRouter.everydayWordNames.contains(ElfNameRules.foldedForComparison(suggestedName)), "\(suggestedName) isn't an everyday word")
             #expect(ElfNameRules.foldedForComparison(suggestedName) != ElfNameRules.foldedForComparison(ElfConfiguration.Identity().name))
         }
         #expect(Set(ElfNameSuggestions.names.map(ElfNameRules.foldedForComparison)).count == ElfNameSuggestions.names.count)
-    }
-
-    @Test func aSuggestedNameReachesItsElfWhenSpokenFirst() throws {
-        for suggestedName in ElfNameSuggestions.names {
-            let sideElf = Elf(
-                id: suggestedName.lowercased(),
-                home: ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("unused-\(suggestedName)")),
-                configuration: ElfConfiguration(identity: .init(name: suggestedName))
-            )
-            let mainElf = Elf(
-                id: ElfManager.mainElfIdentifier,
-                home: ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("unused-main")),
-                configuration: ElfConfiguration(identity: .init(name: "Otherone"))
-            )
-            let route = ElfAddressRouter.route(transcript: "\(suggestedName) open my calendar", elfs: [mainElf, sideElf])
-            #expect(route?.elfIdentifier == sideElf.id, "\(suggestedName) is heard as a name without a pause")
-        }
     }
 
     @Test func theFirstSuggestionSkipsNamesOtherElfsUse() {

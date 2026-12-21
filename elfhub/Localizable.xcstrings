@@ -10773,23 +10773,6 @@
         }
       }
     },
-    "By name (or the main Elf)" : {
-      "comment" : "Shown by ChatComposerElfPicker in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Por nombre (o el Elf principal)"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नाम से (या मुख्य Elf)"
-          }
-        }
-      }
-    },
     "By name, only what you ask about. Needs Contacts on in Settings." : {
       "comment" : "Elf page: detail of a capability switch.",
       "localizations" : {
@@ -34724,23 +34707,6 @@
         }
       }
     },
-    "Sending to %@" : {
-      "comment" : "Composer Elf picker tooltip; the chosen Elf's name.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enviando a %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ को भेजा जा रहा है"
-          }
-        }
-      }
-    },
     "sends messages" : {
       "comment" : "Kit command effect, completing “It …” (Settings › Kits, approval card).",
       "localizations" : {
@@ -41199,25 +41165,25 @@
         }
       }
     },
-    "This is your chat with %@. Type below, or say “%@, …” anywhere — whatever you ask %@ lands here, and so do the tasks you give it." : {
+    "This is your chat with %@. Whatever you ask %@, typed or spoken, lands here, and so do the tasks it works on." : {
       "comment" : "Empty side Elf chat hint; the Elf's name.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This is your chat with %1$@. Type below, or say “%2$@, …” anywhere — whatever you ask %3$@ lands here, and so do the tasks you give it."
+            "value" : "This is your chat with %1$@. Whatever you ask %2$@, typed or spoken, lands here, and so do the tasks it works on."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este es tu chat con %1$@. Escribe abajo, o di “%2$@, …” en cualquier lugar: todo lo que le pidas a %3$@ llega aquí, igual que las tareas que le das."
+            "value" : "Este es tu chat con %1$@. Todo lo que le pidas a %2$@, escrito o hablado, llega aquí, igual que las tareas en las que trabaja."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "यह %1$@ के साथ आपकी चैट है। नीचे टाइप करें, या कहीं भी “%2$@, …” बोलें — आप %3$@ से जो भी पूछें वह यहीं आता है, और आपके दिए टास्क भी।"
+            "value" : "यह %1$@ के साथ आपकी चैट है। आप %2$@ से जो भी पूछें, लिखकर या बोलकर, वह यहीं आता है, और वे टास्क भी जिन पर यह काम करता है।"
           }
         }
       }
@@ -46684,23 +46650,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Whisper स्पीच रिकग्निशन"
-          }
-        }
-      }
-    },
-    "Who answers: by name, or the main Elf" : {
-      "comment" : "Composer Elf picker tooltip when no Elf is chosen.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quién responde: por nombre, o el Elf principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "कौन जवाब दे: नाम से, या मुख्य Elf"
           }
         }
       }

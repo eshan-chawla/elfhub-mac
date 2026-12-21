@@ -4,9 +4,7 @@
 //
 //  The names onboarding suggests for the main Elf, so nobody starts with a
 //  blank field or the placeholder "elf". Every name here is short, easy for
-//  speech recognition to hear, passes ElfNameRules, and isn't an everyday
-//  word (ElfAddressRouter.everydayWordNames) — so "Juniper, open Safari"
-//  reaches the Elf without needing a pause after its name.
+//  speech recognition to hear, and passes ElfNameRules.
 //
 
 import Foundation

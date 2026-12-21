@@ -617,8 +617,7 @@ struct ElfSettingsContent: View {
             .mainAppCard()
         if !elfEditor.isMainElf {
             ElfDeleteSection(
-                elfManager: companionManager.elfManager,
-                elfTaskScheduler: companionManager.elfTaskScheduler,
+                companionManager: companionManager,
                 elfEditor: elfEditor,
                 onElfDeleted: onElfDeleted
             )
@@ -1514,8 +1513,7 @@ enum AVSpeechSynthesisVoiceName {
 
 /// Deleting a side elf: its folder goes to the Trash, so it can be put back.
 private struct ElfDeleteSection: View {
-    @ObservedObject var elfManager: ElfManager
-    let elfTaskScheduler: ElfTaskScheduler
+    let companionManager: CompanionManager
     @ObservedObject var elfEditor: ElfEditor
     let onElfDeleted: () -> Void
 
@@ -1541,11 +1539,9 @@ private struct ElfDeleteSection: View {
             Button("Delete \(elfName)", role: .destructive) {
                 let deletedElfIdentifier = elfEditor.elf.id
                 Task { @MainActor in
-                    // Its background work stops first, so nothing writes into
-                    // the folder as it goes to the Trash.
-                    await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: deletedElfIdentifier)
                     do {
-                        try elfManager.deleteElf(withIdentifier: deletedElfIdentifier)
+                        // Its work stops, its folder goes to the Trash, and its stream and badges go too.
+                        try await companionManager.deleteElf(withIdentifier: deletedElfIdentifier)
                         onElfDeleted()
                     } catch {
                         deleteErrorMessage = error.localizedDescription

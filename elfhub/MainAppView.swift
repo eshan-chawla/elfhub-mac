@@ -350,9 +350,7 @@ struct MainAppView: View {
                 elfIdentifier: elfSettingsRequest.elfIdentifier,
                 onOpenModelSettings: { mainAppNavigation.open(.settings(.models)) },
                 onElfDeleted: {
-                    // Its stream and the files beside its messages go with it.
-                    let deletedElfIdentifier = elfSettingsRequest.elfIdentifier
-                    Task { await chatViewModel.removeStream(ofDeletedElfWithIdentifier: deletedElfIdentifier) }
+                    // Its stream went with it (CompanionManager.deleteElf).
                     mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier))
                 }
             )

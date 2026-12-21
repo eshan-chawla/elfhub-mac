@@ -763,6 +763,12 @@ actor ElfStreamStore {
         try checkpointTheWriteAheadLog()
     }
 
+    /// Closes the database now (the Elf was deleted and its folder is about to go): nothing stays open on the file, and
+    /// any step that still reaches this store fails instead of writing.
+    func close() {
+        database.close()
+    }
+
     /// Folds the write-ahead log into the database file and empties it: what was written is all in the file, so closing
     /// this connection later changes nothing on disk. Used when "Save chats" goes off and the stream moves to memory.
     func foldWriteAheadLogIntoTheFile() throws {
