@@ -855,22 +855,44 @@ nonisolated enum KitEffectInference {
 
     // MARK: Agent briefs
 
-    private static let briefVerbs: [(word: String, effect: KitEffect)] = [
-        ("send", .message), ("message", .message), ("invite", .message), ("reply", .message), ("email", .message),
-        ("post", .publish), ("publish", .publish), ("tweet", .publish), ("comment", .publish), ("share", .publish),
-        ("buy", .purchase), ("pay", .purchase), ("purchase", .purchase), ("order", .purchase), ("book", .purchase), ("subscribe", .purchase),
-        ("donate", .purchase), ("delete", .delete), ("remove", .delete), ("trash", .delete), ("erase", .delete),
-        ("deactivate", .account), ("change password", .account), ("close account", .account), ("delete account", .account),
+    /// Each verb with the forms a brief writes it in. A noun that shares a
+    /// form is left out ("messages", "emails"), so reading them isn't sending.
+    private static let briefVerbs: [(forms: [String], effect: KitEffect)] = [
+        (["send", "sends", "sent", "sending"], .message),
+        (["message", "messaged", "messaging"], .message),
+        (["invite", "invites", "invited", "inviting"], .message),
+        (["reply", "replies", "replied", "replying"], .message),
+        (["email", "emailed", "emailing"], .message),
+        (["post", "posts", "posted", "posting"], .publish),
+        (["publish", "publishes", "published", "publishing"], .publish),
+        (["tweet", "tweets", "tweeted", "tweeting"], .publish),
+        (["comment", "comments", "commented", "commenting"], .publish),
+        (["share", "shares", "shared", "sharing"], .publish),
+        (["buy", "buys", "bought", "buying"], .purchase),
+        (["pay", "pays", "paid", "paying"], .purchase),
+        (["purchase", "purchases", "purchased", "purchasing"], .purchase),
+        (["order", "orders", "ordered", "ordering"], .purchase),
+        (["book", "books", "booked", "booking"], .purchase),
+        (["subscribe", "subscribes", "subscribed", "subscribing"], .purchase),
+        (["donate", "donates", "donated", "donating"], .purchase),
+        (["delete", "deletes", "deleted", "deleting"], .delete),
+        (["remove", "removes", "removed", "removing"], .delete),
+        (["trash", "trashes", "trashed", "trashing"], .delete),
+        (["erase", "erases", "erased", "erasing"], .delete),
+        (["deactivate", "deactivates", "deactivated", "deactivating"], .account),
+        (["change password", "changes password", "changed password", "changing password"], .account),
+        (["close account", "closes account", "closed account", "closing account"], .account),
+        (["delete account", "deletes account", "deleted account", "deleting account"], .account),
     ]
 
     /// The widest the brief's words suggest: an agent command is the screen
-    /// agent doing a job by hand, so any of these words in its brief counts.
+    /// agent doing a job by hand, so any of these verbs in its brief counts.
     private static func inferredFromBrief(_ briefText: String) -> [KitInferredEffect] {
         let foldedBrief = WebCommitmentConsent.folded(briefText)
         return briefVerbs.compactMap { briefVerb in
-            containsWholeWords(briefVerb.word, in: foldedBrief)
-                ? KitInferredEffect(effect: briefVerb.effect, rule: .agentBriefSaysIt, evidence: briefVerb.word)
-                : nil
+            briefVerb.forms.first { containsWholeWords($0, in: foldedBrief) }.map { matchedForm in
+                KitInferredEffect(effect: briefVerb.effect, rule: .agentBriefSaysIt, evidence: matchedForm)
+            }
         }
     }
 }

@@ -171,6 +171,21 @@ struct KitEffectInferenceTests {
         #expect(KitEffectInference.effects(of: readingBrief, code: nil).inferred.isEmpty)
     }
 
+    @Test func anAgentBriefsVerbsCountInEveryForm() {
+        func briefEffects(_ briefText: String) -> [KitEffect] {
+            KitEffectInference.effects(of: Self.command(kind: .agent, description: "", body: briefText), code: nil).inferred.map(\.effect)
+        }
+        #expect(briefEffects("Sends a connection request to {name}.") == [.message])
+        #expect(briefEffects("Replies to the newest thread.") == [.message])
+        #expect(briefEffects("Posts the draft to the team page.") == [.publish])
+        #expect(briefEffects("Deletes old drafts and removes empty folders.") == [.delete])
+        #expect(briefEffects("Buys the ticket once it's booked.") == [.purchase])
+        #expect(briefEffects("Paying the invoice.") == [.purchase])
+        #expect(briefEffects("Publishes the release notes.") == [.publish])
+        // A noun isn't the verb: reading messages and emails sends nothing.
+        #expect(briefEffects("Summarize the unread messages and emails.").isEmpty)
+    }
+
     // MARK: Declared and inferred
 
     @Test func aKitSpecCommandsEffectsAreWhatItDeclaresAndWhatElfhubFinds() {
