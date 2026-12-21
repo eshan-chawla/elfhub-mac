@@ -41,7 +41,8 @@ One entry per test file, with what it covers.
 - `AutomaticLessonTests` (automatic lessons: kept once the reply's voice is said through, with its title and app, unpinned; the switch on by
   default and remembered; off, only the press keeps one, pinned; over the per-lesson cap not kept and nothing said; Save chats off
   keeps it in memory only; Pin and Unpin saved without moving the chat; the oldest unpinned lessons make room (size and count),
-  pinned never, only pinned → not kept and nothing said, the dropped lesson's files and record gone; older lessons decode as pinned;
+  pinned never, only pinned → not kept and nothing said, the dropped lesson's files and record gone, the oldest outside the loaded
+  windows (an older page, another Elf's stream) first, its record changed in its store; older lessons decode as pinned;
   titles from the user's words; index matching by meaningful words and inflections, stop words alone matching nothing, same app first,
   newest next, at most 3; the index fenced with ids, titles, apps and dates, never sentences; only foreground turns (hands-free too)
   with tools and lessons get them, a hands-free replay and build_on loosening nothing (`remember` still refuses the lesson's words); an Elf's catalog from its own chats, none from a deleted chat; the lesson tool: replay records the
@@ -1167,7 +1168,10 @@ One entry per test file, with what it covers.
   into memory, a newer elfhub's file left alone with an in-memory stream, a relaunch starting one new session, an unusable identifier refused)
 - `ElfStreamTurnTests` (a typed turn writes its question and reply to the selected Elf's store, one session, unmarked, nothing in
   another Elf's; a turn that read a page marks its own question and reply and the session in the store, an earlier turn and another Elf's
-  session left clean)
+  session left clean; a conversation no stream answers to, or an Elf's stream let go mid-turn, counts as marked; Delete all chats removes
+  what's on disk with Save chats off and an off-roster Elf's folder, and is refused (button disabled) while a turn is under way; Save chats
+  switched off mid-turn leaves the database and its log byte for byte as they were until it's back on; a turn's history comes only from
+  its own Elf's store and crosses a session break whole only for a clean turn, a marked one as its question)
 - `ElfStreamHistoryBuilderTests` (a marked turn kept whole in the current session and only its question from an earlier one, an earlier
   unmarked turn kept, an earlier report one line with its title or without, several reports of a task one line, errors and unanswered
   questions left out, the summary first and fenced and cut to its limit, the budget keeping the newest)

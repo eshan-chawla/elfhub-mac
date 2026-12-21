@@ -17,6 +17,7 @@
 
 import Combine
 import Foundation
+import os
 
 /// What a reply offers about lessons.
 enum ReplyLessonOffer: Equatable {
@@ -250,13 +251,15 @@ extension TextChatViewModel {
         // what goes, store the new lesson's files, and only then drop the
         // chosen ones. A failed measure or write drops nothing.
         let isKeptInMemory = !chatConversationStore.isSavingChatsEnabled
-        guard let storedLessonsSizeInBytes = await chatConversationStore.lessonStorageSizeInBytesMeasuredOffTheMainActor() else {
+        guard let storedLessonsSizeInBytes = await chatConversationStore.lessonStorageSizeInBytesMeasuredOffTheMainActor(),
+              let keptLessonsOnThisMac = await allKeptLessons() else {
             letItGo(.couldntSave)
             return
         }
         guard let lessonsToDrop = lessonsToDrop(
             makingRoomForLessonOfSizeInBytes: lessonToKeep.sizeInBytes,
             storedLessonsSizeInBytes: storedLessonsSizeInBytes,
+            keptLessonsOnThisMac: keptLessonsOnThisMac,
             isKeptInMemory: isKeptInMemory,
             caps: caps
         ) else {
@@ -284,7 +287,7 @@ extension TextChatViewModel {
             tellWhyItWasntKept(.chatDeleted)
             return
         }
-        await drop(lessonsToDrop)
+        await drop(lessonsToDrop, keptLessonsOnThisMac: keptLessonsOnThisMac)
         updateConversation(withIdentifier: conversationIdentifier, savingToDisk: true) { conversation in
             conversation.recordKeptLesson(lessonToKeep, assistantMessageIdentifier: replyIdentifier)
         }
@@ -298,10 +301,11 @@ extension TextChatViewModel {
     private func lessonsToDrop(
         makingRoomForLessonOfSizeInBytes newLessonSizeInBytes: Int64,
         storedLessonsSizeInBytes: Int64,
+        keptLessonsOnThisMac: KeptLessonsOnThisMac,
         isKeptInMemory: Bool,
         caps: SavedLessonCaps
     ) -> [SavedLessonCatalogEntry]? {
-        let storedLessons = allKeptLessons()
+        let storedLessons = keptLessonsOnThisMac.lessons
         guard let lessonsToDropForTheTotal = SavedLessonSpace.lessonsToDrop(
             makingRoomForLessonOfSizeInBytes: newLessonSizeInBytes,
             storedLessons: storedLessons,
@@ -312,11 +316,11 @@ extension TextChatViewModel {
         let lessonIdentifiersDroppedForTheTotal = Set(lessonsToDropForTheTotal.map(\.lesson.id))
         let remainingLessonsInMemory = storedLessons.filter { storedLesson in
             !lessonIdentifiersDroppedForTheTotal.contains(storedLesson.lesson.id)
-                && lessonIsKeptInMemory(storedLesson)
+                && lessonIsKeptInMemory(storedLesson, keptLessonsOnThisMac: keptLessonsOnThisMac)
         }
         let sizeFreedInMemoryForTheTotal = lessonsToDropForTheTotal
             .filter { droppedLesson in
-                lessonIsKeptInMemory(droppedLesson)
+                lessonIsKeptInMemory(droppedLesson, keptLessonsOnThisMac: keptLessonsOnThisMac)
             }
             .reduce(Int64(0)) { $0 + $1.lesson.sizeInBytes }
         var memoryCaps = caps
@@ -331,26 +335,36 @@ extension TextChatViewModel {
         return lessonsToDropForTheTotal + lessonsToDropForMemory
     }
 
-    /// Drops lessons chosen to make room: their files and their record on
-    /// the reply. One pinned since it was chosen, or already gone, stays.
-    private func drop(_ lessonsToDrop: [SavedLessonCatalogEntry]) async {
+    /// Drops lessons chosen to make room: their record on the reply, in its store (loaded or not), then their files.
+    /// One pinned since it was chosen, or already gone, stays. The check and the change are one step on the stream,
+    /// after every write asked of it before, so a pin still on its way is seen.
+    private func drop(_ lessonsToDrop: [SavedLessonCatalogEntry], keptLessonsOnThisMac: KeptLessonsOnThisMac) async {
         for lessonToDrop in lessonsToDrop {
-            let currentLesson = allKeptLessons().first { $0.replyIdentifier == lessonToDrop.replyIdentifier }?.lesson
-            guard currentLesson?.id == lessonToDrop.lesson.id, currentLesson?.isPinned == false else { continue }
-            guard let streamIdentifier = streamIdentifier(forConversationIdentifier: lessonToDrop.conversationIdentifier) else { continue }
+            guard let streamIdentifier = keptLessonsOnThisMac.streamIdentifier(of: lessonToDrop) else { continue }
+            let replyIdentifier = lessonToDrop.replyIdentifier
+            let lessonIdentifier = lessonToDrop.lesson.id
+            let recordWasCleared = (try? await streamLibrary.perform(onStreamOf: streamIdentifier) { store -> Bool in
+                let replyRecords = try await store.messages(around: replyIdentifier, radius: 0)
+                guard var reply = replyRecords.first(where: { $0.message.id == replyIdentifier })?.message,
+                      let currentLesson = reply.keptLesson,
+                      currentLesson.id == lessonIdentifier,
+                      !currentLesson.isPinned else { return false }
+                reply.keptLesson = nil
+                try await store.update(reply)
+                return true
+            }) ?? false
+            guard recordWasCleared else { continue }
+            forgetKeptLessonInLoadedWindow(ofReplyWithIdentifier: replyIdentifier, inStream: streamIdentifier)
             await chatConversationStore.deleteLessonFilesOffTheMainActor(
-                lessonIdentifier: lessonToDrop.lesson.id,
-                replyIdentifier: lessonToDrop.replyIdentifier,
+                lessonIdentifier: lessonIdentifier,
+                replyIdentifier: replyIdentifier,
                 streamIdentifier: streamIdentifier
             )
-            updateConversation(withIdentifier: lessonToDrop.conversationIdentifier, savingToDisk: true) { conversation in
-                conversation.recordKeptLesson(nil, assistantMessageIdentifier: lessonToDrop.replyIdentifier)
-            }
         }
     }
 
-    private func lessonIsKeptInMemory(_ storedLesson: SavedLessonCatalogEntry) -> Bool {
-        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: storedLesson.conversationIdentifier) else { return false }
+    private func lessonIsKeptInMemory(_ storedLesson: SavedLessonCatalogEntry, keptLessonsOnThisMac: KeptLessonsOnThisMac) -> Bool {
+        guard let streamIdentifier = keptLessonsOnThisMac.streamIdentifier(of: storedLesson) else { return false }
         return chatConversationStore.lessonIsKeptInMemory(
             lessonIdentifier: storedLesson.lesson.id,
             replyIdentifier: storedLesson.replyIdentifier,
@@ -358,9 +372,36 @@ extension TextChatViewModel {
         )
     }
 
-    /// Every kept lesson in the streams loaded this launch (the one on screen as it is now). Lessons on replies not
-    /// loaded yet aren't listed until their page is.
-    private func allKeptLessons() -> [SavedLessonCatalogEntry] {
+    /// Every kept lesson, read from every stream's store (`ElfStreamLibrary.everyStreamIdentifier`: each Elf's folder,
+    /// on the roster or not, and the stores open in memory), not only the pages loaded this launch: the count and the
+    /// size caps cover lessons on replies no window shows. Nil when a store couldn't be read, so nothing is dropped
+    /// on a partial list.
+    private func allKeptLessons() async -> KeptLessonsOnThisMac? {
+        var keptLessonsOnThisMac = KeptLessonsOnThisMac()
+        for streamIdentifier in streamLibrary.everyStreamIdentifier() {
+            guard let lessonRecords = try? await streamLibrary.perform(onStreamOf: streamIdentifier, { store in
+                try await store.messagesWithKeptLessons()
+            }) else {
+                companionLogger.error("A stream's kept lessons couldn't be read, so no lesson was dropped to make room")
+                return nil
+            }
+            let conversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: streamIdentifier)
+            keptLessonsOnThisMac.streamIdentifierByConversationIdentifier[conversationIdentifier] = streamIdentifier
+            for lessonRecord in lessonRecords {
+                guard let keptLesson = lessonRecord.message.keptLesson else { continue }
+                keptLessonsOnThisMac.lessons.append(SavedLessonCatalogEntry(
+                    conversationIdentifier: conversationIdentifier,
+                    replyIdentifier: lessonRecord.message.id,
+                    lesson: keptLesson
+                ))
+            }
+        }
+        return keptLessonsOnThisMac
+    }
+
+    /// Every kept lesson in the streams loaded this launch (the one on screen as it is now), for the lesson index a
+    /// turn gets. Lessons on replies not loaded yet aren't listed until their page is.
+    private func keptLessonsInLoadedWindows() -> [SavedLessonCatalogEntry] {
         loadedStreamWindows.flatMap { conversation in
             conversation.messages.compactMap { message in
                 message.keptLesson.map { keptLesson in
@@ -373,7 +414,7 @@ extension TextChatViewModel {
     /// The lessons kept in the stream of the Elf answering a turn. A deleted reply's are gone.
     func lessonCatalog(forSpeakingElfIdentifier speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] {
         let streamConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: speakingElfIdentifier)
-        return allKeptLessons().filter { $0.conversationIdentifier == streamConversationIdentifier }
+        return keptLessonsInLoadedWindows().filter { $0.conversationIdentifier == streamConversationIdentifier }
     }
 
     /// Pin or unpin the lesson kept on a reply of the stream on screen.
@@ -619,5 +660,16 @@ struct ChatLessonFileReader: LessonFileReading {
             replyIdentifier: replyIdentifier,
             streamIdentifier: streamIdentifier
         )
+    }
+}
+
+/// The kept lessons of every stream on this Mac, with the stream each is in (a stream not loaded, or of an Elf no longer
+/// on the roster, can't be told from its conversation identifier by the chat).
+struct KeptLessonsOnThisMac {
+    var lessons: [SavedLessonCatalogEntry] = []
+    var streamIdentifierByConversationIdentifier: [UUID: String] = [:]
+
+    func streamIdentifier(of keptLesson: SavedLessonCatalogEntry) -> String? {
+        streamIdentifierByConversationIdentifier[keptLesson.conversationIdentifier]
     }
 }

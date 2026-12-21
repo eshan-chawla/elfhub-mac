@@ -10212,6 +10212,23 @@
         }
       }
     },
+    "Available once the reply under way has finished." : {
+      "comment" : "Settings › Chats: tooltip of the disabled Delete all chats button while an Elf is answering.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponible cuando termine la respuesta en curso."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चल रहा जवाब पूरा होने के बाद उपलब्ध होगा।"
+          }
+        }
+      }
+    },
     "Back" : {
       "comment" : "Settings: the Back row at the top.\nWhat's new sheet: shows the page before.",
       "localizations" : {

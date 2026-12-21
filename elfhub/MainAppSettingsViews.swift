@@ -426,6 +426,7 @@ private struct PrivacySettingsContent: View {
         SettingsSection(title: String(localized: "Chats", comment: "Settings: section title.")) {
             ChatHistorySettingsSection(
                 chatConversationStore: companionManager.chatConversationStore,
+                textChatViewModel: companionManager.textChatViewModel,
                 onDeleteAllChats: { Task { await companionManager.textChatViewModel.clearEveryElfsHistory() } }
             )
             SettingsRowDivider()
@@ -553,10 +554,17 @@ private struct AppUpdatesSettingsSection: View {
 /// Where chats are kept and how to remove them.
 struct ChatHistorySettingsSection: View {
     @ObservedObject var chatConversationStore: ChatConversationStore
+    /// Watched for a turn under way, which keeps Delete all disabled.
+    @ObservedObject var textChatViewModel: TextChatViewModel
     /// Goes through the chat, so every Elf's history and the lessons it holds
     /// go (`TextChatViewModel.clearEveryElfsHistory`; refused while a turn is under way).
     let onDeleteAllChats: () -> Void
     @State private var isConfirmingDeleteAll = false
+
+    /// Delete all waits for a turn under way to end, so none of the turn's writes lands after it.
+    static func mayDeleteAllChats(isAnyTurnUnderWay: Bool) -> Bool {
+        !isAnyTurnUnderWay
+    }
     @State private var isConfirmingDeleteScreenshots = false
     /// Measured on appear and a moment after the chats change, not in
     /// `body`: it walks every saved screenshot, and the store changes with
@@ -641,6 +649,13 @@ struct ChatHistorySettingsSection: View {
                 Spacer()
                 Button("Delete all chats…") { isConfirmingDeleteAll = true }
                     .dsDestructiveSecondaryButtonStyle()
+                    .disabled(!Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay))
+                    .help(Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay)
+                        ? ""
+                        : String(
+                            localized: "Available once the reply under way has finished.",
+                            comment: "Settings › Chats: tooltip of the disabled Delete all chats button while an Elf is answering."
+                        ))
             }
             .padding(.vertical, 10)
         }

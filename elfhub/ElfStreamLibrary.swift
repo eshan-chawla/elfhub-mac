@@ -153,6 +153,24 @@ final class ElfStreamLibrary: ObservableObject {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// Every stream there is: the folders under Streams (an Elf on the roster or not) and the stores open this launch
+    /// (in memory while "Save chats" is off). Not the tour's, which is no Elf's.
+    func everyStreamIdentifier() -> [String] {
+        var streamIdentifiers = Set(storeOpeningByElfIdentifier.keys)
+        if let streamsDirectoryURL {
+            let elfFolderURLs = (try? FileManager.default.contentsOfDirectory(
+                at: streamsDirectoryURL,
+                includingPropertiesForKeys: [.isDirectoryKey]
+            )) ?? []
+            for elfFolderURL in elfFolderURLs where (try? elfFolderURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                streamIdentifiers.insert(elfFolderURL.lastPathComponent)
+            }
+        }
+        return streamIdentifiers
+            .filter { Self.isUsableElfIdentifier($0) && !temporaryStreamIdentifiers.contains($0) }
+            .sorted()
+    }
+
     // MARK: Stores
 
     /// The Elf's store, opened the first time it's asked for. A file from a newer elfhub is left untouched and the Elf
@@ -214,6 +232,9 @@ final class ElfStreamLibrary: ObservableObject {
                     markedMessageIdentifiers.append(copiedRecord.message.id)
                 }
             }
+            // The file is left settled now, at the switch: its connection closes whenever it is let go, and that must
+            // not write the log into the file later, while saving is off.
+            try await previousStore.foldWriteAheadLogIntoTheFile()
         }
         guard previousSession.hasReadOutsideContent || !markedMessageIdentifiers.isEmpty else { return }
         // A copied turn marked in an earlier session carries no kinds of its own: it counts as a file, as an unknown kind does.
@@ -294,6 +315,38 @@ final class ElfStreamLibrary: ObservableObject {
                 try FileManager.default.removeItem(at: elfFolderURL)
             }
         }
+    }
+
+    /// Settings › Delete all chats: every stream on this Mac emptied, whatever "Save chats" says. A store open this
+    /// launch is cleared through itself (rows, search index, summary, attachment and lesson folders), after the steps
+    /// asked of it; then every folder under Streams whose stream isn't open on its file — an Elf off the roster, every
+    /// Elf while "Save chats" is off, a newer elfhub's file — is removed whole. False when something couldn't be
+    /// removed (the rest still goes).
+    func clearEveryStream() async -> Bool {
+        var everythingWasCleared = true
+        for streamIdentifier in everyStreamIdentifier() {
+            if storeOpeningByElfIdentifier[streamIdentifier] != nil {
+                do {
+                    try await perform(onStreamOf: streamIdentifier) { store in
+                        try await store.clearHistory(olderThan: nil)
+                    }
+                } catch {
+                    companionLogger.error("An Elf's stream couldn't be cleared: \(error.localizedDescription, privacy: .public)")
+                    everythingWasCleared = false
+                }
+            }
+            let isOpenOnItsFile = storeOpeningByElfIdentifier[streamIdentifier] != nil && streamDirectoryURL(forElf: streamIdentifier) != nil
+            guard !isOpenOnItsFile, let streamsDirectoryURL else { continue }
+            let elfFolderURL = streamsDirectoryURL.appendingPathComponent(streamIdentifier, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: elfFolderURL.path) else { continue }
+            do {
+                try FileManager.default.removeItem(at: elfFolderURL)
+            } catch {
+                companionLogger.error("An Elf's stream folder couldn't be removed: \(error.localizedDescription, privacy: .public)")
+                everythingWasCleared = false
+            }
+        }
+        return everythingWasCleared
     }
 
     /// "Save chats" changed. Off: every open stream becomes an in-memory copy of its newest page, and new ones open in

@@ -388,6 +388,13 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// A kept lesson already dropped in its store: the loaded window (if any) forgets it too, writing nothing more.
+    func forgetKeptLessonInLoadedWindow(ofReplyWithIdentifier replyIdentifier: UUID, inStream streamIdentifier: String) {
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+            window.recordKeptLesson(nil, assistantMessageIdentifier: replyIdentifier)
+        }
+    }
+
     /// Shows an Elf's stream; what the user types then goes to that Elf.
     func selectElf(withIdentifier elfIdentifier: String) {
         showStream(withIdentifier: elfIdentifier)
@@ -609,36 +616,48 @@ final class TextChatViewModel: ObservableObject {
         let clearedMessageIdentifiers: Set<UUID>? = cutoffDate.map { cutoffDate in
             Set((loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.messages ?? []).filter { $0.createdAt < cutoffDate }.map(\.id))
         }
-        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: elfIdentifier)
-        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: elfIdentifier)
+        forgetClearedHistory(ofStream: elfIdentifier, clearedMessageIdentifiers: clearedMessageIdentifiers)
+        return true
+    }
+
+    /// What the chat holds of a cleared history goes too: files and lessons kept in memory, lesson material, and the
+    /// window, which is read again from the store. `clearedMessageIdentifiers` nil: the whole stream.
+    private func forgetClearedHistory(ofStream streamIdentifier: String, clearedMessageIdentifiers: Set<UUID>?) {
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: streamIdentifier)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: streamIdentifier)
         chatConversationStore.forgetScreenshotFileChecks()
         if let clearedMessageIdentifiers {
             for clearedMessageIdentifier in clearedMessageIdentifiers {
                 dropLessonMaterial(ofReplyWithIdentifier: clearedMessageIdentifier)
             }
         } else {
-            dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: elfIdentifier))
+            dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: streamIdentifier))
         }
-        // What's left is read again from the store.
-        changeWindow(ofStreamWithIdentifier: elfIdentifier) { window in
+        let streamIsLoaded = loadedStreamWindow(forStreamIdentifier: streamIdentifier) != nil
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
             window.messages = []
             window.placeByMessageIdentifier = [:]
             window.hasEarlierMessages = false
         }
-        loadNewestPage(ofStreamWithIdentifier: elfIdentifier)
-        return true
+        if streamIsLoaded {
+            loadNewestPage(ofStreamWithIdentifier: streamIdentifier)
+        }
     }
 
-    /// Settings › Delete all chats: every Elf's history is cleared (refused while a turn is under way).
+    /// Settings › Delete all chats: every stream on this Mac is emptied — on disk whatever "Save chats" says, an Elf
+    /// off the roster's too, and the copies in memory (`ElfStreamLibrary.clearEveryStream`). Refused while a turn is
+    /// under way, so no write of the turn lands after it (the button is disabled then:
+    /// `ChatHistorySettingsSection.mayDeleteAllChats`).
     @discardableResult
     func clearEveryElfsHistory() async -> Bool {
         guard !isAnyTurnUnderWay else { return false }
-        var everyHistoryWasCleared = true
-        for elfIdentifier in companionManager.elfManager.elfs.map(\.id) {
-            let historyWasCleared = await clearHistory(ofElf: elfIdentifier, olderThan: nil)
-            everyHistoryWasCleared = everyHistoryWasCleared && historyWasCleared
+        let streamIdentifiersToForget = Set(streamLibrary.everyStreamIdentifier() + loadedStreamWindows.map(\.streamIdentifier))
+            .subtracting([ElfStreamLibrary.guidedTourStreamIdentifier])
+        let everythingWasCleared = await streamLibrary.clearEveryStream()
+        for streamIdentifier in streamIdentifiersToForget {
+            forgetClearedHistory(ofStream: streamIdentifier, clearedMessageIdentifiers: nil)
         }
-        return everyHistoryWasCleared
+        return everythingWasCleared
     }
 
     // MARK: Services › Ask elfhub
@@ -1060,9 +1079,10 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// Whether the current session of this stream has read outside content, as its store says (with any mark asked
-    /// for and not written yet). A store that can't be read counts as marked.
+    /// for and not written yet). A store that can't be read counts as marked, and so does a conversation no stream
+    /// answers to (its Elf left the roster mid-turn, say): gone is never clean.
     func currentSessionHasReadOutsideContent(inConversationWithIdentifier conversationIdentifier: UUID) async -> Bool {
-        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return false }
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return true }
         do {
             let currentSession = try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
                 try await store.currentSession()

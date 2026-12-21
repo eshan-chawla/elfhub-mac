@@ -306,6 +306,17 @@ actor ElfStreamStore {
         return Array(Self.records(from: newestRows).reversed())
     }
 
+    /// Every message with a kept lesson, oldest first, wherever it is in the stream (not only the pages loaded), so
+    /// the lessons' count and size caps cover them all. The payload is JSON with the lesson under its own key, which a
+    /// message's words can't fake (their quotes are escaped); each row is decoded and checked all the same.
+    func messagesWithKeptLessons() throws -> [ElfStreamMessageRecord] {
+        let lessonRows = try database.rows(
+            "SELECT \(Self.messageColumns) FROM messages WHERE payload_json LIKE ? ORDER BY sequence ASC",
+            [.text("%\"keptLesson\":%")]
+        )
+        return Self.records(from: lessonRows).filter { $0.message.keptLesson != nil }
+    }
+
     /// Up to `limit` messages just before `beforeSequence`, oldest first: the next page when the user scrolls up.
     func messages(beforeSequence: Int64, limit: Int) throws -> [ElfStreamMessageRecord] {
         guard limit > 0 else { return [] }
@@ -738,6 +749,12 @@ actor ElfStreamStore {
     /// nothing of it on disk (`secure_delete` already zeroed the freed pages).
     private func makeDeletionsReachTheDisk() throws {
         try database.execute("INSERT INTO messages_fts (messages_fts) VALUES ('optimize')")
+        try checkpointTheWriteAheadLog()
+    }
+
+    /// Folds the write-ahead log into the database file and empties it: what was written is all in the file, so closing
+    /// this connection later changes nothing on disk. Used when "Save chats" goes off and the stream moves to memory.
+    func foldWriteAheadLogIntoTheFile() throws {
         try checkpointTheWriteAheadLog()
     }
 

@@ -237,7 +237,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSearch.swift`** (~90 lines) — `ElfStreamSearchQuery.ftsMatchExpression` (the user's words as quoted FTS5 strings, the last as
   a prefix, nil when nothing searchable: never a syntax error), `ElfStreamSearchHit`, and `ElfStreamSearchSnippet` (SQLite's marked
   excerpt as plain text plus the matched ranges).
-- **`ElfStreamLibrary.swift`** (~320 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
+- **`ElfStreamLibrary.swift`** (~390 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
   (a newer elfhub's file kept as it is with an in-memory store and `ElfStreamNotice`; a damaged one's notice; a new session once per
   launch), each Elf's steps run one at a time in order (`perform`, `enqueue`), the stable per-Elf `conversationIdentifier(forElf:)`,
   where a message's attachments and lessons go, `removeStream`, `setSavesChats` (into memory with the newest page and the safety mark,
@@ -762,7 +762,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   user's own words, word-overlap matching with same-app ranking, at most 3, and the fenced prompt section of ids, titles, apps and
   dates), `LessonUseForTurn` and `LessonTool` (`lesson(id, mode)`: replay records it, build_on returns the Elf's own earlier words
   fenced and marks the turn `.file`). No model, voice or network.
-- **`TextChatViewModel+Lessons.swift`** (~590 lines) — `ReplyLessonOffer`, `ReplyLessonCard` / `ReplyLessonCardKey`,
+- **`TextChatViewModel+Lessons.swift`** (~675 lines) — `ReplyLessonOffer`, `ReplyLessonCard` / `ReplyLessonCardKey`,
   `ReplyLessonLink`; holding the last five replies' material and keeping it automatically once its voice is said through (switch on;
   never a stopped reply) or on the press (pinned), one at a time (chat still in the store, measure off the main actor, caps and the
   in-memory cap, store the new files, then drop the oldest unpinned lessons' files and records in place, record on the reply; a

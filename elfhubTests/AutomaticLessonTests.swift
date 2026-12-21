@@ -344,6 +344,98 @@ struct AutomaticLessonTests {
         #expect(chatConversationStore.lessonStorageSizeInBytes() == sizeOfTwoLessons)
     }
 
+    /// A kept lesson written straight into a stream's store with its files on disk, as an earlier launch left it.
+    private func seedKeptLesson(
+        createdSecondsAgo: TimeInterval,
+        inStream streamIdentifier: String,
+        chatConversationStore: ChatConversationStore
+    ) async throws -> (replyIdentifier: UUID, lesson: SavedLesson) {
+        let lesson = SavedLesson(
+            id: UUID(),
+            createdAt: Date(timeIntervalSinceNow: -createdSecondsAgo),
+            displaySizeInPoints: CGSize(width: 1440, height: 900),
+            screenshotFileName: "screenshot.jpg",
+            pointer: nil,
+            marks: [],
+            sentences: [],
+            sizeInBytes: Int64(maskedScreenshotJPEGData.count)
+        )
+        let reply = StoredChatMessage(role: .assistant, text: "Open the File menu.", keptLesson: lesson)
+        #expect(chatConversationStore.saveLessonFiles(
+            SavedLessonKeeper.KeptLessonFiles(lesson: lesson, fileDataByName: ["screenshot.jpg": maskedScreenshotJPEGData]),
+            replyIdentifier: reply.id,
+            streamIdentifier: streamIdentifier
+        ))
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: streamIdentifier) { store in
+            try await store.append(StoredChatMessage(role: .user, text: "how do I export?"))
+            return try await store.append(reply)
+        }
+        return (reply.id, lesson)
+    }
+
+    private func storedKeptLesson(
+        ofReplyWithIdentifier replyIdentifier: UUID,
+        inStream streamIdentifier: String,
+        chatConversationStore: ChatConversationStore
+    ) async throws -> SavedLesson? {
+        let records = try await chatConversationStore.streamLibrary.perform(onStreamOf: streamIdentifier) { store in
+            try await store.messages(around: replyIdentifier, radius: 0)
+        }
+        return try #require(records.first { $0.message.id == replyIdentifier }).message.keptLesson
+    }
+
+    /// The count and the size cover every lesson on this Mac, so the oldest unpinned one goes first even when its reply
+    /// isn't in any window loaded this launch: an older page of the stream on screen, or another Elf's stream.
+    @Test func theOldestLessonOutsideTheLoadedWindowsMakesRoomFirst() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        // Oldest: on the main Elf's stream, then pushed out of its newest page by later messages.
+        let oldestSeeded = try await seedKeptLesson(createdSecondsAgo: 2 * 86_400, inStream: ElfManager.mainElfIdentifier, chatConversationStore: chatConversationStore)
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            for fillerNumber in 0..<(ElfStreamLibrary.pageSize + 10) {
+                try await store.append(StoredChatMessage(role: .user, text: "filler \(fillerNumber)"))
+            }
+        }
+        // Next oldest: in another Elf's stream, never opened by the chat.
+        let otherElfsSeeded = try await seedKeptLesson(createdSecondsAgo: 86_400, inStream: "juniper", chatConversationStore: chatConversationStore)
+
+        var caps = SavedLessonCaps.standard
+        caps.maximumLessonCount = 2
+        let textChatViewModel = makeTextChatViewModel(chatConversationStore: chatConversationStore, lessonCaps: caps)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: textChatViewModel.activeConversation.id)
+        #expect(!textChatViewModel.activeConversation.messages.contains { $0.id == oldestSeeded.replyIdentifier }, "outside the loaded page")
+
+        let firstNewReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        #expect(keptLesson(of: firstNewReplyIdentifier, in: textChatViewModel) != nil, "kept: room was made")
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: textChatViewModel.activeConversation.id)
+        #expect(try await storedKeptLesson(
+            ofReplyWithIdentifier: oldestSeeded.replyIdentifier, inStream: ElfManager.mainElfIdentifier, chatConversationStore: chatConversationStore
+        ) == nil, "the oldest made room, its record changed in its store")
+        #expect(chatConversationStore.lessonFileData(
+            named: "screenshot.jpg", lessonIdentifier: oldestSeeded.lesson.id,
+            replyIdentifier: oldestSeeded.replyIdentifier, streamIdentifier: ElfManager.mainElfIdentifier
+        ) == nil, "and its files went")
+        #expect(try await storedKeptLesson(
+            ofReplyWithIdentifier: otherElfsSeeded.replyIdentifier, inStream: "juniper", chatConversationStore: chatConversationStore
+        ) == otherElfsSeeded.lesson)
+
+        // The next one makes room with the other Elf's lesson, the oldest left.
+        let secondNewReplyIdentifier = completeReplyThatDrew(in: textChatViewModel).assistantMessageIdentifier
+        await textChatViewModel.lessonKeepingQueueTail?.value
+        #expect(keptLesson(of: secondNewReplyIdentifier, in: textChatViewModel) != nil)
+        #expect(keptLesson(of: firstNewReplyIdentifier, in: textChatViewModel) != nil)
+        #expect(try await storedKeptLesson(
+            ofReplyWithIdentifier: otherElfsSeeded.replyIdentifier, inStream: "juniper", chatConversationStore: chatConversationStore
+        ) == nil)
+        #expect(chatConversationStore.lessonFileData(
+            named: "screenshot.jpg", lessonIdentifier: otherElfsSeeded.lesson.id,
+            replyIdentifier: otherElfsSeeded.replyIdentifier, streamIdentifier: "juniper"
+        ) == nil)
+    }
+
     @Test func aPinnedLessonIsNeverDroppedToMakeRoom() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
