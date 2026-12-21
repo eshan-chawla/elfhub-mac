@@ -1164,6 +1164,12 @@ One entry per test file, with what it covers.
 - `ElfStreamSearchTests` (a typed search as quoted words with the last as a prefix, quotes doubled, nothing searchable as nil, every
   search-syntax and odd-character case run against the index without an error, operators matched as plain words, other scripts, the
   marked excerpt turned into plain text with its ranges)
+- `ElfStreamLibraryTests` (an Elf's search never returns another's unless asked, a stable conversation identifier per Elf, removing a
+  stream deletes its folder, "Save chats" off writes nothing and on writes again with the window kept in view, the safety mark carried
+  into memory, a newer elfhub's file left alone with an in-memory stream, a relaunch starting one new session, an unusable identifier refused)
+- `ElfStreamHistoryBuilderTests` (a marked turn kept whole in the current session and only its question from an earlier one, an earlier
+  unmarked turn kept, an earlier report one line with its title or without, several reports of a task one line, errors and unanswered
+  questions left out, the summary first and fenced and cut to its limit, the budget keeping the newest)
 - `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
   move retried at the next launch, nothing else touched)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,

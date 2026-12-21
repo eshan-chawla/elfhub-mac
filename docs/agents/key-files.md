@@ -237,6 +237,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSearch.swift`** (~90 lines) — `ElfStreamSearchQuery.ftsMatchExpression` (the user's words as quoted FTS5 strings, the last as
   a prefix, nil when nothing searchable: never a syntax error), `ElfStreamSearchHit`, and `ElfStreamSearchSnippet` (SQLite's marked
   excerpt as plain text plus the matched ranges).
+- **`ElfStreamLibrary.swift`** (~320 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
+  (a newer elfhub's file kept as it is with an in-memory store and `ElfStreamNotice`; a damaged one's notice; a new session once per
+  launch), each Elf's steps run one at a time in order (`perform`, `enqueue`), the stable per-Elf `conversationIdentifier(forElf:)`,
+  where a message's attachments and lessons go, `removeStream`, `setSavesChats` (into memory with the newest page and the safety mark,
+  back onto disk) and `search` across Elfs, newest first.
+- **`ElfStreamHistoryBuilder.swift`** (~160 lines) — What the model sees of a stream each turn: the current session whole, from earlier
+  sessions only turns that read nothing from outside (a marked one gives its question only, a report one line "Background work
+  finished: <title>"), the running summary first and fenced (≤ 4,000 characters), then `ConversationHistoryBudget`.
 - **`LegacyChatReset.swift`** (~50 lines) — `LegacyChatReset.runOnce`: moves the old chats' folder (`Conversations/`, with `Attachments/`,
   `Screenshots/` and `Lessons/` inside) to the Trash once (flag `legacyChatsWereResetForElfStreams`); not called by the app yet.
 - **`ChatAttachment.swift`** (~445 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the

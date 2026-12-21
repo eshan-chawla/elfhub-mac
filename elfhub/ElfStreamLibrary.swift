@@ -1,0 +1,321 @@
+//
+//  ElfStreamLibrary.swift
+//  elfhub
+//
+//  Every Elf's stream, one `ElfStreamStore` per Elf under
+//  `Application Support/elfhub/Streams/<elf id>/` (in memory while "Save chats" is
+//  off, in the unit-test host, or for a file a newer elfhub made). Stores open
+//  lazily and off the main actor (opening checks the whole file), and each Elf's
+//  work runs one step at a time in the order it was asked for, so a reply's
+//  update never lands before its question, and a check of the safety mark sees
+//  every mark asked for before it.
+//
+//  Switching "Save chats" moves the open streams: off, each becomes an in-memory
+//  copy of the newest page it had (so the window stays in view) carrying its
+//  safety mark; on, each opens its file again and writes there from then on.
+//
+
+import Combine
+import CryptoKit
+import Foundation
+import os
+
+nonisolated enum ElfStreamLibraryError: Error, Equatable {
+    /// An Elf identifier that isn't a plain folder name ("", ".hidden", "a/b").
+    case unusableElfIdentifier(String)
+}
+
+/// A one-line notice a stream shows the user about its storage.
+nonisolated enum ElfStreamNotice: Equatable, Sendable {
+    /// The stream's file couldn't be read, was copied aside, and a new one started.
+    case damagedFileSetAside
+    /// The stream's file was made by a newer elfhub: it is left as it is, and this stream lasts until quit.
+    case keptInMemoryBecauseANewerElfhubMadeIt
+
+    var message: String {
+        switch self {
+        case .damagedFileSetAside:
+            return String(
+                localized: "This conversation's saved history couldn't be read, so it was set aside and a new one started.",
+                comment: "One-line notice in an Elf's conversation: its history file was damaged and copied aside."
+            )
+        case .keptInMemoryBecauseANewerElfhubMadeIt:
+            return String(
+                localized: "A newer elfhub saved this conversation, so it's left as it is and nothing new is saved until you update.",
+                comment: "One-line notice in an Elf's conversation: its file is from a newer elfhub, so it isn't written."
+            )
+        }
+    }
+}
+
+@MainActor
+final class ElfStreamLibrary: ObservableObject {
+    /// How many messages a page holds: the newest page when a stream opens, then one more each time the user scrolls up.
+    nonisolated static let pageSize = 60
+
+    @Published private(set) var savesChats: Bool
+    /// What each stream has to tell the user about its storage, by Elf.
+    @Published private(set) var noticeByElfIdentifier: [String: ElfStreamNotice] = [:]
+
+    /// Nil: every stream lives in memory, whatever "Save chats" says (the unit-test host).
+    let streamsDirectoryURL: URL?
+    private let now: @Sendable () -> Date
+
+    /// Each Elf's store, opening or open.
+    private var storeOpeningByElfIdentifier: [String: Task<ElfStreamStore, Error>] = [:]
+    /// The last step asked of each Elf's stream; the next one waits for it.
+    private var lastStepByElfIdentifier: [String: Task<Void, Never>] = [:]
+    /// A relaunch starts a new session once per Elf per launch, when its stream first opens, never when it reopens
+    /// after "Save chats" changed (that would clear the safety mark of a session still going).
+    private var elfIdentifiersWhoseRelaunchSessionStarted: Set<String> = []
+    /// Elfs whose file a newer elfhub made: their stream stays in memory, whatever "Save chats" says, until quit.
+    private var elfIdentifiersKeptInMemory: Set<String> = []
+
+    nonisolated static var defaultStreamsDirectoryURL: URL? {
+        // The unit-test host never opens the real streams.
+        if CompanionManager.isRunningUnitTests { return nil }
+        let applicationSupportDirectoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return applicationSupportDirectoryURL
+            .appendingPathComponent("elfhub", isDirectory: true)
+            .appendingPathComponent("Streams", isDirectory: true)
+    }
+
+    init(streamsDirectoryURL: URL?, savesChats: Bool, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.streamsDirectoryURL = streamsDirectoryURL
+        self.savesChats = savesChats
+        self.now = now
+    }
+
+    // MARK: Identity
+
+    /// The identifier the rest of elfhub knows an Elf's stream by (approval cards, paused screen work, a task's origin,
+    /// the turn's screen gate): the same for the same Elf in every launch, different for every Elf.
+    nonisolated static func conversationIdentifier(forElf elfIdentifier: String) -> UUID {
+        let digest = SHA256.hash(data: Data("elfhub-elf-stream:\(elfIdentifier)".utf8))
+        var uuidBytes = Array(digest.prefix(16))
+        // Marked as a name-based UUID (version 5 layout, RFC 4122 variant), so it never looks like a random one.
+        uuidBytes[6] = (uuidBytes[6] & 0x0F) | 0x50
+        uuidBytes[8] = (uuidBytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            uuidBytes[0], uuidBytes[1], uuidBytes[2], uuidBytes[3], uuidBytes[4], uuidBytes[5], uuidBytes[6], uuidBytes[7],
+            uuidBytes[8], uuidBytes[9], uuidBytes[10], uuidBytes[11], uuidBytes[12], uuidBytes[13], uuidBytes[14], uuidBytes[15]
+        ))
+    }
+
+    /// Whether an Elf identifier can name a folder of its own (no path in it, nothing hidden).
+    nonisolated static func isUsableElfIdentifier(_ elfIdentifier: String) -> Bool {
+        !elfIdentifier.isEmpty
+            && !elfIdentifier.hasPrefix(".")
+            && !elfIdentifier.contains("/")
+            && !elfIdentifier.contains(":")
+            && elfIdentifier.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    // MARK: Where an Elf's files go
+
+    /// The folder for an Elf's stream while it is saved to disk; nil while it lives in memory.
+    func streamDirectoryURL(forElf elfIdentifier: String) -> URL? {
+        guard savesChats,
+              !elfIdentifiersKeptInMemory.contains(elfIdentifier),
+              Self.isUsableElfIdentifier(elfIdentifier),
+              let streamsDirectoryURL else { return nil }
+        return streamsDirectoryURL.appendingPathComponent(elfIdentifier, isDirectory: true)
+    }
+
+    /// Where a message's files go (`Attachments/<message id>/`), so deleting the message or clearing the stream
+    /// takes them; nil while the stream lives in memory.
+    func attachmentsDirectoryURL(forElf elfIdentifier: String) -> URL? {
+        streamDirectoryURL(forElf: elfIdentifier)?.appendingPathComponent("Attachments", isDirectory: true)
+    }
+
+    /// Where a reply's kept lesson goes (`Lessons/<message id>/`); nil while the stream lives in memory.
+    func lessonsDirectoryURL(forElf elfIdentifier: String) -> URL? {
+        streamDirectoryURL(forElf: elfIdentifier)?.appendingPathComponent("Lessons", isDirectory: true)
+    }
+
+    /// Every Elf folder under Streams that has one of these subfolders, for measuring or deleting all of a kind of file.
+    func everyStreamSubfolderURL(named subfolderName: String) -> [URL] {
+        guard let streamsDirectoryURL else { return [] }
+        let elfFolderURLs = (try? FileManager.default.contentsOfDirectory(
+            at: streamsDirectoryURL,
+            includingPropertiesForKeys: [.isDirectoryKey]
+        )) ?? []
+        return elfFolderURLs
+            .map { $0.appendingPathComponent(subfolderName, isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    // MARK: Stores
+
+    /// The Elf's store, opened the first time it's asked for. A file from a newer elfhub is left untouched and the Elf
+    /// gets an in-memory store with a notice; a damaged file set aside gets a notice too.
+    func store(forElf elfIdentifier: String) async throws -> ElfStreamStore {
+        try await storeOpening(forElf: elfIdentifier).value
+    }
+
+    private func storeOpening(forElf elfIdentifier: String) throws -> Task<ElfStreamStore, Error> {
+        guard Self.isUsableElfIdentifier(elfIdentifier) else { throw ElfStreamLibraryError.unusableElfIdentifier(elfIdentifier) }
+        if let storeOpening = storeOpeningByElfIdentifier[elfIdentifier] { return storeOpening }
+        let storeOpening = openStore(forElf: elfIdentifier, carryingFrom: nil)
+        storeOpeningByElfIdentifier[elfIdentifier] = storeOpening
+        return storeOpening
+    }
+
+    /// Opens the Elf's store where it belongs now. With `previousStore`, the stream is moving between disk and memory:
+    /// into memory it takes the newest page along, and either way the safety mark of the session going on comes too.
+    private func openStore(forElf elfIdentifier: String, carryingFrom previousStoreOpening: Task<ElfStreamStore, Error>?) -> Task<ElfStreamStore, Error> {
+        let location: ElfStreamLocation = streamDirectoryURL(forElf: elfIdentifier).map { .onDisk(directoryURL: $0) } ?? .inMemory
+        let startsRelaunchSession = !elfIdentifiersWhoseRelaunchSessionStarted.contains(elfIdentifier)
+        elfIdentifiersWhoseRelaunchSessionStarted.insert(elfIdentifier)
+        let now = now
+        return Task { [weak self] in
+            let openedStore = try await Task.detached(priority: .userInitiated) { () -> (store: ElfStreamStore, fileIsNewer: Bool) in
+                do {
+                    return (try ElfStreamStore(elfIdentifier: elfIdentifier, location: location, now: now), false)
+                } catch ElfStreamSchemaError.createdByANewerVersion {
+                    return (try ElfStreamStore(elfIdentifier: elfIdentifier, location: .inMemory, now: now), true)
+                }
+            }.value
+            if openedStore.fileIsNewer {
+                self?.elfIdentifiersKeptInMemory.insert(elfIdentifier)
+                self?.noticeByElfIdentifier[elfIdentifier] = .keptInMemoryBecauseANewerElfhubMadeIt
+            }
+            if await openedStore.store.takeDamagedNotice() {
+                self?.noticeByElfIdentifier[elfIdentifier] = .damagedFileSetAside
+            }
+
+            if let previousStoreOpening, let previousStore = try? await previousStoreOpening.value {
+                try await Self.carry(from: previousStore, to: openedStore.store, copyingNewestPage: location.isInMemory)
+            } else if startsRelaunchSession {
+                try await openedStore.store.startNewSessionAfterRelaunch()
+            }
+            return openedStore.store
+        }
+    }
+
+    /// Moving a stream: into memory, its newest page is copied so it stays in view (marked turns stay marked); the
+    /// session going on keeps its safety mark either way. Copied messages all join the new store's one session, which
+    /// is then marked whenever anything copied or the session was: never less marked than before.
+    private static func carry(from previousStore: ElfStreamStore, to newStore: ElfStreamStore, copyingNewestPage: Bool) async throws {
+        let previousSession = try await previousStore.currentSession()
+        var markedMessageIdentifiers: [UUID] = []
+        if copyingNewestPage {
+            for copiedRecord in try await previousStore.newestMessages(limit: pageSize) {
+                try await newStore.append(copiedRecord.message)
+                if copiedRecord.turnReadOutsideContent {
+                    markedMessageIdentifiers.append(copiedRecord.message.id)
+                }
+            }
+        }
+        guard previousSession.hasReadOutsideContent || !markedMessageIdentifiers.isEmpty else { return }
+        // A copied turn marked in an earlier session carries no kinds of its own: it counts as a file, as an unknown kind does.
+        let carriedKinds = previousSession.outsideContentKindsRead.isEmpty ? [.file] : previousSession.outsideContentKindsRead
+        try await newStore.markTurnReadOutsideContent(messageIdentifiers: markedMessageIdentifiers, kinds: carriedKinds)
+    }
+
+    // MARK: Steps, one at a time per Elf
+
+    /// Runs `step` on the Elf's store after every step asked for before it, and returns what it returns.
+    func perform<StepResult: Sendable>(
+        onStreamOf elfIdentifier: String,
+        _ step: @escaping @Sendable (ElfStreamStore) async throws -> StepResult
+    ) async throws -> StepResult {
+        try await scheduleStep(onStreamOf: elfIdentifier, step).value
+    }
+
+    /// As `perform`, without waiting: a failure is logged (a write the user can't fix from here). The step takes its
+    /// place in line now, before this returns, so a `perform` asked for right after runs after it.
+    func enqueue(onStreamOf elfIdentifier: String, _ step: @escaping @Sendable (ElfStreamStore) async throws -> Void) {
+        do {
+            let stepTask = try scheduleStep(onStreamOf: elfIdentifier, step)
+            Task {
+                do {
+                    try await stepTask.value
+                } catch {
+                    companionLogger.error("An Elf's stream couldn't be written: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        } catch {
+            companionLogger.error("An Elf's stream couldn't be opened: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Puts `step` in line for the Elf's stream, synchronously, so steps run in the order they were asked for.
+    private func scheduleStep<StepResult: Sendable>(
+        onStreamOf elfIdentifier: String,
+        _ step: @escaping @Sendable (ElfStreamStore) async throws -> StepResult
+    ) throws -> Task<StepResult, Error> {
+        let storeOpening = try storeOpening(forElf: elfIdentifier)
+        let previousStep = lastStepByElfIdentifier[elfIdentifier]
+        let stepTask = Task { () throws -> StepResult in
+            await previousStep?.value
+            return try await step(try await storeOpening.value)
+        }
+        lastStepByElfIdentifier[elfIdentifier] = Task { _ = try? await stepTask.value }
+        return stepTask
+    }
+
+    /// Waits until every step asked of the Elf's stream so far has run.
+    func waitForQueuedSteps(ofElf elfIdentifier: String) async {
+        _ = try? await perform(onStreamOf: elfIdentifier) { _ in () }
+    }
+
+    // MARK: Removing and switching
+
+    /// Deletes the Elf's stream and its folder (the Elf is gone), once the steps asked of it have run.
+    func removeStream(forElf elfIdentifier: String) async throws {
+        guard Self.isUsableElfIdentifier(elfIdentifier) else { throw ElfStreamLibraryError.unusableElfIdentifier(elfIdentifier) }
+        if storeOpeningByElfIdentifier[elfIdentifier] != nil {
+            await waitForQueuedSteps(ofElf: elfIdentifier)
+        }
+        storeOpeningByElfIdentifier[elfIdentifier] = nil
+        lastStepByElfIdentifier[elfIdentifier] = nil
+        noticeByElfIdentifier[elfIdentifier] = nil
+        if let streamsDirectoryURL {
+            let elfFolderURL = streamsDirectoryURL.appendingPathComponent(elfIdentifier, isDirectory: true)
+            if FileManager.default.fileExists(atPath: elfFolderURL.path) {
+                try FileManager.default.removeItem(at: elfFolderURL)
+            }
+        }
+    }
+
+    /// "Save chats" changed. Off: every open stream becomes an in-memory copy of its newest page, and new ones open in
+    /// memory; nothing more touches the disk. On: every stream opens its file again and writes there from then on (what
+    /// was said while it was off is not written). Each move runs after the steps already asked of that stream.
+    func setSavesChats(_ savesChats: Bool) {
+        guard savesChats != self.savesChats else { return }
+        self.savesChats = savesChats
+        for (elfIdentifier, previousStoreOpening) in storeOpeningByElfIdentifier where !elfIdentifiersKeptInMemory.contains(elfIdentifier) {
+            let previousStep = lastStepByElfIdentifier[elfIdentifier]
+            let waitingPreviousStoreOpening = Task { () throws -> ElfStreamStore in
+                await previousStep?.value
+                return try await previousStoreOpening.value
+            }
+            let movedStoreOpening = openStore(forElf: elfIdentifier, carryingFrom: waitingPreviousStoreOpening)
+            storeOpeningByElfIdentifier[elfIdentifier] = movedStoreOpening
+            lastStepByElfIdentifier[elfIdentifier] = Task { _ = try? await movedStoreOpening.value }
+        }
+    }
+
+    // MARK: Searching
+
+    /// The matches in these Elfs' streams, newest first, at most `limit`. An Elf whose stream can't be opened adds none.
+    func search(words: String, elfIdentifiers: [String], limit: Int) async -> [ElfStreamSearchHit] {
+        var everyHit: [ElfStreamSearchHit] = []
+        for elfIdentifier in elfIdentifiers {
+            let elfsHits = (try? await perform(onStreamOf: elfIdentifier) { store in
+                try await store.search(words: words, limit: limit)
+            }) ?? []
+            everyHit += elfsHits
+        }
+        return Array(everyHit.sorted { $0.createdAt > $1.createdAt }.prefix(max(0, limit)))
+    }
+}
+
+private extension ElfStreamLocation {
+    var isInMemory: Bool {
+        if case .inMemory = self { return true }
+        return false
+    }
+}
