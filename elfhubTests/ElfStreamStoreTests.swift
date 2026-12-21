@@ -258,6 +258,59 @@ struct ElfStreamStoreTests {
         #expect(nextDay.sessionIdentifier != replyRecord.sessionIdentifier)
     }
 
+    @Test func markingATurnCountsAsActivityAndKeepsTheMarkedSessionAlive() async throws {
+        // A turn can work for a long time without a new message (a screen run, an approval card, a tool loop) and read a
+        // page late in it: the mark must last 30 quiet minutes from that read, not from the question.
+        let clock = StreamTestClock()
+        let store = try makeInMemoryStore(clock: clock)
+        let questionRecord = try await store.append(makeMessage("find me a hotel"))
+
+        clock.advance(byMinutes: 25)
+        try await store.markTurnReadOutsideContent(messageIdentifiers: [questionRecord.message.id], kinds: [.web])
+        clock.advance(byMinutes: 6)
+
+        let sessionAfterTheRead = try await store.currentSession()
+        #expect(sessionAfterTheRead.identifier == questionRecord.sessionIdentifier, "31 minutes after the question, 6 after the read")
+        #expect(sessionAfterTheRead.hasReadOutsideContent)
+        #expect(sessionAfterTheRead.outsideContentKindsRead == [.web])
+        let replyRecord = try await store.append(makeMessage("Here are some hotels", role: .assistant))
+        #expect(replyRecord.sessionIdentifier == questionRecord.sessionIdentifier)
+
+        // The mark still ends after a quiet break counted from the last activity.
+        clock.advance(byMinutes: 30)
+        let sessionAfterTheBreak = try await store.currentSession()
+        #expect(sessionAfterTheBreak.identifier != questionRecord.sessionIdentifier)
+        #expect(!sessionAfterTheBreak.hasReadOutsideContent)
+    }
+
+    @Test func updatingTheNewestMessageIsActivityEvenAfterALongSilence() async throws {
+        let clock = StreamTestClock()
+        let store = try makeInMemoryStore(clock: clock)
+
+        // A reply updated 29 minutes in keeps its session for 29 more.
+        var replyBeingWritten = makeMessage("working…", role: .assistant)
+        let replyRecord = try await store.append(replyBeingWritten)
+        clock.advance(byMinutes: 29)
+        replyBeingWritten.text = "working… still"
+        try await store.update(replyBeingWritten)
+        clock.advance(byMinutes: 29)
+        #expect(try await store.currentSession().identifier == replyRecord.sessionIdentifier)
+
+        // A turn that is silent for more than 30 minutes and then finishes: its final update is activity of its own session.
+        clock.advance(byMinutes: 1)
+        let secondRecord = try await store.append(makeMessage("one more thing"))
+        let secondSessionIdentifier = secondRecord.sessionIdentifier
+        var finalReply = makeMessage("", role: .assistant)
+        try await store.append(finalReply)
+        clock.advance(byMinutes: 40)
+        finalReply.text = "Done, after a long run"
+        try await store.update(finalReply)
+        clock.advance(byMinutes: 1)
+
+        let followUp = try await store.append(makeMessage("thanks"))
+        #expect(followUp.sessionIdentifier == secondSessionIdentifier, "the turn in progress kept its session alive")
+    }
+
     @Test func relaunchingStartsAFreshUnmarkedSession() async throws {
         let clock = StreamTestClock()
         let store = try makeInMemoryStore(clock: clock)

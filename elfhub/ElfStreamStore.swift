@@ -175,8 +175,9 @@ actor ElfStreamStore {
     /// stream is left gone: a reply still streaming into a message the user just deleted must not bring it back.
     ///
     /// The search index is only touched when the text itself changed, so call this when there is something new to say, not
-    /// for every streamed word. While the message is the live session's, an update counts as activity, so a reply that
-    /// streams for a long time keeps its session alive; an update to an older session's message never revives it.
+    /// for every streamed word. An update is activity of its session when the message is the newest in the stream (a turn
+    /// in progress keeps its session alive, however long it was silent before this update), or when its session is still
+    /// live; an update to an older message of a session that has already lapsed never revives it.
     func update(_ message: StoredChatMessage) throws {
         let updateMoment = now()
         let payloadJSON = try Self.payloadJSON(of: message)
@@ -206,9 +207,12 @@ actor ElfStreamStore {
                 )
             }
 
+            let newestSequenceRows = try database.rows("SELECT MAX(sequence) AS newest_sequence FROM messages")
+            let messageIsTheNewestInTheStream = newestSequenceRows.first?.int64("newest_sequence") == sequence
             if let latestSession = try latestSession(),
                latestSession.identifier.uuidString == existingRow.string("session_identifier"),
-               updateMoment.timeIntervalSince(latestSession.lastActivityAt) < ElfStreamSessionRule.quietGap {
+               messageIsTheNewestInTheStream
+                   || updateMoment.timeIntervalSince(latestSession.lastActivityAt) < ElfStreamSessionRule.quietGap {
                 try database.execute(
                     "UPDATE sessions SET last_activity_at = MAX(last_activity_at, ?) WHERE identifier = ?",
                     [.real(updateMoment.timeIntervalSince1970), .text(latestSession.identifier.uuidString)]
@@ -220,8 +224,9 @@ actor ElfStreamStore {
     // MARK: Sessions and the safety mark
 
     /// Records that these messages' turn read something from outside, and that this kind of thing was read in the current
-    /// session (so the session counts as marked until a quiet break or a relaunch). Messages that aren't in the stream
-    /// are skipped.
+    /// session (so the session counts as marked until a quiet break or a relaunch). The read is activity: the session's
+    /// 30 quiet minutes run from now, so a turn that worked a long while without a new message and read a page late is
+    /// still marked when it ends. Messages that aren't in the stream are skipped.
     func markTurnReadOutsideContent(messageIdentifiers: [UUID], kinds: Set<ElfChangeLogEntry.Influence>) throws {
         let markMoment = now()
         try database.inTransaction {
@@ -234,8 +239,16 @@ actor ElfStreamStore {
             let session = try sessionForActivity(at: markMoment)
             let kindsReadInSession = session.outsideContentKindsRead.union(kinds)
             try database.execute(
-                "UPDATE sessions SET read_outside_content = 1, outside_content_kinds = ? WHERE identifier = ?",
-                [.text(try Self.json(ofKinds: kindsReadInSession)), .text(session.identifier.uuidString)]
+                """
+                UPDATE sessions SET read_outside_content = 1, outside_content_kinds = ?,
+                                    last_activity_at = MAX(last_activity_at, ?)
+                WHERE identifier = ?
+                """,
+                [
+                    .text(try Self.json(ofKinds: kindsReadInSession)),
+                    .real(markMoment.timeIntervalSince1970),
+                    .text(session.identifier.uuidString),
+                ]
             )
         }
     }
@@ -249,8 +262,11 @@ actor ElfStreamStore {
         }
     }
 
-    /// The session a message arriving now would join. After a quiet gap that is a new, unmarked session, made here: time
-    /// alone ends the mark, whether or not anything is said.
+    /// The session a message arriving now would join. The rule: the newest session while its last activity (a message
+    /// appended, a turn's read marked, an update of the newest message) was less than `ElfStreamSessionRule.quietGap`
+    /// ago; otherwise a new, unmarked session. So this may write: when the gap has passed it makes the new session's row
+    /// here (time alone ends the mark, whether or not anything is said), and the next message joins it. Asking is not
+    /// itself activity.
     func currentSession() throws -> ElfStreamSession {
         let askMoment = now()
         return try database.inTransaction {
