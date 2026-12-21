@@ -183,7 +183,8 @@ nonisolated enum KitSpecFormat {
                 name: inputName,
                 description: trimmedText(propertyObject["description"]),
                 isRequiredBySchema: requiredNames.contains(inputName),
-                valueType: (propertyObject["type"] as? String).flatMap(KitInputValueType.init(rawValue:)) ?? .string
+                valueType: (propertyObject["type"] as? String).flatMap(KitInputValueType.init(rawValue:)) ?? .string,
+                declaredFormat: propertyObject["format"] as? String
             ))
         }
         return inputs

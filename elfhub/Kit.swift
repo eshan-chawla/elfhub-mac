@@ -97,9 +97,10 @@ nonisolated enum KitFormat: Equatable, Sendable {
     }
 }
 
-/// What a Kit Spec command says it does to the world (Kit Spec §5). Only
-/// described for now: elfhub doesn't ask by effect yet, and the check fails
-/// a kit whose code does more than its effects say.
+/// What a Kit Spec command says it does to the world (Kit Spec §5). The
+/// check fails a kit whose code does more than its effects say; elfhub adds
+/// what it finds in the code itself (KitEffectInference), and a command with
+/// a high-impact effect asks on the approval card every run (KitCommandRunEffect).
 nonisolated enum KitEffect: String, CaseIterable, Codable, Sendable {
     case read
     case navigate
@@ -153,6 +154,20 @@ nonisolated struct KitCommandInput: Equatable, Sendable {
     /// format-1 input, whose description says it.
     var isRequiredBySchema: Bool? = nil
     var valueType: KitInputValueType = .string
+    /// A Kit Spec input's schema `format` ("password", "date"…); nil for format 1.
+    var declaredFormat: String? = nil
+
+    /// A value the approval card shows masked: a Kit Spec input whose format
+    /// says password or secret, or one named like a password, token, PIN or
+    /// key (Kit Spec says kits must not ask for passwords; one that does is
+    /// still never shown).
+    var isSecret: Bool {
+        if let declaredFormat, ["password", "secret"].contains(declaredFormat.lowercased()) { return true }
+        let nameParts = Set(name.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init))
+        let secretNameParts: Set<String> = ["password", "passwd", "passcode", "passphrase", "secret", "token", "pin", "otp", "apikey"]
+        if !nameParts.isDisjoint(with: secretNameParts) { return true }
+        return nameParts.contains("api") && nameParts.contains("key")
+    }
 
     var isOptional: Bool {
         if let isRequiredBySchema { return !isRequiredBySchema }
