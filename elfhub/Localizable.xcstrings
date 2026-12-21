@@ -12854,6 +12854,23 @@
         }
       }
     },
+    "Close the lesson" : {
+      "comment" : "Chat reply: help on the Hide lesson button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar la lección"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सबक बंद करें"
+          }
+        }
+      }
+    },
     "Close the notepad (it stays saved in the chat)" : {
       "comment" : "Shown by FloatingNotepadView in NotepadViews.swift.",
       "localizations" : {
@@ -20126,6 +20143,23 @@
         }
       }
     },
+    "Hide lesson" : {
+      "comment" : "Chat reply: button that closes the lesson's replay card.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar lección"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सबक छिपाएँ"
+          }
+        }
+      }
+    },
     "Hide personal numbers in screenshots and files" : {
       "comment" : "Settings: row title.",
       "localizations" : {
@@ -22428,6 +22462,23 @@
         }
       }
     },
+    "Keep drawn answers as lessons" : {
+      "comment" : "Settings: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar como lecciones las respuestas que dibujan"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "निशान वाले जवाबों को सबक के रूप में रखें"
+          }
+        }
+      }
+    },
     "Keep official kits up to date" : {
       "comment" : "Settings › Kits: toggle title.",
       "localizations" : {
@@ -22538,6 +22589,23 @@
         }
       }
     },
+    "Keep this lesson when older ones make room for new ones" : {
+      "comment" : "Chat reply: help on Pin.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva esta lección cuando las antiguas dejan sitio a las nuevas"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पुराने सबक नए सबकों के लिए जगह खाली करें, तब भी इस सबक को रखें"
+          }
+        }
+      }
+    },
     "Keeping the lesson" : {
       "comment" : "Chat reply: help on Keep as lesson while saving.",
       "localizations" : {
@@ -22585,6 +22653,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हर सवाल का स्क्रीनशॉट चैट में रहता है। ब्लॉकलिस्ट ऐप कभी कैप्चर नहीं होते।"
+          }
+        }
+      }
+    },
+    "Keeps each reply that drew on screen, to replay or build on later." : {
+      "comment" : "Settings: detail of “Keep drawn answers as lessons”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda cada respuesta que dibujó en la pantalla para repetirla o retomarla después."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्क्रीन पर निशान वाले हर जवाब को दोबारा चलाने के लिए रखता है।"
           }
         }
       }
@@ -30387,6 +30472,40 @@
         }
       }
     },
+    "Pin" : {
+      "comment" : "Chat reply: button that pins the lesson kept from this reply.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिन करें"
+          }
+        }
+      }
+    },
+    "Pinned: this lesson is never removed to make room" : {
+      "comment" : "Chat reply: help on Unpin.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijada: esta lección nunca se quita para dejar sitio"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिन किया गया: यह सबक जगह बनाने के लिए कभी नहीं हटाया जाता"
+          }
+        }
+      }
+    },
     "Plan" : {
       "comment" : "Title of a reply card that has no title of its own.",
       "localizations" : {
@@ -30417,6 +30536,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चलाएँ"
+          }
+        }
+      }
+    },
+    "Play the original" : {
+      "comment" : "Chat reply: button that replays the lesson this reply built on.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir el original"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मूल सबक चलाएँ"
+          }
+        }
+      }
+    },
+    "Play this explanation again: its screenshot, marks and voice" : {
+      "comment" : "Chat reply: help on the Replay button.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a reproducir esta explicación: su captura de pantalla, sus marcas y su voz"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह व्याख्या फिर से चलाएँ: इसका स्क्रीनशॉट, निशान और आवाज़"
           }
         }
       }
@@ -32323,6 +32476,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हर रिलीज़ की झलक दोबारा देखें और तय करें कि elfhub क्या याद रखे।"
+          }
+        }
+      }
+    },
+    "Replay lesson" : {
+      "comment" : "Chat reply: button that replays the lesson kept from this reply.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetir lección"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सबक फिर से चलाएँ"
           }
         }
       }
@@ -38727,6 +38897,23 @@
         }
       }
     },
+    "The earlier lesson this reply used, as it was said" : {
+      "comment" : "Chat reply: help on Play the original.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lección anterior que usó esta respuesta, tal como se dijo"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिछला सबक जिसका इस जवाब ने इस्तेमाल किया, जैसा कहा गया था"
+          }
+        }
+      }
+    },
     "The earlier version of %@ is no longer kept, so this can't be undone." : {
       "comment" : "Undo of an Elf's change: the earlier version of the file is gone.",
       "localizations" : {
@@ -43573,6 +43760,23 @@
         }
       }
     },
+    "Unpin" : {
+      "comment" : "Chat reply: button that unpins the lesson kept from this reply.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar de fijar"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अनपिन करें"
+          }
+        }
+      }
+    },
     "unreadable" : {
       "comment" : "Command approval card: a file whose checksum couldn't be read.",
       "localizations" : {
@@ -46032,6 +46236,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कब"
+          }
+        }
+      }
+    },
+    "When a reply that drew on your screen finishes speaking, its screenshot, marks and voice are kept as a lesson, only on this Mac — with your chats, or until elfhub quits when chats aren't saved. Ask to see one again and it replays as it was; for a similar question your Elf can build on it. Your Elf sees only the lessons' titles until it uses one. Past 200 MB or 100 lessons the oldest unpinned lessons are removed; pinned ones never are. Off: only “Keep as lesson” under a reply keeps one." : {
+      "comment" : "Settings: info of “Keep drawn answers as lessons”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando una respuesta que dibujó en tu pantalla termina de hablar, su captura de pantalla, sus marcas y su voz se guardan como lección, solo en este Mac: con tus chats, o hasta que cierres elfhub si los chats no se guardan. Pide verla otra vez y se repite tal como fue; para una pregunta parecida, tu Elf puede basarse en ella. Tu Elf solo ve los títulos de las lecciones hasta que usa una. Al pasar de 200 MB o 100 lecciones se quitan las lecciones más antiguas sin fijar; las fijadas, nunca. Desactivado: solo “Guardar como lección” bajo una respuesta guarda una."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब आपकी स्क्रीन पर निशान बनाने वाला कोई जवाब बोलना पूरा करता है, तो उसका स्क्रीनशॉट, निशान और आवाज़ एक सबक के रूप में रखे जाते हैं, सिर्फ़ इस Mac पर — आपकी चैट्स के साथ, या चैट्स सेव न होने पर elfhub बंद होने तक। उसे फिर से देखना चाहें तो वह जैसा था वैसा ही चलता है; मिलते-जुलते सवाल के लिए आपका Elf उस पर आगे बढ़ सकता है। किसी सबक का इस्तेमाल करने तक आपका Elf सिर्फ़ सबकों के शीर्षक देखता है। 200 MB या 100 सबक से ज़्यादा होने पर सबसे पुराने बिना पिन वाले सबक हटा दिए जाते हैं; पिन किए गए कभी नहीं। बंद होने पर: किसी जवाब के नीचे “सबक के रूप में रखें” ही सबक रखता है।"
           }
         }
       }
