@@ -388,7 +388,7 @@ struct KitTool: ElfTool {
         // The runner refuses these too; asked here first because an agent
         // command never reaches the runner.
         if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
-            return Self.failedRun(reasonItMayNotStart)
+            return Self.refusedRun(reasonItMayNotStart)
         }
         // Publish, message, purchase, delete or account: the user's yes on the card first, every run.
         if highImpactApproval == nil, command.kind != .chain {
@@ -404,22 +404,24 @@ struct KitTool: ElfTool {
         switch command.kind {
         case .chain:
             if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
-                return Self.failedRun(reasonItCantRun)
+                return Self.refusedRun(reasonItCantRun)
             }
             guard !isInsideChain else {
-                return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
+                return Self.refusedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
             if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
-                return Self.failedRun(reasonItCantRun)
+                return Self.refusedRun(reasonItCantRun)
             }
             // An agent command is a brief for the screen agent. Set before
             // it runs: a stopped or failed run may have done part of its work.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
             activityReport.markHandedToScreenAgent()
             var commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
+            // Nothing started (no screen agent here): nothing to count or log, as the runner does for a refused script.
+            if commandRun.wasRefusedBeforeStarting { return commandRun }
             runner.recordRunWithoutScript(
                 of: commandReference,
                 result: KitCommandResult(outcome: commandRun.outcome, summary: String(commandRun.toolOutcome.resultText.prefix(KitCommandResult.maximumSummaryCharacters))),
@@ -477,9 +479,7 @@ struct KitTool: ElfTool {
                 // A run the runner refused never started: nothing to hand
                 // to the screen agent and nothing in its code to repair.
                 if result.wasRefusedBeforeStarting {
-                    var refusedRun = Self.failedRun(result.summary)
-                    refusedRun.wasRefusedBeforeStarting = true
-                    return refusedRun
+                    return Self.refusedRun(result.summary)
                 }
                 // Allowed on its card for this run only: not handed to the screen agent (which would do it again
                 // another way) and never repaired (a repair would have to run it). It may have done part of it.
@@ -550,30 +550,30 @@ struct KitTool: ElfTool {
     ) async throws -> CommandRun {
         let effectsWords = KitEffectInference.plainWordsList(highImpactEffects)
         guard !context.isKitRepairRun else {
-            return Self.failedRun("\(commandReference) \(effectsWords), and a kit repair never runs such a command.")
+            return Self.refusedRun("\(commandReference) \(effectsWords), and a kit repair never runs such a command.")
         }
         guard let highImpactApprovals else {
-            return Self.failedRun("\(commandReference) \(effectsWords), so it asks the user on a card every run, and no card can show here.")
+            return Self.refusedRun("\(commandReference) \(effectsWords), so it asks the user on a card every run, and no card can show here.")
         }
         if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
-            return Self.failedRun(reasonItCantRun)
+            return Self.refusedRun(reasonItCantRun)
         }
         if case .task = context.origin {
             // A parked card is answered later, after this run ended: only a script or page code can run then, alone,
             // and a secret would be kept with the waiting task.
             if command.kind == .agent || isInsideChain {
-                return Self.failedRun(
+                return Self.refusedRun(
                     "\(commandReference) \(effectsWords), so it runs only while the user is here: tell them to run it from a chat."
                 )
             }
             if command.inputs.contains(where: { $0.isSecret && inputs[$0.name] != nil }) {
-                return Self.failedRun(
+                return Self.refusedRun(
                     "\(commandReference) has a secret input, and a waiting card would keep it: it runs only while the user is here."
                 )
             }
         }
         guard let kitFingerprint = try? library.contents(ofKitSlug: commandReference.kitSlug).fingerprint else {
-            return Self.failedRun("the \(kit.name) kit's files couldn't be read, so \(commandReference) wasn't run.")
+            return Self.refusedRun("the \(kit.name) kit's files couldn't be read, so \(commandReference) wasn't run.")
         }
         let payload = KitCommandRunEffect.payload(
             command: command, of: kit, reference: commandReference, inputs: inputs,
@@ -583,7 +583,7 @@ struct KitTool: ElfTool {
         do {
             approvalRequest = try ElfEffectApprovalRequest.make(KitCommandRunEffect.self, payload: payload, offersAlwaysAllow: false, context: context)
         } catch {
-            return Self.failedRun(error.localizedDescription)
+            return Self.refusedRun(error.localizedDescription)
         }
         let runApproval = KitCommandRunPerformer.runApproval(for: payload, commandReference: commandReference)
         let allowedCommandRunBox = AllowedCommandRunBox()
@@ -632,10 +632,10 @@ struct KitTool: ElfTool {
     ) async throws -> CommandRun {
         guard chainCommand.unreadableChainLines.isEmpty, !chainCommand.chainSteps.isEmpty else {
             let unreadableLine = chainCommand.unreadableChainLines.first.map { ": \"\($0)\" isn't \"kit/command name=value…\"" } ?? ""
-            return Self.failedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
+            return Self.refusedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
         }
         guard chainCommand.chainSteps.count <= KitChainStep.maximumStepCount else {
-            return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
+            return Self.refusedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
         }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
         var chatNotes: [String] = []
@@ -806,6 +806,13 @@ struct KitTool: ElfTool {
         CommandRun(outcome: .failed, toolOutcome: .failure(reason))
     }
 
+    /// Refused before anything started: the card's log entry and the Elf say it wasn't done, never that it may have been.
+    private static func refusedRun(_ reason: String) -> CommandRun {
+        var refusedRun = failedRun(reason)
+        refusedRun.wasRefusedBeforeStarting = true
+        return refusedRun
+    }
+
     /// The command's job, as a hand-over the screen agent can do by hand.
     /// It finished only when the agent reported it done.
     private func handOverToScreenAgent(
@@ -817,7 +824,7 @@ struct KitTool: ElfTool {
         context: ElfToolContext
     ) async throws -> CommandRun {
         guard let screenWork else {
-            return Self.failedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
+            return Self.refusedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
         }
         let reportCountBefore = screenWork.reports.count
         var handoverOutcome = try await screenWork.handOver(

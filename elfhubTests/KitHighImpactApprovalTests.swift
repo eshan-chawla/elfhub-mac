@@ -94,11 +94,15 @@ private final class KitApprovalFixture {
         try? FileManager.default.removeItem(at: rootURL)
     }
 
-    /// "messenger": send (mails someone: message, high-impact) and greet (echo: no card).
+    /// "messenger": send (mails someone: message, high-impact), greet (echo: no card) and invite (an agent brief that sends).
     private func writeMessengerKit() throws {
         let kitURL = library.directory.appendingPathComponent("messenger", isDirectory: true)
         try FileManager.default.createDirectory(at: kitURL.appendingPathComponent("commands/send"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: kitURL.appendingPathComponent("commands/greet"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: kitURL.appendingPathComponent("commands/invite"), withIntermediateDirectories: true)
+        try "---\nname: Invite\ndescription: invites someone\nkind: agent\ninputs: |\n  name: who\n---\nSend a connection request to {name}.\n".write(
+            to: kitURL.appendingPathComponent("commands/invite/\(KitCommand.fileName)"), atomically: true, encoding: .utf8
+        )
         try "---\nname: Messenger\ndescription: Sends mail.\nsource: made-by-elf\n---\n".write(
             to: kitURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8
         )
@@ -421,5 +425,24 @@ struct KitHighImpactApprovalTests {
         #expect(outcome.isFailure)
         #expect(backgroundContext.parkedEffectApproval == nil)
         #expect(fixture.launcher.environments.isEmpty)
+    }
+
+    @Test func aRunRefusedBeforeItStartedIsLoggedAndToldAsNotDone() async throws {
+        let fixture = try KitApprovalFixture()
+        defer { fixture.cleanUp() }
+        // An agent command that sends: allowed on its card, but there's no screen agent to do it here.
+        let toolContext = fixture.approvalFixture.foregroundContext()
+        let tool = fixture.kitTool()
+        let running = Task { @MainActor in
+            try await tool.run(argumentsJSON: KitApprovalFixture.argumentsJSON("messenger/invite", inputs: ["name": "Ada"]), context: toolContext)
+        }
+        let waitingCard = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(waitingCard.request.plainWords == "Run a kit command that sends messages")
+        #expect(fixture.approvalFixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click))
+        let outcome = try await running.value
+
+        #expect(outcome.isFailure)
+        #expect(!outcome.resultText.contains("may have"))
+        #expect(fixture.approvalFixture.actionLog.loadEntries().first?.outcome == .notPerformed)
     }
 }
