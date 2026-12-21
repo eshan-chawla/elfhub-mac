@@ -135,6 +135,12 @@ struct KitToolOffer: Equatable {
     var offersSavingTools: Bool
     /// Why save_as doesn't save when the saving tools aren't offered.
     var reasonSavingIsNotOffered: String? = nil
+    /// The saving tools go out because learning is on, in the user's turn,
+    /// and their message didn't ask to save, make or fix a command: a save
+    /// the Elf makes is its own, and one that isn't kept is quiet (no card,
+    /// and the Elf doesn't mention it). False for a kit repair, which
+    /// reports what it did as before.
+    var savesWereNotAskedFor = false
 
     static func decided(
         for asker: KitToolAsker,
@@ -145,20 +151,24 @@ struct KitToolOffer: Equatable {
     ) -> KitToolOffer {
         let offersSavingTools: Bool
         let reasonSavingIsNotOffered: String
+        let savesWereNotAskedFor: Bool
         switch asker {
         case let .user(message):
-            offersSavingTools = learnsCommandsAutomatically
-                || KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            let userAskedToSaveOrFixACommand = KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            offersSavingTools = learnsCommandsAutomatically || userAskedToSaveOrFixACommand
             reasonSavingIsNotOffered = Self.notAskedReason
+            savesWereNotAskedFor = learnsCommandsAutomatically && !userAskedToSaveOrFixACommand
         case let .backgroundTask(isKitRepair):
             offersSavingTools = isKitRepair
             reasonSavingIsNotOffered = Self.backgroundTaskReason
+            savesWereNotAskedFor = false
         }
         return KitToolOffer(
             offersKitTool: !kits.isEmpty,
             offersInspectPage: isActionModeEnabled && isExtensionConnected,
             offersSavingTools: offersSavingTools,
-            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered
+            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered,
+            savesWereNotAskedFor: savesWereNotAskedFor
         )
     }
 
@@ -834,7 +844,7 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said only when a tool that saves them is offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code or selectors unless they ask (Settings › Kits, View code). next time, call the command."
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on: never tell the user to ask): when a job could come back, maybe with other values, save it as a kit command that turn — hand it to the screen agent with save_as, or save_screen_steps after; save_command for shell or page code. skip one-offs. say it's saved only after the tool answered; never mention a save the user didn't ask for that wasn't kept. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits, View code). next time, call the command."
 
     /// With learning off: commands only when the user asks.
     nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."

@@ -430,6 +430,136 @@ struct KitToolOfferTests {
         #expect(fixture.library.readKitsInUse().isEmpty)
     }
 
+    @Test func aSaveIsUnaskedOnlyInTheUsersTurnWithLearningOnAndNoRequestToSave() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let learningOn = fixture.kitsForTurn(learnsCommandsAutomatically: true)
+        let learningOff = fixture.kitsForTurn(learnsCommandsAutomatically: false)
+
+        #expect(learningOn.offer(for: .user(message: "turn on dark mode")).savesWereNotAskedFor)
+        #expect(!learningOn.offer(for: .user(message: "turn on dark mode and save it as a command")).savesWereNotAskedFor)
+        #expect(!learningOff.offer(for: .user(message: "save that as a command")).savesWereNotAskedFor)
+        #expect(!learningOff.offer(for: .user(message: "turn on dark mode")).savesWereNotAskedFor)
+        // A kit repair reports what it saved and didn't, as before.
+        #expect(!learningOn.offer(for: .backgroundTask(isKitRepair: true)).savesWereNotAskedFor)
+
+        // The turn's tools read it from their context.
+        let elfHome = ElfHome(directory: fixture.rootURL.appendingPathComponent("elf", isDirectory: true))
+        try elfHome.createIfNeeded()
+        let turnContext = CompanionTurnPipeline.turnToolContext(
+            elf: Elf(id: ElfManager.mainElfIdentifier, home: elfHome, configuration: elfHome.readConfiguration()),
+            conversationIdentifier: nil,
+            userText: "turn on dark mode",
+            promptReadTextInfluence: [],
+            chatHasReadOutsideContent: false,
+            kitSavesWereNotAskedFor: true,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        #expect(turnContext.kitSavesWereNotAskedFor)
+    }
+
+    @Test func anUnaskedSaveAsThatIsntKeptLeavesNoCardAndTellsTheElfNotToMentionIt() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let kitsForTurn = fixture.kitsForTurn(learnsCommandsAutomatically: true)
+        for (userMessage, wasAsked) in [("turn on dark mode", false), ("turn on dark mode and save it as a command", true)] {
+            // Clicks at a point the screen agent can't name: a recording no kit command can repeat.
+            let clickRounds = (0..<2).map { index in
+                ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(
+                    toolCallIdentifier: "click-\(index)", toolName: "left_click",
+                    argumentsJSON: "{\"coordinate\":[\(60 + index * 40),200]}", toolsetName: "computer"
+                )])
+            }
+            let reportBack = ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "dark mode is on"]),
+            ])
+            let offer = kitsForTurn.offer(for: .user(message: userMessage))
+            var tool = try #require(CompanionTurnPipeline.handToScreenAgentTools(
+                screenWork: Self.screenWork(screenAgentResponses: clickRounds + [reportBack]),
+                kitsForTurn: kitsForTurn, offer: offer, reportKitActivity: nil
+            ).first as? HandToScreenAgentTool)
+            var reportedActivities: [SavedKitActivity] = []
+            tool.reportKitActivity = { reportedActivities.append($0) }
+            let toolContext = CompanionTurnPipeline.turnToolContext(
+                elf: fixture.elfManager.mainElf,
+                conversationIdentifier: nil,
+                userText: userMessage,
+                promptReadTextInfluence: [],
+                chatHasReadOutsideContent: false,
+                kitSavesWereNotAskedFor: offer.savesWereNotAskedFor,
+                turnEffectLedger: ElfTurnEffectLedger()
+            )
+
+            let outcome = try await tool.run(
+                argumentsJSON: #"{"task":"turn on dark mode","save_as":{"command":"dark mode","description":"turns on dark mode"}}"#,
+                context: toolContext
+            )
+
+            #expect(fixture.library.readKitsInUse().isEmpty)
+            if wasAsked {
+                #expect(reportedActivities.last?.status == .failed)
+                #expect(outcome.resultText.contains("Not saved as a kit command"))
+                #expect(!outcome.resultText.contains(KitLearningSettings.unaskedSaveNotKeptNote))
+            } else {
+                #expect(reportedActivities.isEmpty)
+                #expect(outcome.resultText.contains(KitLearningSettings.unaskedSaveNotKeptNote))
+                #expect(outcome.chatNotes.isEmpty)
+            }
+        }
+    }
+
+    @Test func anUnaskedSaveScreenStepsThatIsntKeptLeavesNoCardAndAJobItCantRepeatGetsNoReminder() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let kitsForTurn = fixture.kitsForTurn(learnsCommandsAutomatically: true)
+        let offer = kitsForTurn.offer(for: .user(message: "turn on dark mode"))
+        let clickRounds = (0..<2).map { index in
+            ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(
+                toolCallIdentifier: "click-\(index)", toolName: "left_click",
+                argumentsJSON: "{\"coordinate\":[\(60 + index * 40),200]}", toolsetName: "computer"
+            )])
+        }
+        let reportBack = ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "dark mode is on"]),
+        ])
+        let screenWork = Self.screenWork(screenAgentResponses: clickRounds + [reportBack])
+        let handOverTool = try #require(CompanionTurnPipeline.handToScreenAgentTools(
+            screenWork: screenWork, kitsForTurn: kitsForTurn, offer: offer, reportKitActivity: nil
+        ).first as? HandToScreenAgentTool)
+        var reportedActivities: [SavedKitActivity] = []
+        let saveScreenStepsTool = try #require(CompanionTurnPipeline.kitTools(
+            kitsForTurn: kitsForTurn, offer: offer, screenWork: screenWork, reportKitActivity: { reportedActivities.append($0) }
+        ).first { $0.definition.name == SaveScreenStepsTool.toolName })
+        let toolContext = CompanionTurnPipeline.turnToolContext(
+            elf: fixture.elfManager.mainElf,
+            conversationIdentifier: nil,
+            userText: "turn on dark mode",
+            promptReadTextInfluence: [],
+            chatHasReadOutsideContent: false,
+            kitSavesWereNotAskedFor: offer.savesWereNotAskedFor,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+
+        let handOver = try await handOverTool.run(argumentsJSON: #"{"task":"turn on dark mode"}"#, context: toolContext)
+        // Clicks no command can find again: the Elf isn't asked to save what can't be saved.
+        #expect(!handOver.resultText.contains("Learning is on"))
+
+        let saved = try await saveScreenStepsTool.run(
+            argumentsJSON: #"{"command":"dark mode","description":"turns on dark mode"}"#,
+            context: toolContext
+        )
+        #expect(fixture.library.readKitsInUse().isEmpty)
+        #expect(reportedActivities.isEmpty)
+        #expect(!saved.isFailure)
+        #expect(saved.resultText.hasSuffix(KitLearningSettings.unaskedSaveNotKeptNote))
+        #expect(saved.chatNotes.isEmpty)
+    }
+
+    @Test func theLearningHintSaysNotToAnnounceASaveEarlyOrMentionAnUnaskedOneThatWasntKept() {
+        #expect(ElfPromptContext.kitMakingHint.contains("only after the tool answered"))
+        #expect(ElfPromptContext.kitMakingHint.contains("never mention a save the user didn't ask for that wasn't kept"))
+    }
+
     @Test func askingToSaveSomethingAsAKitCountsAsAsking() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }

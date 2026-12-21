@@ -103,6 +103,10 @@ final class ElfToolContext {
     /// scheduled run's request_screen); the user answers those by key, click
     /// or typing.
     var userWordsMayAuthorizeScreenEffects = true
+    /// The turn's kit saves are the Elf's own, not the user's request
+    /// (`KitToolOffer.savesWereNotAskedFor`): one that isn't kept leaves no
+    /// card and tells the Elf not to mention it. False in background runs.
+    var kitSavesWereNotAskedFor = false
     /// A hands-free turn (the only kind whose words may not authorize screen
     /// effects): like a turn after outside content, only outright words make
     /// or change a schedule, and `remember` keeps only the user's own words.

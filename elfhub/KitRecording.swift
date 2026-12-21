@@ -368,6 +368,7 @@ nonisolated enum KitCommandWriter {
         // one to the front first.
         var currentApplicationBundleIdentifier: String?
         var currentWebsiteHost: String?
+        var scriptDefinesThePercentEncoder = false
         func bringToFront(_ applicationBundleIdentifier: String, host: String?) {
             if currentApplicationBundleIdentifier != applicationBundleIdentifier {
                 scriptLines.append("\"$ELFHUB_ACT\" open-app --app \(KitShell.singleQuoted(applicationBundleIdentifier))")
@@ -386,6 +387,11 @@ nonisolated enum KitCommandWriter {
             switch recordedStep {
             case let .openWebsite(url, browserBundleIdentifier):
                 let addressExpression = addressExpression(for: url, inputs: saveRequest.inputs)
+                // The helper that encodes an input's value, defined once, before the first address that uses it.
+                if addressExpression.contains("$(\(KitShell.percentEncoderFunctionName) "), !scriptDefinesThePercentEncoder {
+                    scriptLines.append(KitShell.percentEncoderDefinition)
+                    scriptDefinesThePercentEncoder = true
+                }
                 scriptLines.append("\"$ELFHUB_ACT\" open-url --app \(KitShell.singleQuoted(browserBundleIdentifier)) \(addressExpression)")
                 currentApplicationBundleIdentifier = browserBundleIdentifier
                 currentWebsiteHost = url.host?.lowercased()
@@ -513,9 +519,15 @@ nonisolated enum KitCommandWriter {
 
         // A query item is kept only when its whole value is an input's value; one that can't be decided is dropped.
         let queryItemsThatAreInputs = (addressComponents.percentEncodedQueryItems ?? []).compactMap { queryItem -> String? in
-            guard let encodedValue = queryItem.value,
-                  let decodedValue = encodedValue.removingPercentEncoding,
-                  let inputName = inputNameMatching(wholeValue: decodedValue) else { return nil }
+            guard let encodedValue = queryItem.value else { return nil }
+            // A form's + is a space in a query value (Google, Bing and DuckDuckGo write a search's spaces so), never
+            // in a path; the value as written is tried too, for a value that holds a + itself.
+            let formDecodedValue = encodedValue.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+            let plainDecodedValue = encodedValue.removingPercentEncoding
+            guard let inputName = [formDecodedValue, plainDecodedValue]
+                .compactMap({ $0 })
+                .compactMap(inputNameMatching(wholeValue:))
+                .first else { return nil }
             return "\(queryItem.name)={\(inputName)}"
         }
         if !queryItemsThatAreInputs.isEmpty {
@@ -529,13 +541,18 @@ nonisolated enum KitCommandWriter {
         return host.unicodeScalars.contains { unsafeCharacters.contains($0) }
     }
 
-    /// The address as a shell word: each {input-name} of its template becomes that input's variable.
+    /// The address as a shell word: each {input-name} of its template becomes that input's variable, percent-encoded
+    /// by the script's `KitShell.percentEncoderDefinition` (which the script defines before the address), so a value
+    /// with &, #, +, / or a space stays one query value or one path segment and can't change the rest of the address.
     static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
         var quotedAddress = KitShell.escapedForDoubleQuotes(addressTemplate(for: url, inputs: inputs))
         // The path and query are percent-encoded, so a literal { can only be a placeholder.
         for addressInput in inputs {
             let inputVariable = KitCommandInput(name: addressInput.name, description: "").environmentVariableName
-            quotedAddress = quotedAddress.replacingOccurrences(of: "{\(addressInput.name)}", with: "${\(inputVariable)}")
+            quotedAddress = quotedAddress.replacingOccurrences(
+                of: "{\(addressInput.name)}",
+                with: "$(\(KitShell.percentEncoderFunctionName) \"${\(inputVariable)}\")"
+            )
         }
         return "\"" + quotedAddress + "\""
     }
@@ -714,6 +731,26 @@ nonisolated enum KitCommandWriter {
 
 /// Shell quoting for the scripts elfhub writes.
 nonisolated enum KitShell {
+    static let percentEncoderFunctionName = "percent_encoded"
+    /// A shell function the scripts elfhub writes define before an address that takes an input: it prints its
+    /// argument percent-encoded, every byte but letters, digits and -._~ as %XX, so one value is one query value or
+    /// one path segment wherever it goes. Plain POSIX sh with od, tr and sed (no locale: the letters are listed, not a
+    /// range), so it works in every shell the script may run in.
+    static let percentEncoderDefinition = """
+    # An input's value, percent-encoded for its place in a web address (letters, digits and -._~ stay as they are).
+    \(percentEncoderFunctionName)() {
+    \tremaining=$1
+    \twhile [ -n "$remaining" ]; do
+    \t\trest=${remaining#?}
+    \t\tcharacter=${remaining%"$rest"}
+    \t\tremaining=$rest
+    \t\tcase $character in
+    \t\t\t[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-]) printf '%s' "$character" ;;
+    \t\t\t*) printf '%s' "$character" | od -An -v -tx1 | tr -d ' \\n' | tr 'abcdef' 'ABCDEF' | sed 's/../%&/g' ;;
+    \t\tesac
+    \tdone
+    }
+    """
     /// 'text', with any ' closed, escaped and reopened.
     static func singleQuoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"

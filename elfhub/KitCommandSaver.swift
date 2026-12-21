@@ -636,7 +636,10 @@ struct SaveCommandTool: ElfTool {
                 wordedTitle: .commandInKit(commandName: command.name, kitName: kitName),
                 kindName: commandKind.displayName
             ),
-            send: reportKitActivity
+            send: reportKitActivity,
+            // A save the user didn't ask for shows its card once its trial run starts (something then really runs)
+            // or once it is kept; one its check refuses leaves nothing in the chat.
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         /// The first run's result, kept for the Elf's answer.
         final class TrialRunRecord {
@@ -651,6 +654,7 @@ struct SaveCommandTool: ElfTool {
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
         let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, keepsEarlierDetails: true, trialRun: { commandReference in
             let commandReferenceText = commandReference.description
+            activityReport.showHeldBackCard()
             activityReport.addProgressLine(String(
                 localized: "checked; first run of \(commandReferenceText)",
                 comment: "Kit activity card progress line: a saved command passed its check and runs once."
@@ -724,6 +728,10 @@ struct SaveCommandTool: ElfTool {
             )
         case let .notSaved(reason):
             activityReport.finish(.failed, result: reason)
+            // One the user didn't ask for isn't a failure to report: the Elf goes on without mentioning it.
+            guard !context.kitSavesWereNotAskedFor else {
+                return ElfToolOutcome(resultText: "not saved: \(reason) " + KitLearningSettings.unaskedSaveNotKeptNote)
+            }
             return .failure("not saved: \(reason)")
         }
     }
@@ -805,6 +813,10 @@ struct SaveCommandTool: ElfTool {
 /// only when the user asks, and don't repair.
 nonisolated enum KitLearningSettings {
     static let learnsCommandsAutomaticallyKey = "learnsKitCommandsAutomatically"
+    /// Ends the tool result of a save the user didn't ask for that wasn't
+    /// kept (learning on; `ElfToolContext.kitSavesWereNotAskedFor`): the
+    /// user sees no card for it, and the Elf doesn't bring it up.
+    static let unaskedSaveNotKeptNote = "The user didn't ask for this save, so don't mention it to them."
 
     static func learnsCommandsAutomatically(userDefaults: UserDefaults = .standard) -> Bool {
         userDefaults.object(forKey: learnsCommandsAutomaticallyKey) as? Bool ?? true
@@ -869,9 +881,11 @@ struct SaveScreenStepsTool: ElfTool {
         case let .success(recordings): chosenRecordings = recordings
         case let .failure(choiceProblem): return .failure(choiceProblem.reason)
         }
+        // A save the user didn't ask for shows its card only once it is kept.
         let activityReport = KitActivityReport(
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
-            send: reportKitActivity
+            send: reportKitActivity,
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         let chosenSubtaskNumbersText = chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", ")
         activityReport.addProgressLine(chosenRecordings.count == 1
@@ -891,6 +905,10 @@ struct SaveScreenStepsTool: ElfTool {
         // A chat note comes only with a saved command.
         guard let chatNote = saving.chatNote else {
             activityReport.finish(.failed, result: saving.resultSentence)
+            // One the user didn't ask for isn't a failure to report: the Elf goes on without mentioning it.
+            guard !context.kitSavesWereNotAskedFor else {
+                return ElfToolOutcome(resultText: saving.resultSentence + " " + KitLearningSettings.unaskedSaveNotKeptNote)
+            }
             return .failure(saving.resultSentence)
         }
         activityReport.finish(.done, result: chatNote)

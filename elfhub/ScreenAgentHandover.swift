@@ -895,15 +895,20 @@ struct HandToScreenAgentTool: ElfTool {
             handoverOutcome.resultText += "\n\n" + (reasonSaveAsIsNotSaved ?? "Not saved as a kit command: kits aren't available here.")
             return handoverOutcome
         }
+        // A save the user didn't ask for shows its card only once it is kept.
         let activityReport = KitActivityReport(
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
-            send: reportKitActivity
+            send: reportKitActivity,
+            holdsBackUntilShown: context.kitSavesWereNotAskedFor
         )
         let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest, mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin))
         try Task.checkCancellation()
         // A chat note comes only with a saved command.
         activityReport.finish(saving.chatNote == nil ? .failed : .done, result: saving.chatNote ?? saving.resultSentence)
         handoverOutcome.resultText += "\n\n" + saving.resultSentence
+        if saving.chatNote == nil, context.kitSavesWereNotAskedFor {
+            handoverOutcome.resultText += " " + KitLearningSettings.unaskedSaveNotKeptNote
+        }
         if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
         return handoverOutcome
     }
@@ -914,10 +919,17 @@ extension HandToScreenAgentTool {
     static let minimumStepsWorthSaving = 2
 
     /// With learning on, what the Elf reads after a job the screen agent
-    /// finished that wasn't saved: save it now, unless it's a one-off.
+    /// finished that wasn't saved: save it now, unless it's a one-off. None
+    /// for a job with a step a kit command can't repeat: the writer would
+    /// refuse it (`KitCommandWriter.screenCommand`), so the Elf isn't asked.
     static func learningReminder(learnsCommandsAutomatically: Bool, finishedRecording: ScreenWorkForTurn.FinishedSubtaskRecording?) -> String? {
         guard learnsCommandsAutomatically, let finishedRecording,
               finishedRecording.recordedKitSteps.count >= minimumStepsWorthSaving else { return nil }
+        let holdsAStepAKitCannotRepeat = finishedRecording.recordedKitSteps.contains { recordedStep in
+            if case .unrepeatable = recordedStep { return true }
+            return false
+        }
+        guard !holdsAStepAKitCannotRepeat else { return nil }
         return "Learning is on, so you save jobs without being asked: if this one could come back (other values are fine — another file, person or text), save it now with \(SaveScreenStepsTool.toolName) (subtasks [\(finishedRecording.subtaskNumber)], with the numbers of earlier sub-tasks of the same job before it), a short name, a description and its inputs. Skip it only for a one-off fragment."
     }
 }

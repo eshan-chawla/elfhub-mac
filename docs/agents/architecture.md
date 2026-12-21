@@ -3184,8 +3184,12 @@
     has none), else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in another app brings it forward
     first, a page step on a site the command didn't open checks `page-address` first; a typed value equal to an input's becomes that
     input, any other becomes a new input (`text-1`, "what to type into “Subject”"), so typed text is never written; an address keeps
-    its host and path; a path segment or query value that is an input's value becomes that input, every other query item and the
-    fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
+    its host and path; a path segment or query value that is an input's value becomes that input (a query value is compared with a
+    form's + read as a space, as Google, Bing and DuckDuckGo write a search, and as written; a path's + stays a plus), every other
+    query item and the fragment are left out (`addressTemplate`); in the script an input's value goes into the address percent-encoded
+    by `KitShell.percentEncoderDefinition` (`percent_encoded`, plain sh with od, tr and sed, defined once before the first address
+    that uses it; letters, digits and -._~ stay), so its &, #, +, / or spaces stay one query value or one path segment
+    (`addressExpression`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
     an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
@@ -3215,9 +3219,17 @@
     `kitMakingOnRequestHint`, 600 characters or fewer each); `save_command` is refused on the last round like `kit`. **Learning**
     (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off, read once per turn
     into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come back without being asked
-    (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a reminder to save it
-    (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to save only when the
-    user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`, offered with the
+    (`kitMakingHint`), a hand-over that finished (2 steps or more, none of them `.unrepeatable`, which the writer would refuse)
+    without save_as ends its result with a reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded
+    commands are repaired; off, the prompt says to save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs.
+    A save the user didn't ask for (learning on and the turn's message didn't ask to save, make or fix a command:
+    `KitToolOffer.savesWereNotAskedFor`, carried on `ElfToolContext.kitSavesWereNotAskedFor` by `CompanionTurnPipeline.turnToolContext`;
+    never in a background run) that isn't kept is quiet: its kit activity card is held back (`KitActivityReport` with
+    `holdsBackUntilShown`) and shows only once it is saved, or for save_command once its trial run starts (something then really ran,
+    so the card stays and says how it ended); the tool result is not a failure and ends with
+    `KitLearningSettings.unaskedSaveNotKeptNote` (don't mention it). The restore when the check fails is unchanged. A save the user
+    asked for shows its card from the start and reports a failure as before. `kitMakingHint` also says to announce a save only after
+    the tool answered and never to mention an unasked one that wasn't kept. `save_screen_steps` (`SaveScreenStepsTool`, offered with the
     hand-over when the saving tools are) saves steps after the fact: the finished sub-tasks of the turn it names
     (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
