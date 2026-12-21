@@ -539,22 +539,37 @@ final class CompanionManager: ObservableObject {
             || NSClassFromString("XCTestCase") != nil
     }
 
-    /// The main Elf's memory: folds quiet chats into its user.md (see
+    /// The main Elf's memory: folds its stream's ended sessions into its user.md (see
     /// MainElfMemoryKeeper). Waits while the user is talking to an Elf.
-    lazy var mainElfMemoryKeeper = MainElfMemoryKeeper(
-        elfManager: elfManager,
-        mainElfChatsProvider: { [weak self] in await self?.textChatViewModel.mainElfSessionChats() ?? [] },
-        languageModelProvider: { [weak self] in
-            guard let self, let mainConfiguration = self.providerConfigurationStore.configurationForNextTurn() else { return nil }
-            return try? self.providerConfigurationStore.makeProvider(for: mainConfiguration)
-        },
-        isUserBusy: { [weak self] in
-            guard let self else { return true }
-            return self.voiceState != .idle
-                || self.textChatViewModel.isResponding
-                || self.screenActionCoordinator.isRunningActions
-        }
-    )
+    lazy var mainElfMemoryKeeper = makeMemoryKeeper(forElfWithIdentifier: ElfManager.mainElfIdentifier)
+
+    /// Every other Elf's memory, the same way, each into its own user.md (see ElfMemoryKeepers).
+    lazy var elfMemoryKeepers = ElfMemoryKeepers(makeKeeper: { [unowned self] elfIdentifier in
+        self.makeMemoryKeeper(forElfWithIdentifier: elfIdentifier)
+    })
+    private var elfMemoryKeepersRosterCancellable: AnyCancellable?
+
+    /// A keeper reading only that Elf's stream, asking that Elf's model (or a fallback from the user's list, through
+    /// the spend limits), waiting while the user is talking to an Elf.
+    private func makeMemoryKeeper(forElfWithIdentifier elfIdentifier: String) -> MainElfMemoryKeeper {
+        MainElfMemoryKeeper(
+            elfIdentifier: elfIdentifier,
+            elfManager: elfManager,
+            elfChatsProvider: { [weak self] in
+                guard let self else { return [] }
+                return await ElfMemorySessionReader.chats(ofElfWithIdentifier: elfIdentifier, streamLibrary: self.textChatViewModel.streamLibrary)
+            },
+            languageModelProvider: { [weak self] in
+                self?.languageModelProviderForConversationSummary(ofElfWithIdentifier: elfIdentifier)
+            },
+            isUserBusy: { [weak self] in
+                guard let self else { return true }
+                return self.voiceState != .idle
+                    || self.textChatViewModel.isResponding
+                    || self.screenActionCoordinator.isRunningActions
+            }
+        )
+    }
 
     /// The running summary of what falls out of each Elf's verbatim history (see ElfStreamSummarizer). Asked after
     /// each reply, only outside the unit-test host (`start()`), of the Elf's own model or a fallback from the user's
@@ -566,8 +581,8 @@ final class CompanionManager: ObservableObject {
         }
     )
 
-    /// The model an Elf's conversation summary is asked of: through the fallback list from the Elf's own model (the
-    /// main one's for the main Elf), built so each request is checked against the spend limits and counted. Nil when
+    /// The model an Elf's conversation summary and its memory keeper are asked of: through the fallback list from the
+    /// Elf's own model (the main one's for the main Elf), built so each request is checked against the spend limits and counted. Nil when
     /// none is set up or the Elf is no longer on the roster.
     private func languageModelProviderForConversationSummary(ofElfWithIdentifier elfIdentifier: String) -> LanguageModelProvider? {
         let preferredConfigurationIdentifier: UUID?
@@ -2677,6 +2692,10 @@ final class CompanionManager: ObservableObject {
             // After the tasks load, so a run requeued at launch counts as active.
             elfScheduleRunner.start()
             mainElfMemoryKeeper.start()
+            elfMemoryKeepers.start(elfIdentifiers: elfManager.elfs.map(\.id))
+            elfMemoryKeepersRosterCancellable = elfManager.$elfs.sink { [weak self] rosterElfs in
+                self?.elfMemoryKeepers.keepUpWithRoster(elfIdentifiers: rosterElfs.map(\.id))
+            }
             // The socket the browser extension's native messaging host
             // connects to (never the test host's: it would take the real one).
             do {

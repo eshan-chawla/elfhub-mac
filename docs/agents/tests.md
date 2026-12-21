@@ -167,6 +167,11 @@ One entry per test file, with what it covers.
   add-a-schedule form, the new-Elf sheet, the voice chooser, the private-websites editor (also without Accessibility), Privacy and
   permissions' empty Action log and Run traces rows and the sidebar's full chat list (`sheetsWithTextFields`) — in light and dark — only
   when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+- `ElfMemoryKeepersTests` (an Elf's keeper folds only its own stream into its own user.md through its change log, never the main
+  Elf's; an Elf not taking notes or gone is left alone; nothing from a session's first turn that read outside content on is a quote,
+  another session starts unmarked; a long session read in windows ("part 1 of 2") and folded only after the last, a failed window
+  leaving it unfolded; a session too long to read whole never sent or folded; the reader leaves out a session over its message limit;
+  a keeper kept for each other Elf on the roster and let go with it)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md

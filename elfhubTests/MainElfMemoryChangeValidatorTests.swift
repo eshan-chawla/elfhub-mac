@@ -179,14 +179,16 @@ struct MainElfMemoryChangeValidatorTests {
         #expect(try JSONDecoder().decode(StoredChatMessage.self, from: Data(olderMessageJSON.utf8)).wasHeardHandsFree == false)
     }
 
-    @Test func theTranscriptMarksTheElfsLinesAsContextOnly() {
+    @Test func theTranscriptMarksTheElfsLinesAsContextOnly() throws {
         let conversation = MainElfMemoryChat(id: UUID(), messages: [
             StoredChatMessage(role: .user, text: "we're going to Lisbon in May"),
             StoredChatMessage(role: .assistant, text: "you seem to love seafood"),
             StoredChatMessage(role: .assistant, text: "network problem", isError: true),
             StoredChatMessage(role: .user, text: ""),
         ], updatedAt: Date())
-        let transcript = MainElfMemoryPlanner.proposalTranscript(of: conversation, elfName: "Juniper")
+        let transcriptWindows = MainElfMemoryPlanner.proposalTranscriptWindows(of: conversation, elfName: "Juniper")
+        #expect(transcriptWindows.count == 1)
+        let transcript = try #require(transcriptWindows.first)
         #expect(transcript.contains("user: we're going to Lisbon in May"))
         #expect(transcript.contains("Juniper (context only, never a quote): you seem to love seafood"))
         #expect(!transcript.contains("network problem"))

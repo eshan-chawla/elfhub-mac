@@ -306,6 +306,33 @@ actor ElfStreamStore {
         return Array(Self.records(from: newestRows).reversed())
     }
 
+    /// The newest `limit` sessions that have a message, newest first: the ones the memory keeper may fold.
+    func newestSessionsWithMessages(limit: Int) throws -> [ElfStreamSession] {
+        guard limit > 0 else { return [] }
+        let sessionRows = try database.rows(
+            """
+            SELECT identifier, started_at, last_activity_at, read_outside_content, outside_content_kinds
+            FROM sessions
+            WHERE EXISTS (SELECT 1 FROM messages WHERE messages.session_identifier = sessions.identifier)
+            ORDER BY rowid DESC LIMIT ?
+            """,
+            [.integer(Int64(limit))]
+        )
+        return sessionRows.compactMap { Self.session(from: $0) }
+    }
+
+    /// Every message of one session, oldest first, or nil when it has more than `limit`: read whole or not at all, so
+    /// nothing folds a session it saw only part of.
+    func wholeSession(_ sessionIdentifier: UUID, limit: Int) throws -> [ElfStreamMessageRecord]? {
+        guard limit > 0 else { return nil }
+        let sessionMessageRows = try database.rows(
+            "SELECT \(Self.messageColumns) FROM messages WHERE session_identifier = ? ORDER BY sequence ASC LIMIT ?",
+            [.text(sessionIdentifier.uuidString), .integer(Int64(limit) + 1)]
+        )
+        guard sessionMessageRows.count <= limit else { return nil }
+        return Self.records(from: sessionMessageRows)
+    }
+
     /// Every message with a kept lesson, oldest first, wherever it is in the stream (not only the pages loaded), so
     /// the lessons' count and size caps cover them all. The payload is JSON with the lesson under its own key, which a
     /// message's words can't fake (their quotes are escaped); each row is decoded and checked all the same.

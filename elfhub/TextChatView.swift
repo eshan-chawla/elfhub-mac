@@ -1135,18 +1135,6 @@ final class TextChatViewModel: ObservableObject {
     /// (`ConversationHistoryBudget`), not this, decides what's carried.
     static let historyRecordCountRead = 200
 
-    /// The main Elf's stream as its memory keeper reads it: one chat per session, from the newest messages.
-    func mainElfSessionChats() async -> [MainElfMemoryChat] {
-        let recordCountRead = Self.memoryRecordCountRead
-        guard let newestRecords = try? await streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier, { store in
-            try await store.newestMessages(limit: recordCountRead)
-        }) else { return [] }
-        return MainElfMemoryChat.chats(bySessionFrom: newestRecords)
-    }
-
-    /// How far back the memory keeper looks: it folds only sessions of the last two weeks anyway.
-    static let memoryRecordCountRead = 400
-
     /// Streams the reply into its bubble with guidance tags hidden (even
     /// half-written ones). Not saved until the turn ends.
     func showStreamingReply(rawReplyText: String, for recordedExchange: RecordedExchange) {

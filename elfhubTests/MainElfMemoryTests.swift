@@ -72,7 +72,7 @@ struct MainElfMemoryTests {
     ) -> MainElfMemoryKeeper {
         MainElfMemoryKeeper(
             elfManager: fixture.elfManager,
-            mainElfChatsProvider: { [mainElfChatList = fixture.chatConversationStore] in mainElfChatList.chats },
+            elfChatsProvider: { [mainElfChatList = fixture.chatConversationStore] in mainElfChatList.chats },
             languageModelProvider: { provider },
             isUserBusy: { isUserBusy },
             now: { Date().addingTimeInterval(minutesFromNow * 60) },

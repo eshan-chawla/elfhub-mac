@@ -74,9 +74,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   example sentence and its caption; a spend-limit stop with Skip; a failed task with Try again; Skip, Next — secondary under a chat demo,
   whose Send is the one primary — Leave tour), the finished card, Esc's hidden shortcut (off unless `GuidedTourEscapeFacts.leavesTheTour`),
   and the real `TextChatView` under the card for the chat demos; the natural voice's download status.
-- **`MainElfMemory.swift`** (~595 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
-  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions, how a failure
-  is sorted and how long it waits) and `MainElfMemoryKeeper` (the timer, the checks, the backoff and the change-log write).
+- **`MainElfMemory.swift`** (~665 lines) — An Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac, in
+  the Elf's own .elfhub/), `MainElfMemoryChat` (a session; every message from its first turn that read outside content on is never a
+  quote), `MainElfMemoryPlanner` (pure: which ended sessions to fold, the transcript in windows of 16,000 characters, at most 8 — a
+  longer session is never sent or folded —, the request that asks for quoted additions, how a failure is sorted and how long it waits)
+  and `MainElfMemoryKeeper` (one per Elf, `elfIdentifier`: the timer, the checks, every window of a session before it counts as
+  folded, the backoff and the change-log write into that Elf's own user.md).
+- **`ElfMemoryKeepers.swift`** (~80 lines) — A memory keeper for every Elf but the main one (whose keeper is CompanionManager's), kept in
+  step with the roster and started outside the test host; `ElfMemorySessionReader` reads an Elf's newest 60 sessions for its keeper,
+  each whole (`ElfStreamStore.wholeSession`, at most 400 messages) or left out.
 - **`MainElfMemoryChanges.swift`** (~590 lines) — What the memory keeper may change in user.md, checked in code:
   `MainElfMemorySection`, `MainElfMemoryProposal` (the model's quoted additions and removals, read leniently from its JSON) and
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
@@ -228,7 +234,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfStreamSchema.migrate` (stepwise by version, all in one transaction: creates them in a new database, nothing to a current one; `ElfStreamSchemaError` for a newer elfhub's file).
 - **`ElfStreamStore.swift`** (~840 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
   `Attachments/` and `Lessons/` beside it, or in memory with no folders while "Save chats" is off): `ElfStreamLocation`,
-  `ElfStreamStore` (append, update, newest/earlier/around pages, sessions — a new one after `ElfStreamSessionRule.quietGap` (30 min) of
+  `ElfStreamStore` (append, update, newest/earlier/around pages, a whole session or none for the memory keeper, sessions — a new one after `ElfStreamSessionRule.quietGap` (30 min) of
   quiet or `startNewSessionAfterRelaunch`, each carrying the safety mark and its outside-content kinds, `markTurnReadOutsideContent` —,
   `deleteMessage` / `clearHistory` (rows, search entries, folders, WAL and index made clean so the words are gone from the files; the
   summary stale or cleared; the live session's mark kept), the one running summary, `search` and `recall`, a damaged file copied aside as
