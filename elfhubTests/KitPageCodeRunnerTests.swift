@@ -320,6 +320,36 @@ struct KitPageCodeRunnerTests {
         #expect(channel.broughtToFront.isEmpty)
     }
 
+    @Test func aKitSpecPageCommandNeedsTheExtensionThatNamesItsObjectKit() async throws {
+        var specCommand = Self.pageCommand()
+        specCommand.format = .kitSpec(version: "0.1")
+        specCommand.inputs = [
+            KitCommandInput(name: "query", description: "who", isRequiredBySchema: true),
+            KitCommandInput(name: "limit", description: "how many", isRequiredBySchema: false, valueType: .integer),
+        ]
+        // An extension before 1.14.0 would fail on the code's first `kit.`: nothing is sent, and the user is told to reload.
+        let olderChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        olderChannel.extensionVersion = "1.13.0"
+        let refused = await Self.run(olderChannel, command: specCommand, inputs: ["query": "Ada", "limit": "5"])
+        #expect(refused.outcome == .failed)
+        #expect(refused.summary == KitPageCodeRules.outdatedExtensionReason(browserName: "Google Chrome", version: "1.13.0"))
+        #expect(olderChannel.sentFields.isEmpty)
+
+        // A format-1 command still runs on that extension.
+        let formatOneChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        formatOneChannel.extensionVersion = "1.13.0"
+        #expect(await Self.run(formatOneChannel, inputs: ["query": "Ada"]).outcome == .done)
+
+        // On 1.14.0 it runs, its integer input sent as a number.
+        let currentChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        currentChannel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForKitObject
+        let result = await Self.run(currentChannel, command: specCommand, inputs: ["query": "Ada", "limit": "5"])
+        #expect(result.outcome == .done)
+        let sentInputs = try #require(currentChannel.sentFields.first?["inputs"] as? [String: Any])
+        #expect(sentInputs["query"] as? String == "Ada")
+        #expect(sentInputs["limit"] as? Int == 5)
+    }
+
     @Test func aTabOnAnotherSiteAPrivateSiteOrAKitWithoutSitesGetsNoCode() async {
         let otherSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
         otherSiteChannel.tabAddress = "https://mail.example.com/inbox"
@@ -902,6 +932,44 @@ struct KitPageCodeRunnerTests {
         }
         levelStore.setLevel(.full, forBundleIdentifier: FakeKitPageCodeChannel.chrome.bundleIdentifier)
         #expect(await runner.run(pressing, inputs: [:], startedBy: .elf(name: "Juniper")).outcome == .done)
+    }
+
+    @Test func theSpecsExampleKitsPassTheCheckAndRunTheirPageCode() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-spec-runs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        try KitSpecFixtures.write(KitSpecFixtures.minimalKitFiles, asKitSlug: "minimal-kit", into: library.directory)
+        try KitSpecFixtures.write(KitSpecFixtures.linkedInExampleFiles, asKitSlug: "linkedin", into: library.directory)
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"reads only"}"# }
+        })
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForKitObject
+        channel.answer = .success(["resultJSON": #"{"count":0,"items":[]}"#])
+        let runner = KitCommandRunner(
+            library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true },
+            pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in }
+        )
+
+        let runs = [
+            (kitSlug: "minimal-kit", commandSlug: "read-example", host: "example.com", files: KitSpecFixtures.minimalKitFiles),
+            (kitSlug: "linkedin", commandSlug: "list-pending-invitations", host: "www.linkedin.com", files: KitSpecFixtures.linkedInExampleFiles),
+        ]
+        for specRun in runs {
+            guard case let .recorded(auditRecord) = await auditor.check(kitSlug: specRun.kitSlug) else {
+                Issue.record("\(specRun.kitSlug) wasn't checked")
+                continue
+            }
+            #expect(auditRecord.verdict == .passed, "\(specRun.kitSlug): \(auditRecord.findings)")
+            #expect(library.trust(forKitSlug: specRun.kitSlug) == .passedCheck(auditRecord))
+            let reference = try #require(KitCommandReference("\(specRun.kitSlug)/\(specRun.commandSlug)"))
+            let result = await runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
+            #expect(result.outcome == .done, "\(specRun.kitSlug): \(result.summary)")
+            let sentFields = try #require(channel.sentFields.last)
+            #expect(sentFields["code"] as? String == specRun.files["commands/\(specRun.commandSlug)/run.js"])
+            #expect(sentFields["expectedHost"] as? String == specRun.host)
+        }
     }
 
     @Test func savingRunsPageCodeASecondTimeOnlyWhenItCannotChangeThePage() async throws {

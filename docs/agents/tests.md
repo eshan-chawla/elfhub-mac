@@ -1394,6 +1394,15 @@ other events, the visibility helper only in tabs
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
+- `KitSpecFormatTests` (Kit Spec 0.1 kits: the spec's minimal template and LinkedIn example read as kits and pass the automatic
+  checks; unknown and vendor fields ignored; a kit or command elfhub can't read left out; required inputs from the schema's list; typed
+  inputs for page code; chains and briefs; kit.json and command.json winning over KIT.md and COMMAND.md; a plain skill or broken kit.json
+  no kit; no file making a kit built-in or official, its source from elfhub's records; Elfs not saving into a spec kit; descriptions and
+  notes left to the review unless a script names them; only a spec screen command running `$KIT_ACT`, never using its path; a command's
+  effects among its kit's; a spec terminal command checked and run with `KIT_INPUT_*`; a spec kit as a `kit-package` .kit coming back
+  third-party with every file as it was; a spec manifest without createdBy read, one without a description or with a check refused).
+- `KitSpecFixtures` (no tests: the Kit Spec repo's templates/minimal-kit and examples/linkedin files, verbatim, and a writer that puts
+  them in a throwaway Kits folder)
 - `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
   source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
   never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,

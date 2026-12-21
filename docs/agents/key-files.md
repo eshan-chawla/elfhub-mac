@@ -1357,7 +1357,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the exact text of each file of the browser extension (`kit-tab-visibility-helper.js`, `manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~2,660 lines of plain JS) — the Manifest V3 Chromium extension (1.13.0):
+- **`browser-extension/`** (outside the app target; ~2,660 lines of plain JS) — the Manifest V3 Chromium extension (1.14.0):
   `service_worker.js` (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, and the browser
   lane's numberedOutline / locate / fill (`answerBrowserLaneRequest`, `browserLaneAnswer`: focused window's active tab only, `expectedHost`
   required, the request's expiry mark passed to `runInTab`, the outline's role and name passed on, a fill's answer cut to its own
@@ -1398,13 +1398,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row; `showsOnlyConnectedBrowsersWithReload` for What's new's narrow row.
-- **`Kit.swift`** (~435 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+- **`Kit.swift`** (~570 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`
+  (a file's claim gives at most made-by-elf; the rest from KitLibrary's records), `KitFormat`, `KitEffect`, `KitInputValueType`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
-  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter.
-- **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
-  `readKit`, `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
+  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter; `reasonElfsDontChangeIt`
+  (built-in, official and Kit Spec kits).
+- **`KitSpecFormat.swift`** (~285 lines) — reading Kit Spec 0.1 kits, never writing them: `KitSpecFormat.kit` (kit.json and SKILL.md),
+  `command` (command.json with notes.md or brief.md; `format: file` inputs and unknown kinds left out), `inputs(fromInputSchema:)`,
+  `typedInputValues` (a spec command's integer, number and boolean inputs as their types for page code), the spec's file names.
+- **`KitLibrary.swift`** (~1,160 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
+  `readKit` (kit.json / command.json before KIT.md / COMMAND.md), `sourceFromRecords`, `recordMadeByElf` (.made-by-elf.json), `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
   counts in .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`),
   the check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
   (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
@@ -1412,7 +1417,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `keepEarlierVersion` (.versions/); official kits' `.official.json` (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`,
   `installOfficialKit` (which writes the record) with `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and
   the deleted ones in .removed-official.json (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
-- **`KitStaticChecks.swift`** (~1,230 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
+- **`KitStaticChecks.swift`** (~1,335 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
   compiles it into the registry tool: `KitAuditFinding`, `KitContents` (a kit's text files, problems, fingerprint) and `KitStaticChecks`
   (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the screen-steps rule
   outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page code (.js) its own, over its
@@ -1436,7 +1441,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~305 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+- **`KitPackage.swift`** (~340 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` or Kit Spec's `kit-package`, version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run

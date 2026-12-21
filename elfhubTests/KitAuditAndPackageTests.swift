@@ -633,6 +633,17 @@ struct KitAuditTests {
         #expect(reviewRequest.usageCategory == .other)
     }
 
+    @Test func theReviewKnowsBothLayoutsAndFailsEffectsThatUnderstateTheCode() {
+        let instruction = KitModelReview.instruction
+        for layoutWord in ["KIT.md", "COMMAND.md", "kit.json", "SKILL.md", "command.json", "brief.md", "notes.md"] {
+            #expect(instruction.contains(layoutWord), "\(layoutWord)")
+        }
+        for runtimeName in ["$ELFHUB_INPUT_<NAME>", "$KIT_INPUT_<NAME>", "\"$KIT_ACT\"", "kit.inputs"] {
+            #expect(instruction.contains(runtimeName), "\(runtimeName)")
+        }
+        #expect(instruction.contains("does more than its command's declared effects say"))
+    }
+
     // MARK: The auditor
 
     @Test func aKitWithABlockingFindingFailsWithoutAskingTheModel() async throws {

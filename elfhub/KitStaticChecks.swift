@@ -200,13 +200,14 @@ nonisolated enum KitStaticChecks {
 
     /// A kit's records beside its files, any case: its check (.audit.json),
     /// its record as an official kit (.official.json), its run counts
-    /// (.stats.json) and the changes Elfs made to it (.elf-changes.json). A
+    /// (.stats.json), the changes Elfs made to it (.elf-changes.json) and
+    /// the record that Elfs made it (.made-by-elf.json). A
     /// kit that wrote its own check could pass without one. The record's
     /// name starts where a file's name does: no letter, digit, _, . or -
     /// right before its dot, so the kit's own npm.audit.json or
     /// weekly.stats.json is no record (a kit failing its check loses the
     /// command an Elf just saved).
-    private static let kitRecordPattern = #"(?i:(?<![A-Za-z0-9_.-])\.(?:audit|official|stats|elf-changes)\.json)"#
+    private static let kitRecordPattern = #"(?i:(?<![A-Za-z0-9_.-])\.(?:audit|official|stats|elf-changes|made-by-elf)\.json)"#
 
     /// The script's own folder as dirname gives it: $(dirname "$0") or in
     /// backticks, with spaces inside or not, after dirname's -- or not, of
@@ -240,18 +241,19 @@ nonisolated enum KitStaticChecks {
         #"(?:^|[;(`{]|(?:^|[^<>])[&|])\s{0,64}(?:(?:if|elif|while|until|then|do|else|!)\s{1,8}){0,3}"#
 
     /// The act wrapper's paths, which a screen command is given and which
-    /// lie in elfhub's data folder ($ELFHUB_ACT is …/elfhub/KitRuntime/
-    /// elfhub-act, $ELFHUB_ACT_SOCKET …/elfhub/kit-act.sock), where the rule
-    /// on elfhub's screen steps doesn't apply. ELFHUB_ACT_SOCKET is never
-    /// the script's to use, and ELFHUB_ACT only as the command to run:
-    /// "$ELFHUB_ACT", $ELFHUB_ACT, "${ELFHUB_ACT}" or ${ELFHUB_ACT} where a
-    /// command starts, followed by a space or the line's end. Anything else
-    /// ($(dirname "$ELFHUB_ACT"), ${ELFHUB_ACT%/*}, "$ELFHUB_ACT/..",
-    /// > "$ELFHUB_ACT", cp helper "$ELFHUB_ACT") reaches the data folder or
-    /// replaces the wrapper every kit's screen steps run. Found from the
-    /// variable's name, so the look back runs only where the name is: a
-    /// name with no closing that ends the command's word, or one with a
-    /// closing whose opening isn't where a command starts.
+    /// lie in elfhub's data folder ($ELFHUB_ACT, and $KIT_ACT, Kit Spec's
+    /// name for the same wrapper, are …/elfhub/KitRuntime/elfhub-act,
+    /// $ELFHUB_ACT_SOCKET …/elfhub/kit-act.sock), where the rule on
+    /// elfhub's screen steps doesn't apply. ELFHUB_ACT_SOCKET is never the
+    /// script's to use, and ELFHUB_ACT or KIT_ACT only as the command to
+    /// run: "$ELFHUB_ACT", $ELFHUB_ACT, "${ELFHUB_ACT}" or ${ELFHUB_ACT}
+    /// where a command starts, followed by a space or the line's end.
+    /// Anything else ($(dirname "$ELFHUB_ACT"), ${KIT_ACT%/*},
+    /// "$ELFHUB_ACT/..", > "$KIT_ACT", cp helper "$ELFHUB_ACT") reaches the
+    /// data folder or replaces the wrapper every kit's screen steps run.
+    /// Found from the variable's name, so the look back runs only where the
+    /// name is: a name with no closing that ends the command's word, or one
+    /// with a closing whose opening isn't where a command starts.
     private static let actWrapperPathPattern: String = {
         let spellingsOfTheCommand = [
             (opening: #""\$"#, closing: #"""#),
@@ -261,11 +263,14 @@ nonisolated enum KitStaticChecks {
         ]
         let endOfTheCommandsWord = #"(?:\s|$)"#
         let withNoClosingThatEndsTheWord = #"(?!(?:"|\}"?)?"# + endOfTheCommandsWord + ")"
-        let closedButNotWhereACommandStarts = spellingsOfTheCommand.map { spelling in
-            "(?=" + spelling.closing + endOfTheCommandsWord + ")(?<!" + commandStartLookedBackOnPattern + spelling.opening + "ELFHUB_ACT)"
+        func usesOtherThanRunning(_ wrapperVariableName: String) -> String {
+            let closedButNotWhereACommandStarts = spellingsOfTheCommand.map { spelling in
+                "(?=" + spelling.closing + endOfTheCommandsWord + ")(?<!" + commandStartLookedBackOnPattern + spelling.opening + wrapperVariableName + ")"
+            }
+            return ([withNoClosingThatEndsTheWord] + closedButNotWhereACommandStarts).joined(separator: "|")
         }
-        let usesOtherThanRunningIt = [withNoClosingThatEndsTheWord] + closedButNotWhereACommandStarts
-        return #"ELFHUB_ACT_SOCKET|ELFHUB_ACT\b(?:"# + usesOtherThanRunningIt.joined(separator: "|") + ")"
+        return #"ELFHUB_ACT_SOCKET|ELFHUB_ACT\b(?:"# + usesOtherThanRunning("ELFHUB_ACT") + ")"
+            + #"|\bKIT_ACT\b(?:"# + usesOtherThanRunning("KIT_ACT") + ")"
     }()
 
     /// Any of those, as one rule, so a line that names elfhub's data in more
@@ -334,13 +339,13 @@ nonisolated enum KitStaticChecks {
         Rule(#"\.\s*(submit|requestSubmit)\s*\("#, "submits a form", blocksUse: false),
     ]
 
-    /// elfhub gives its screen steps (ELFHUB_ACT, the run's token and its
-    /// socket) only to a screen command's run, so any other script that
-    /// names them is reaching for something it was never meant to have.
-    /// Kept apart from `rules` because it depends on the command the script
-    /// belongs to.
+    /// elfhub gives its screen steps (ELFHUB_ACT and Kit Spec's KIT_ACT,
+    /// the run's token and its socket) only to a screen command's run, so
+    /// any other script that names them is reaching for something it was
+    /// never meant to have. Kept apart from `rules` because it depends on
+    /// the command the script belongs to.
     private static let screenStepsRule = Rule(
-        #"ELFHUB_ACT|ELFHUB_RUN_TOKEN|\belfhub\s+act\b"#, "uses elfhub's screen steps, which only a screen command may", blocksUse: true
+        #"ELFHUB_ACT|\bKIT_ACT\b|ELFHUB_RUN_TOKEN|\belfhub\s+act\b"#, "uses elfhub's screen steps, which only a screen command may", blocksUse: true
     )
 
     /// A line that runs a file the kit downloads (on that line or another,
@@ -417,10 +422,12 @@ nonisolated enum KitStaticChecks {
     /// Every finding in the kit's files, in the files' order and, inside a
     /// file, by line and then by rule, once per path, line and problem.
     /// No line is skipped, comment-looking ones included: a "# …" line
-    /// inside a quoted string is code to the shell. Markdown is left to the
-    /// review only when it is a description, a brief or a note that no
-    /// script names (pathsOfMarkdownLeftToTheReview); any other Markdown could
-    /// be run as a script and gets the script rules. Page code (.js) gets
+    /// inside a quoted string is code to the shell. A description, brief or
+    /// note (KIT.md, SKILL.md, COMMAND.md, Kit Spec's kit.json, command.json,
+    /// notes.md, brief.md) is left to the review only when no script names
+    /// it (pathsOfProseLeftToTheReview); any other Markdown or JSON could be
+    /// run as a script and gets the script rules. A Kit Spec command whose
+    /// effects its kit.json doesn't list fails (kitSpecEffectFindings). Page code (.js) gets
     /// its own rules, matched over its whole text so a call split over
     /// lines is still seen. Every other file is read line by line, with a
     /// command split over lines also read as one (forEachScannedLine), and a
@@ -437,13 +444,13 @@ nonisolated enum KitStaticChecks {
     /// user trusts should be added.
     static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
         let screenCommandFolders = screenCommandFolders(amongFiles: kitFiles)
-        let pathsOfMarkdownLeftToTheReview = pathsOfMarkdownLeftToTheReview(amongFiles: kitFiles)
+        let pathsOfProseLeftToTheReview = pathsOfProseLeftToTheReview(amongFiles: kitFiles)
         // Every script is read before any is checked, since one command can
-        // download a file that another runs. Page code and Markdown left to
-        // the review aren't scripts and have none.
+        // download a file that another runs. Page code and the descriptions
+        // and notes left to the review aren't scripts and have none.
         let linesOfEachScript: [[String]?] = kitFiles.map { kitFile in
             let isPageCode = kitFile.path.lowercased().hasSuffix(".js")
-            let isLeftToTheReview = pathsOfMarkdownLeftToTheReview.contains(kitFile.path)
+            let isLeftToTheReview = pathsOfProseLeftToTheReview.contains(kitFile.path)
             return isPageCode || isLeftToTheReview ? nil : textWithLineFeedEndings(kitFile.text).components(separatedBy: "\n")
         }
         // Both passes read the scripts in the same order, each with the whole
@@ -488,7 +495,7 @@ nonisolated enum KitStaticChecks {
                     }
                 }
             } else {
-                // Markdown left to the review is not scanned.
+                // Descriptions and notes left to the review are not scanned.
                 guard let scriptLines else { continue }
                 let pathComponents = kitFile.path.components(separatedBy: "/")
                 let isInAScreenCommandFolder = pathComponents.count >= 3 && pathComponents[0] == "commands"
@@ -535,7 +542,50 @@ nonisolated enum KitStaticChecks {
             }
             findings.append(contentsOf: fileFindingsInOrder.map(\.element))
         }
-        return findings
+        return findings + kitSpecEffectFindings(amongFiles: kitFiles)
+    }
+
+    /// Every effect Kit Spec 0.1 defines (kit-spec §5).
+    private static let kitSpecEffectNames: Set<String> = [
+        "read", "navigate", "fill", "submit", "upload", "download", "local-files", "network",
+        "publish", "message", "purchase", "delete", "account",
+    ]
+
+    /// A Kit Spec kit's effects as its files declare them: a command whose
+    /// command.json lists an effect its kit.json doesn't fails the check (the
+    /// spec says a kit's effects are a superset of its commands'); one the
+    /// spec doesn't define is flagged for the review. Whether the effects
+    /// cover what the code does is the review's to judge.
+    private static func kitSpecEffectFindings(amongFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
+        guard let kitJSONFile = kitFiles.first(where: { $0.path == "kit.json" }),
+              let kitObject = jsonObject(kitJSONFile.text) else { return [] }
+        let kitEffectNames = (kitObject["effects"] as? [Any] ?? []).compactMap { $0 as? String }
+        var effectFindings: [KitAuditFinding] = []
+        let undefinedKitEffects = kitEffectNames.filter { !kitSpecEffectNames.contains($0) }
+        if !undefinedKitEffects.isEmpty {
+            effectFindings.append(KitAuditFinding(
+                path: kitJSONFile.path, lineNumber: 0,
+                problem: "names effects Kit Spec doesn't define (\(undefinedKitEffects.joined(separator: ", ")))", blocksUse: false
+            ))
+        }
+        for commandFile in kitFiles.sorted(by: { $0.path < $1.path }) {
+            let pathComponents = commandFile.path.components(separatedBy: "/")
+            guard pathComponents.count == 3, pathComponents[0] == "commands", pathComponents[2] == "command.json",
+                  let commandObject = jsonObject(commandFile.text) else { continue }
+            let commandEffectNames = (commandObject["effects"] as? [Any] ?? []).compactMap { $0 as? String }
+            let effectsTheKitDoesntList = commandEffectNames.filter { !kitEffectNames.contains($0) }
+            if !effectsTheKitDoesntList.isEmpty {
+                effectFindings.append(KitAuditFinding(
+                    path: commandFile.path, lineNumber: 0,
+                    problem: "declares effects its kit.json doesn't list (\(effectsTheKitDoesntList.joined(separator: ", ")))", blocksUse: true
+                ))
+            }
+        }
+        return effectFindings
+    }
+
+    private static func jsonObject(_ jsonText: String) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any]
     }
 
     /// The names of the files a curl or wget line saves: what follows -o / -O / --output / --output-document / ">",
@@ -787,40 +837,59 @@ nonisolated enum KitStaticChecks {
         return lowestPossibleAnswer
     }
 
-    /// The paths of the Markdown files that are only read, so the review
-    /// judges them rather than the script rules: KIT.md, each
-    /// commands/<slug>/COMMAND.md and each other note directly in the kit's
-    /// folder that no file but Markdown names, in any case (nor every .md
-    /// file), which could mean a script runs it. The other files' text is
-    /// lowercased and read once for *.md and every name together
-    /// (namesOccurring), so a kit of many notes doesn't search it again for
-    /// each.
-    private static func pathsOfMarkdownLeftToTheReview(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
-        var nameOfEachMarkdownPath: [String: String] = [:]
-        for kitFile in kitFiles where kitFile.path.lowercased().hasSuffix(".md") {
+    /// The paths of the files that only describe the kit and its commands,
+    /// so the review judges them rather than the script rules: each
+    /// Markdown file directly in the kit's folder (KIT.md, Kit Spec's
+    /// SKILL.md, notes beside them), each command's COMMAND.md, and Kit
+    /// Spec's kit.json and each command's command.json, notes.md and
+    /// brief.md — but only those that no script names, in any case (nor
+    /// every .md or .json file), which could mean a script runs one. The
+    /// other files' text (not Markdown, which never runs as a script here,
+    /// nor a description file still left to the review) is lowercased and
+    /// read once for the globs and every name together (namesOccurring), so
+    /// a kit of many notes doesn't search it again for each. A description
+    /// file a script names is scanned as a script, so its own text then
+    /// counts as naming the others; that is read again until nothing
+    /// changes.
+    private static func pathsOfProseLeftToTheReview(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
+        let commandDescriptionFileNames: Set<String> = ["COMMAND.md", "command.json", "notes.md", "brief.md"]
+        var nameOfEachProsePath: [String: String] = [:]
+        for kitFile in kitFiles {
+            let lowercasedPath = kitFile.path.lowercased()
             let pathComponents = kitFile.path.components(separatedBy: "/")
-            // KIT.md is directly in the kit's folder too.
-            let isDirectlyInTheKitsFolder = pathComponents.count == 1
-            let isACommandBrief = pathComponents.count == 3 && pathComponents[0] == "commands" && pathComponents[2] == "COMMAND.md"
-            guard isDirectlyInTheKitsFolder || isACommandBrief, let markdownFileName = pathComponents.last else { continue }
-            nameOfEachMarkdownPath[kitFile.path] = markdownFileName
+            // KIT.md and SKILL.md are directly in the kit's folder too.
+            let isMarkdownDirectlyInTheKitsFolder = pathComponents.count == 1 && lowercasedPath.hasSuffix(".md")
+            let isTheKitsJSON = kitFile.path == "kit.json"
+            let isACommandDescription = pathComponents.count == 3 && pathComponents[0] == "commands"
+                && commandDescriptionFileNames.contains(pathComponents[2])
+            guard isMarkdownDirectlyInTheKitsFolder || isTheKitsJSON || isACommandDescription,
+                  let proseFileName = pathComponents.last else { continue }
+            nameOfEachProsePath[kitFile.path] = proseFileName
         }
-        guard !nameOfEachMarkdownPath.isEmpty else { return [] }
+        guard !nameOfEachProsePath.isEmpty else { return [] }
 
-        // A file name holds no /, so none is found across two files.
-        let lowercasedTextOfTheOtherFiles = kitFiles
-            .filter { kitFile in !kitFile.path.lowercased().hasSuffix(".md") }
-            .map { kitFile in kitFile.text.lowercased() }
-            .joined(separator: "/")
         let everyMarkdownFile = "*.md"
-        let lowercasedNames = Set(nameOfEachMarkdownPath.values.map { markdownFileName in markdownFileName.lowercased() })
-        let namesInTheOtherFiles = namesOccurring(lowercasedNames.union([everyMarkdownFile]), inText: lowercasedTextOfTheOtherFiles)
-        guard !namesInTheOtherFiles.contains(everyMarkdownFile) else { return [] }
-        var pathsOfMarkdownLeftToTheReview: Set<String> = []
-        for (markdownPath, markdownFileName) in nameOfEachMarkdownPath where !namesInTheOtherFiles.contains(markdownFileName.lowercased()) {
-            pathsOfMarkdownLeftToTheReview.insert(markdownPath)
+        let everyJSONFile = "*.json"
+        var pathsOfProseLeftToTheReview = Set(nameOfEachProsePath.keys)
+        while true {
+            // A file name holds no /, so none is found across two files.
+            let lowercasedTextOfTheOtherFiles = kitFiles
+                .filter { kitFile in !kitFile.path.lowercased().hasSuffix(".md") && !pathsOfProseLeftToTheReview.contains(kitFile.path) }
+                .map { kitFile in kitFile.text.lowercased() }
+                .joined(separator: "/")
+            let lowercasedNames = Set(nameOfEachProsePath.values.map { proseFileName in proseFileName.lowercased() })
+            let namesInTheOtherFiles = namesOccurring(
+                lowercasedNames.union([everyMarkdownFile, everyJSONFile]), inText: lowercasedTextOfTheOtherFiles
+            )
+            let stillLeftToTheReview = pathsOfProseLeftToTheReview.filter { prosePath in
+                let lowercasedProseFileName = (nameOfEachProsePath[prosePath] ?? "").lowercased()
+                let isNamedByAGlob = lowercasedProseFileName.hasSuffix(".md")
+                    ? namesInTheOtherFiles.contains(everyMarkdownFile) : namesInTheOtherFiles.contains(everyJSONFile)
+                return !isNamedByAGlob && !namesInTheOtherFiles.contains(lowercasedProseFileName)
+            }
+            if stillLeftToTheReview == pathsOfProseLeftToTheReview { return pathsOfProseLeftToTheReview }
+            pathsOfProseLeftToTheReview = stillLeftToTheReview
         }
-        return pathsOfMarkdownLeftToTheReview
     }
 
     /// Which of the names occur in the text, with the text read once however
@@ -1235,15 +1304,32 @@ nonisolated enum KitStaticChecks {
         return false
     }
 
-    /// The folders (commands/<slug>) of the commands whose COMMAND.md says
-    /// `kind: screen`: the only scripts that may use elfhub's screen steps.
+    /// The folders (commands/<slug>) of the commands whose kind is screen:
+    /// the only scripts that may use elfhub's screen steps. A folder with a
+    /// command.json is read from it (`"kind": "screen"`), as KitLibrary
+    /// reads such a command, and its COMMAND.md is then not read; else
+    /// from its COMMAND.md's front matter.
     private static func screenCommandFolders(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
         var screenCommandFolders: Set<String> = []
+        let foldersWithACommandJSON = Set(kitFiles.compactMap { kitFile -> String? in
+            let pathComponents = kitFile.path.components(separatedBy: "/")
+            guard pathComponents.count == 3, pathComponents[0] == "commands", pathComponents[2] == "command.json" else { return nil }
+            return "commands/" + pathComponents[1]
+        })
         for kitFile in kitFiles {
             let pathComponents = kitFile.path.components(separatedBy: "/")
-            guard pathComponents.count == 3, pathComponents[0] == "commands", pathComponents[2] == "COMMAND.md",
-                  isScreenCommandMarkdown(kitFile.text) else { continue }
-            screenCommandFolders.insert("commands/" + pathComponents[1])
+            guard pathComponents.count == 3, pathComponents[0] == "commands" else { continue }
+            let commandFolder = "commands/" + pathComponents[1]
+            let saysScreen: Bool
+            switch pathComponents[2] {
+            case "command.json":
+                saysScreen = (jsonObject(kitFile.text)?["kind"] as? String)?.trimmingCharacters(in: .whitespaces).lowercased() == "screen"
+            case "COMMAND.md" where !foldersWithACommandJSON.contains(commandFolder):
+                saysScreen = isScreenCommandMarkdown(kitFile.text)
+            default:
+                saysScreen = false
+            }
+            if saysScreen { screenCommandFolders.insert(commandFolder) }
         }
         return screenCommandFolders
     }

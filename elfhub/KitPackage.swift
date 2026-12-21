@@ -6,8 +6,14 @@
 //
 //    manifest.json   KitPackageManifest: format, version, the kit, every
 //                    entry with its size and SHA-256
-//    kit/…           the kit's folder: KIT.md, commands/<command>/…, and
-//                    any other visible file in it
+//    kit/…           the kit's folder: KIT.md (or Kit Spec's kit.json and
+//                    SKILL.md), commands/<command>/…, and any other
+//                    visible file in it
+//
+//  Two manifest formats are read: elfhub's own (`com.elfhub.kit`) and Kit
+//  Spec's (`kit-package`, whose `createdBy` is optional). A Kit Spec kit is
+//  written as `kit-package`, a format-1 kit as `com.elfhub.kit`, so either
+//  imports again here and older elfhubs still read format-1 kits.
 //
 //  Never in it: hidden files, so never the kit's run counts (.stats.json)
 //  or its check (.audit.json) — a check is this Mac's, and every import is
@@ -15,7 +21,8 @@
 //  gets (ElfImportValidator.validatedFiles) with a kit's smaller limits,
 //  is shown before anything is written (KitImportPreview), and is added
 //  through KitLibrary under a name of its own when it clashes
-//  ("linkedin-2"), marked third-party whatever its KIT.md claimed.
+//  ("linkedin-2"), third-party whatever its files claim: a kit's source is
+//  elfhub's own record (KitLibrary), and an import brings none.
 //
 
 import Foundation
@@ -30,11 +37,15 @@ nonisolated struct KitPackageIdentity: Codable, Equatable, Sendable {
 nonisolated struct KitPackageManifest: Codable, Equatable, Sendable {
     static let fileName = "manifest.json"
     static let formatIdentifier = "com.elfhub.kit"
+    /// Kit Spec's package format (kit-spec §6).
+    static let kitSpecFormatIdentifier = "kit-package"
+    static let readableFormatIdentifiers: Set<String> = [formatIdentifier, kitSpecFormatIdentifier]
     static let currentFormatVersion = 1
 
     var format: String
     var formatVersion: Int
-    var createdBy: String
+    /// Who wrote the package; elfhub's own manifests have it, Kit Spec's may not.
+    var createdBy: String?
     var kit: KitPackageIdentity
     var entries: [ElfPackageEntry]
     var totals: ElfPackageTotals
@@ -65,8 +76,8 @@ nonisolated enum KitImportProblem: LocalizedError, Equatable {
             return String(localized: "This isn't a .kit file elfhub can read.", comment: "Kit import error: the file isn't a .kit.")
         case .noKitDescription:
             return String(
-                localized: "This .kit has no \(Kit.fileName) describing it.",
-                comment: "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated."
+                localized: "This .kit has no \(Kit.fileName) or \(KitSpecFormat.kitFileName) describing it.",
+                comment: "Kit import error: the .kit has neither a KIT.md nor a kit.json file. File names in the arguments (KIT.md, kit.json) are filled in by the app: never translated."
             )
         case .madeByANewerElfhub:
             return String(
@@ -133,7 +144,8 @@ nonisolated enum KitPackage {
             }
         }
         let packageManifest = KitPackageManifest(
-            format: KitPackageManifest.formatIdentifier,
+            // A Kit Spec kit goes out in the spec's own package format.
+            format: kit.format.isKitSpec ? KitPackageManifest.kitSpecFormatIdentifier : KitPackageManifest.formatIdentifier,
             formatVersion: KitPackageManifest.currentFormatVersion,
             createdBy: createdBy,
             kit: KitPackageIdentity(slug: kit.slug, name: kit.name, description: kit.description, version: kit.version),
@@ -172,7 +184,7 @@ nonisolated enum KitPackage {
                 isInTheLayout: isInTheLayout,
                 manifestEntries: { manifestData in
                     guard let decodedManifest = try? JSONDecoder().decode(KitPackageManifest.self, from: manifestData),
-                          decodedManifest.format == KitPackageManifest.formatIdentifier else {
+                          KitPackageManifest.readableFormatIdentifiers.contains(decodedManifest.format) else {
                         throw KitImportProblem.notAKitFile
                     }
                     guard decodedManifest.formatVersion <= KitPackageManifest.currentFormatVersion else {
@@ -192,7 +204,8 @@ nonisolated enum KitPackage {
             guard validatedFile.path.hasPrefix(kitFolderPrefix) else { return nil }
             return (String(validatedFile.path.dropFirst(kitFolderPrefix.count)), validatedFile.data)
         }
-        guard kitFiles.contains(where: { $0.path == Kit.fileName }) else { throw KitImportProblem.noKitDescription }
+        let describingFileNames = [Kit.fileName, KitSpecFormat.kitFileName]
+        guard kitFiles.contains(where: { describingFileNames.contains($0.path) }) else { throw KitImportProblem.noKitDescription }
         return KitValidatedPackage(manifest: packageManifest, kitFiles: kitFiles)
     }
 
@@ -243,11 +256,12 @@ nonisolated enum KitPackage {
 
 /// What a .kit would add, before anything is written.
 nonisolated struct KitImportPreview: Sendable {
-    /// The kit as it would be added: under `installSlug`, marked third-party.
+    /// The kit as it would be added: under `installSlug`, third-party.
     let kit: Kit
     let installSlug: String
-    /// Its KIT.md as it will be written (source: third-party).
-    let kitMarkdown: String
+    /// A format-1 kit's KIT.md as it will be written (source: third-party);
+    /// nil for a Kit Spec kit, whose files go in exactly as they came.
+    let kitMarkdown: String?
     let kitFiles: [(path: String, data: Data)]
     /// The name it came with differed from the one it gets here.
     var wasRenamed: Bool
@@ -256,31 +270,53 @@ nonisolated struct KitImportPreview: Sendable {
 }
 
 nonisolated enum KitImporter {
+    /// The kit a package holds, read as KitLibrary would read its folder: from kit.json (and SKILL.md) when it has
+    /// one, else from KIT.md; each command from its command.json when it has one, else from its COMMAND.md.
     static func preview(validatedPackage: KitValidatedPackage, library: KitLibrary) throws -> KitImportPreview {
-        guard let kitMarkdownData = validatedPackage.kitFiles.first(where: { $0.path == Kit.fileName })?.data,
-              let kitMarkdown = String(data: kitMarkdownData, encoding: .utf8) else {
-            throw KitImportProblem.noKitDescription
-        }
-        let commands: [KitCommand] = validatedPackage.kitFiles.compactMap { kitFile in
-            let pathComponents = kitFile.path.split(separator: "/")
-            guard pathComponents.count == 3, pathComponents[0] == Kit.commandsFolderName,
-                  pathComponents[2] == KitCommand.fileName,
-                  KitCommandReference.isSlug(String(pathComponents[1])),
-                  let commandMarkdown = String(data: kitFile.data, encoding: .utf8) else { return nil }
-            return KitCommand.parse(slug: String(pathComponents[1]), commandMarkdown: commandMarkdown)
-        }
         let manifestSlug = validatedPackage.manifest.kit.slug
-        var kit = Kit.parse(slug: manifestSlug, kitMarkdown: kitMarkdown, commands: commands)
+        func fileText(_ path: String) -> String? {
+            validatedPackage.kitFiles.first(where: { $0.path == path }).flatMap { String(data: $0.data, encoding: .utf8) }
+        }
+        var kit: Kit
+        var specVersionOfCommandFiles = KitLibrary.specVersionOfLoneCommandFiles
+        if let kitJSONData = validatedPackage.kitFiles.first(where: { $0.path == KitSpecFormat.kitFileName })?.data {
+            guard let specKit = KitSpecFormat.kit(
+                slug: manifestSlug, kitJSONData: kitJSONData, skillMarkdown: fileText(KitSpecFormat.skillFileName), commands: []
+            ) else { throw KitImportProblem.noKitDescription }
+            kit = specKit
+            if case let .kitSpec(kitSpecVersion) = specKit.format { specVersionOfCommandFiles = kitSpecVersion }
+        } else {
+            guard let kitMarkdown = fileText(Kit.fileName) else { throw KitImportProblem.noKitDescription }
+            kit = Kit.parse(slug: manifestSlug, kitMarkdown: kitMarkdown, commands: [])
+        }
+        let commandSlugs = Set(validatedPackage.kitFiles.compactMap { kitFile -> String? in
+            let pathComponents = kitFile.path.split(separator: "/", omittingEmptySubsequences: false)
+            guard pathComponents.count == 3, pathComponents[0] == Kit.commandsFolderName,
+                  KitCommandReference.isSlug(String(pathComponents[1])) else { return nil }
+            return String(pathComponents[1])
+        })
+        kit.commands = commandSlugs.sorted().compactMap { commandSlug in
+            let commandFolderPath = "\(Kit.commandsFolderName)/\(commandSlug)/"
+            if let commandJSONData = validatedPackage.kitFiles.first(where: { $0.path == commandFolderPath + KitSpecFormat.commandFileName })?.data {
+                return KitSpecFormat.command(
+                    slug: commandSlug, commandJSONData: commandJSONData,
+                    notesMarkdown: fileText(commandFolderPath + KitSpecFormat.notesFileName),
+                    briefMarkdown: fileText(commandFolderPath + KitSpecFormat.briefFileName),
+                    specVersion: specVersionOfCommandFiles
+                )
+            }
+            return fileText(commandFolderPath + KitCommand.fileName).flatMap { KitCommand.parse(slug: commandSlug, commandMarkdown: $0) }
+        }
         let proposedSlug = KitCommandReference.isSlug(manifestSlug) ? manifestSlug : ElfSkill.slug(forName: kit.name, fallback: "kit")
         let installSlug = library.uniqueSlug(startingFrom: proposedSlug)
         kit.slug = installSlug
-        // Whatever the file says, a kit from a file is someone else's: it
-        // is checked before its first use.
+        // Whatever the files say, a kit from a file is someone else's: it is checked before its first use. Its source
+        // is elfhub's record, and an import brings none; a format-1 KIT.md is still written to say third-party.
         kit.source = .thirdParty
         return KitImportPreview(
             kit: kit,
             installSlug: installSlug,
-            kitMarkdown: kit.markdown,
+            kitMarkdown: kit.format.isKitSpec ? nil : kit.markdown,
             kitFiles: validatedPackage.kitFiles,
             wasRenamed: installSlug != proposedSlug
         )

@@ -40357,19 +40357,25 @@
         }
       }
     },
-    "This .kit has no %@ describing it." : {
-      "comment" : "Kit import error: the .kit has no KIT.md file. File names in the arguments (KIT.md) are filled in by the app: never translated.",
+    "This .kit has no %@ or %@ describing it." : {
+      "comment" : "Kit import error: the .kit has neither a KIT.md nor a kit.json file. File names in the arguments (KIT.md, kit.json) are filled in by the app: never translated.",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This .kit has no %1$@ or %2$@ describing it."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este .kit no tiene un %@ que lo describa."
+            "value" : "Este .kit no tiene un %1$@ ni un %2$@ que lo describa."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "इस .kit में इसका ब्योरा देने वाली %@ नहीं है।"
+            "value" : "इस .kit में इसका ब्योरा देने वाली %1$@ या %2$@ नहीं है।"
           }
         }
       }

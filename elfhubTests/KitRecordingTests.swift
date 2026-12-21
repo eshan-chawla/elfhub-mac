@@ -685,6 +685,14 @@ struct KitRecordingTests {
         for kit in [officialKit, elfsKit] {
             try library.writeCommand(anyCommand, script: "echo x\n", kitMarkdown: kit.markdown, inKitSlug: kit.slug)
         }
+        // Official by elfhub's own record of adding it from the registry, not by what its KIT.md says.
+        let officialRecord = KitOfficialRecord(
+            registrySlug: "linkedin", version: "1", packageSHA256: String(repeating: "a", count: 64),
+            fingerprint: try library.contents(ofKitSlug: "linkedin").fingerprint, addedFileSHA256s: [:], addedDate: Date(timeIntervalSince1970: 0)
+        )
+        let recordEncoder = JSONEncoder()
+        recordEncoder.dateEncodingStrategy = .iso8601
+        try recordEncoder.encode(officialRecord).write(to: library.directory.appendingPathComponent("linkedin/\(KitOfficialRecord.fileName)"))
         let draft = Self.terminalDraft("list-x", script: "echo x\n")
         func placement(kitName: String) -> KitCommandPlacement {
             KitCommandPlacement.choose(

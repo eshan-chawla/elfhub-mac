@@ -31,10 +31,12 @@
 //    • the browser lets the extension run user scripts ("Allow User
 //      Scripts", which chrome/allow-user-scripts turns on);
 //    • the extension is 1.11.0 or later, so it checks the page itself
-//      (an outline needs it too).
+//      (an outline needs it too), and 1.14.0 or later for a Kit Spec
+//      command, whose code uses the spec's `kit` object.
 //  The extension checks the host inside the page, in the code it injects,
 //  and elfhub checks the address it reports before using the result. The
-//  code runs once with `elfhub.inputs`, and its result comes back as JSON,
+//  code runs once with `elfhub.inputs` (also named `kit.inputs`; a Kit Spec
+//  command's numbers and booleans as their types), and its result comes back as JSON,
 //  which the extension drops when it holds what a password field holds.
 //  The command's timeout bounds the whole run; Stop and cancellation end
 //  the wait.
@@ -287,7 +289,7 @@ nonisolated enum KitPageCodeRules {
     /// Whether code uses the list and page loaders, which an older
     /// extension runs the old way (scrolling to the page's end).
     static func usesLoaders(_ code: String) -> Bool {
-        code.contains("elfhub.loadAll") || code.contains("elfhub.scrollToEnd")
+        ["elfhub.loadAll", "elfhub.scrollToEnd", "kit.loadAll", "kit.scrollToEnd"].contains { code.contains($0) }
     }
 
     /// How the list loads a run reported fell short, in a sentence; nil
@@ -338,6 +340,12 @@ nonisolated enum KitPageCodeRules {
     /// page's outline. No older one gets page code (its check could pass for
     /// a tab that then moved on) or is asked for an outline.
     static let minimumExtensionVersionForCheckedPageCode = "1.11.0"
+
+    /// The extension that hands page code Kit Spec's `kit` object (the same
+    /// frozen object as `elfhub`) and gives number and boolean inputs as
+    /// their types. A Kit Spec page command needs it: an older one would
+    /// fail on its first `kit.` with "kit is not defined".
+    static let minimumExtensionVersionForKitObject = "1.14.0"
 
     /// Why a command's page opens in front, through macOS, rather than in a
     /// tab of the extension's own: said on the command's card.
@@ -937,6 +945,10 @@ final class KitPageCodeRunner {
            !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) {
             return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
         }
+        if command.format.isKitSpec,
+           !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForKitObject) {
+            return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
+        }
         if isStopped(stopSignal) { return Self.stopped }
 
         let secondsLeft = deadline.timeIntervalSince(currentDate())
@@ -945,7 +957,8 @@ final class KitPageCodeRunner {
         }
         var requestFields: [String: Any] = [
             "code": code,
-            "inputs": inputs,
+            // A Kit Spec command's numbers and booleans as their JSON types; everything else as text.
+            "inputs": KitSpecFormat.typedInputValues(inputs, of: command),
             "expectedHost": tabHost,
             "timeoutMilliseconds": Int(secondsLeft * 1000),
         ]

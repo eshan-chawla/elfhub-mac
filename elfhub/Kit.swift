@@ -19,8 +19,12 @@
 //    <kit>/commands/<command>/run.js       the code of a page kind
 //    <kit>/.stats.json                     run counts (KitCommandRunStats)
 //    <kit>/.audit.json                     its check (KitAuditRecord)
+//    <kit>/.made-by-elf.json               the record that Elfs made it
 //  Both .md files use the skill frontmatter (SkillFrontmatterParser), so
-//  they read like a SKILL.md.
+//  they read like a SKILL.md. A kit written to Kit Spec 0.1 has kit.json,
+//  SKILL.md and commands/<command>/command.json instead (KitSpecFormat);
+//  where both are in a folder the spec's files win, and no kit on disk is
+//  ever rewritten from one format to the other.
 //
 //  Five kinds: terminal (shell, osascript), page (JavaScript in a website
 //  through the extension), screen (code driving app controls through
@@ -80,9 +84,51 @@ nonisolated enum KitCommandKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Which files describe a kit or a command: elfhub's own KIT.md and
+/// COMMAND.md (format 1), or Kit Spec's kit.json, SKILL.md and command.json
+/// with the spec version the kit says it follows ("0.1").
+nonisolated enum KitFormat: Equatable, Sendable {
+    case elfhubFormat1
+    case kitSpec(version: String)
+
+    var isKitSpec: Bool {
+        if case .kitSpec = self { return true }
+        return false
+    }
+}
+
+/// What a Kit Spec command says it does to the world (Kit Spec §5). Only
+/// described for now: elfhub doesn't ask by effect yet, and the check fails
+/// a kit whose code does more than its effects say.
+nonisolated enum KitEffect: String, CaseIterable, Codable, Sendable {
+    case read
+    case navigate
+    case fill
+    case submit
+    case upload
+    case download
+    case localFiles = "local-files"
+    case network
+    case publish
+    case message
+    case purchase
+    case delete
+    case account
+}
+
+/// The JSON type a Kit Spec input's value has; format-1 inputs are text.
+nonisolated enum KitInputValueType: String, Equatable, Sendable {
+    case string
+    case number
+    case integer
+    case boolean
+}
+
 /// Where a kit came from. Only built-in kits are written by elfhub itself
 /// (and refreshed at launch), and official ones come from elfhub's
-/// registry (KitRegistry); Elfs never change either.
+/// registry (KitRegistry); Elfs never change either. KitLibrary decides it
+/// from its own records (a built-in kit's name, .official.json,
+/// .made-by-elf.json), never from what a kit's files say about themselves.
 nonisolated enum KitSource: String, Codable, Sendable {
     case builtIn = "built-in"
     case official
@@ -96,14 +142,27 @@ nonisolated enum KitSource: String, Codable, Sendable {
     }
 }
 
-/// One input a command takes, as `name: description` in COMMAND.md. Inputs
-/// whose description starts with "optional" may be left out.
+/// One input a command takes, as `name: description` in COMMAND.md (inputs
+/// whose description starts with "optional" may be left out), or a property
+/// of a Kit Spec command's inputSchema (its `required` list says which
+/// can't be left out, and its type how page code gets the value).
 nonisolated struct KitCommandInput: Equatable, Sendable {
     var name: String
     var description: String
+    /// A Kit Spec input's place in its schema's `required` list; nil for a
+    /// format-1 input, whose description says it.
+    var isRequiredBySchema: Bool? = nil
+    var valueType: KitInputValueType = .string
 
     var isOptional: Bool {
-        description.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("optional")
+        if let isRequiredBySchema { return !isRequiredBySchema }
+        return description.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("optional")
+    }
+
+    /// The variable Kit Spec names for the input (KIT_INPUT_FOLDER for
+    /// "folder"), set beside elfhub's own for every kit.
+    var kitSpecEnvironmentVariableName: String {
+        "KIT_INPUT_" + nameForEnvironmentVariables
     }
 
     /// The environment variable the input reaches the script as:
@@ -186,6 +245,13 @@ nonisolated struct KitChainStep: Equatable, Sendable {
     /// The most commands one chain runs.
     static let maximumStepCount = 10
 
+    /// A Kit Spec chain step (`{ "run": "kit/command", "inputs": {…} }`),
+    /// whose values may hold spaces.
+    init(commandReference: KitCommandReference, inputValues: [String: String]) {
+        self.commandReference = commandReference
+        self.inputValues = inputValues
+    }
+
     /// One `runs:` line; nil when it doesn't start with "kit/command" or a
     /// value isn't `name=value`.
     init?(line runsLine: String) {
@@ -248,6 +314,13 @@ nonisolated struct KitCommand: Equatable, Sendable {
     /// `runs:` lines that don't read as a step: a chain with any never runs
     /// (it would skip a step it was written to take).
     var unreadableChainLines: [String] = []
+    /// COMMAND.md, or Kit Spec's command.json (with notes.md or brief.md).
+    var format: KitFormat = .elfhubFormat1
+    /// What a Kit Spec command says it does; none for a format-1 command.
+    var effects: [KitEffect] = []
+    /// A Kit Spec command's `site` (for a kit with several) and `app`.
+    var siteHost: String = ""
+    var applicationIdentifier: String = ""
 
     static let frontmatterKeys: Set<String> = ["name", "description", "kind", "inputs", "outputs", "done_when", "timeout", "runs", "page"]
 
@@ -347,9 +420,13 @@ nonisolated struct Kit: Equatable, Sendable {
     var author: String
     var source: KitSource
     var formatVersion: Int
-    /// What anyone using the kit should know (KIT.md's body).
+    /// What anyone using the kit should know (KIT.md's body, or SKILL.md's).
     var notes: String
     var commands: [KitCommand]
+    /// KIT.md, or Kit Spec's kit.json and SKILL.md.
+    var format: KitFormat = .elfhubFormat1
+    /// Every effect a Kit Spec kit says its commands have; none for format 1.
+    var effects: [KitEffect] = []
 
     static let frontmatterKeys: Set<String> = ["name", "description", "apps", "sites", "version", "author", "source", "format_version"]
 
@@ -357,7 +434,6 @@ nonisolated struct Kit: Equatable, Sendable {
         let parsedFile = SkillFrontmatterParser.parse(kitMarkdown, keysToRead: frontmatterKeys)
         let frontmatterValues = parsedFile.frontmatterValues
         let frontmatterName = frontmatterValues["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let sourceText = frontmatterValues["source"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         return Kit(
             slug: slug,
             name: frontmatterName.isEmpty ? slug.replacingOccurrences(of: "-", with: " ") : frontmatterName,
@@ -366,13 +442,31 @@ nonisolated struct Kit: Equatable, Sendable {
             websiteHosts: listValues(frontmatterValues["sites"]).map { $0.lowercased() },
             version: frontmatterValues["version"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             author: frontmatterValues["author"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            // A kit that doesn't say where it came from is treated as the
-            // least trusted kind.
-            source: KitSource(rawValue: sourceText) ?? .thirdParty,
+            source: claimedSourceTheFileMayGive(frontmatterValues["source"]),
             formatVersion: frontmatterValues["format_version"].flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? currentFormatVersion,
             notes: parsedFile.body,
             commands: commands.sorted { $0.slug < $1.slug }
         )
+    }
+
+    /// A file can't say it is built in or official (KitLibrary decides that
+    /// from elfhub's own records), so a KIT.md's `source:` line counts only
+    /// when it says made-by-elf, as kits Elfs made before .made-by-elf.json
+    /// was kept say — a label that grants nothing a third-party kit lacks.
+    /// Anything else is third-party.
+    private static func claimedSourceTheFileMayGive(_ sourceValue: String?) -> KitSource {
+        let sourceText = sourceValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return sourceText == KitSource.madeByElf.rawValue ? .madeByElf : .thirdParty
+    }
+
+    /// Whether a KIT.md's `source:` line says built-in: only how
+    /// `KitLibrary.installBuiltInKits` tells a folder it wrote from one at
+    /// a built-in kit's name that it didn't, so it writes its shipped files
+    /// over its own folder and leaves the other alone. Never trust: a
+    /// built-in kit runs only while its files are exactly as shipped.
+    static func markdownSaysBuiltIn(_ kitMarkdown: String) -> Bool {
+        let frontmatterValues = SkillFrontmatterParser.parse(kitMarkdown, keysToRead: ["source"]).frontmatterValues
+        return frontmatterValues["source"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == KitSource.builtIn.rawValue
     }
 
     /// "a, b, c" (or one per line) as a list.
@@ -414,7 +508,13 @@ nonisolated struct Kit: Equatable, Sendable {
         switch source {
         case .builtIn: return "the \(name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it."
         case .official: return "the \(name) kit is from elfhub's official registry, which keeps it as published, so Elfs don't change it."
-        case .thirdParty, .madeByElf: return nil
+        case .thirdParty, .madeByElf:
+            // Elfs write commands as COMMAND.md, which a Kit Spec kit's command.json files would hide: they save into
+            // their own kits instead, until elfhub writes the spec's files.
+            if format.isKitSpec {
+                return "the \(name) kit is written in the Kit Spec format, which Elfs don't save commands into yet."
+            }
+            return nil
         }
     }
 }

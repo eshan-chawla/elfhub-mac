@@ -197,6 +197,8 @@ final class KitCommandSaver {
         do {
             backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
             try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
+            // elfhub's own record of who made the kit, so its source never rests on what its KIT.md says.
+            if isNewKit { try library.recordMadeByElf(kitSlug: kit.slug) }
         } catch {
             // elfhub's own sentence for the Elf, never the error's words (they can name a path with the user's name or a
             // kit's file names); those go only to this Mac's log.
@@ -208,7 +210,7 @@ final class KitCommandSaver {
         func putBack(_ reason: String) -> KitSaveOutcome {
             do {
                 try library.restoreCommand(
-                    slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
+                    slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitDescriptionFiles: kitMarkdownToWrite != nil
                 )
             } catch {
                 // The Elf must not take the kit to be as it was: it may still hold this save's command. It reads
@@ -385,7 +387,7 @@ final class KitCommandSaver {
         actingStepsPerformedByScript: Int,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
+        guard kit.reasonElfsDontChangeIt == nil, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         // An app that wasn't in front, a locked screen or one of elfhub's hard lines: no other code would have done
         // better, so neither a rewrite nor a note.

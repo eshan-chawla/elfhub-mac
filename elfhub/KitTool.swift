@@ -625,7 +625,7 @@ struct KitTool: ElfTool {
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) -> String? {
-        guard learnsCommandsAutomatically, !kit.source.isKeptAsPublished, let requestRepair else { return nil }
+        guard learnsCommandsAutomatically, kit.reasonElfsDontChangeIt == nil, let requestRepair else { return nil }
         var conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier

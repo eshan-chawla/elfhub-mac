@@ -3065,7 +3065,7 @@
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose hello version isn't the embedded manifest's (1.12.0) gets
     "Reload the extension in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a
     reload always loads the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
-- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
+- **Kits** (`Kit.swift`, `KitSpecFormat.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
   `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
   packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere Pro…), shared by every Elf; see
@@ -3077,7 +3077,22 @@
     brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs; a page command's `page:` is the
     address it opens first, `{input}` URL-encoded) with `run.sh` (terminal, screen) or `run.js` (page); `.stats.json` counts
     runs (proven after 3 successes); `.audit.json` holds its check; `.official.json` an official kit's record (`KitOfficialRecord`);
-    `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted. `KitLibrary`
+    `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted.
+  - **Kit Spec 0.1** (`KitSpecFormat.swift`): a kit may instead be written to Kit Spec 0.1 — `kit.json` (kitSpec 0.x, name, version,
+    `targets.sites` hosts matching the spec's pattern, `targets.apps` with platform macos, effects, publisher; unknown and vendor fields
+    ignored) with `SKILL.md` (description, body = notes), and per command `command.json` (name, description, kind, effects,
+    `inputSchema` — required inputs first, then the rest by name, a name that isn't a slug left out, integer / number / boolean typed —,
+    outputSchema, doneWhen, timeoutSeconds clamped to 1–300, page, steps for a chain) with `notes.md` (hints) or `brief.md` (an agent
+    kind's brief). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
+    fall back to KIT.md), a command.json that doesn't parse or has a `format: file` input leaves that command out. Nothing is rewritten:
+    a spec kit is read as it is, its trust is the same fingerprint over every file, and Elfs don't save into it yet
+    (`Kit.reasonElfsDontChangeIt`; placement passes it by). Its commands run like format-1 ones, with Kit Spec's names alongside
+    elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
+  - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
+    built-in kit's slug whose KIT.md is the one elfhub writes there; official while `.official.json` is there; Elf-made when
+    `.made-by-elf.json` is there (written by `KitCommandSaver` for a new kit) or an older Elf-made KIT.md says so (a label only:
+    it grants nothing a third-party kit lacks); anything else third-party. A KIT.md's `source: built-in` or `official`, or anything in
+    kit.json, makes no kit trusted. `KitLibrary`
     is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
     kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
     that isn't built-in; they can be turned off, not deleted. They're static: only an elfhub release changes them, never the official
@@ -3092,9 +3107,13 @@
     `||`) also read as one, from its first line, past blank and `#` lines. A `#` line that runs on is also read with the rest of its
     command, and so is a line after a `\` the shell may not run on (a space after it, a `#` starting a word before it, a blank or
     `#` line between, or anywhere after a `<<` in the script's bytes once each `\` at a line's end is taken out with that end, as a
-    here-document's delimiter can end in `\`), from that line on. Markdown is
-    scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by its name or `*.md`, any case;
-    the other files are read once for every name together).
+    here-document's delimiter can end in `\`), from that line on. Markdown and
+    JSON are scanned too unless they describe the kit — KIT.md, SKILL.md or a note beside them, a COMMAND.md, kit.json, or a command's
+    command.json, notes.md or brief.md — and no script names them (by name, `*.md` or `*.json`, any case; the other files are read
+    once for every name together, again while a description a script names is scanned as a script). A command's kind for the
+    screen-steps rule comes from its command.json when it has one, else its COMMAND.md. A Kit Spec command declaring effects its
+    kit.json doesn't list is blocked; an effect the spec doesn't define is flagged for the review, which is told both layouts and fails
+    a kit whose declared effects understate what its code does (asking before an effect runs is for a later release).
     Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter (in
     backticks too; after its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`,
@@ -3143,11 +3162,13 @@
     refuses any script of a kit that isn't trusted, and `KitTool` asks the same of an agent command's brief and of a chain, right
     before each starts, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
-    (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
-    its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
+    (`com.elfhub.kit` for a format-1 kit, Kit Spec's `kit-package` for a spec kit, version 1, every entry's size and SHA-256;
+    `createdBy` optional when read) and the kit's visible files under `kit/` — never hidden ones, so never its run counts, check or
+    records. A package needs kit/KIT.md or kit/kit.json. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
     5 MB a file) and layout (no path part starting with "."), shows `KitImportPreviewSheet`, then `KitImporter.install` writes it through
-    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), KIT.md rewritten as
-    `source: third-party`, and checks it straight away.
+    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), a format-1 kit's KIT.md
+    rewritten as `source: third-party` (a spec kit's files go in exactly as they came; it is third-party by having no record), and
+    checks it straight away.
   - **Elfs making commands** (`KitRecording.swift`, `KitCommandSaver.swift`): every step the screen agent performs is also kept as a
     `KitRecordedStep` (in `ComputerUseSession.recordedKitSteps`, from the receipt's `kitTarget`: app, DOM id — now read into
     `AccessibilityElementFacts.domIdentifier` —, role and `nameForKitMatching`, host, and its centre's spot in its window from
@@ -3402,7 +3423,8 @@
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is
     the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input given (and `ELFHUB_URLENCODED_INPUT_<NAME>`, the same
     value percent-encoded for a web address), and for screen steps `ELFHUB_ACT` (the wrapper),
-    `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
+    `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; for every kit also Kit Spec's names for the same values (`KIT_INPUT_<NAME>`,
+    `KIT_COMMAND_FOLDER`, and `KIT_ACT` beside `ELFHUB_ACT`); `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
     shipped; the timeout, Stop (`KitRunStopSignal`) or the task being cancelled ends it and everything it started (each process it started,
     found by parent first, and its process group: SIGTERM, then SIGKILL to the group a second later); output is taken only as it arrives,
     never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too; the first and last 32 KB of
@@ -3411,7 +3433,10 @@
     kit command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen command
     without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
-    `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
+    `LiveKitPageCodeChannel`, none in the unit-test host): the code gets `elfhub` (and, from extension 1.14.0, the same frozen
+    object as `kit`, in a function of its own so code declaring its own `kit` still runs); a Kit Spec command needs 1.14.0 (an older
+    extension gets the reload words, nothing sent) and gets its integer, number and boolean inputs as JSON numbers and booleans
+    (`KitSpecFormat.typedInputValues`; the extension keeps only text, finite numbers and booleans); the kit must list `sites`; a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With a
     `page:` and one connection from an extension at 1.8.0 or later (a connection that hasn't said its version yet — as right after
     elfhub starts — gets 2 s to send its hello), the extension opens the page itself ("openTab") in a tab of its own, never taking
