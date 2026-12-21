@@ -3087,7 +3087,8 @@
     volume `Kit.JSON` is no kit.json, as for the check and a .kit). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
     fall back to KIT.md), a command.json that doesn't parse or has a `format: file` input leaves that command out. Nothing is rewritten:
     a spec kit is read as it is, its trust is the same fingerprint over every file, and Elfs don't save into it yet
-    (`Kit.reasonElfsDontChangeIt`; placement passes it by). Its commands run like format-1 ones, with Kit Spec's names alongside
+    (`Kit.reasonElfsDontChangeIt`; placement passes it by), nor into a format-1 kit's command folder holding a command.json,
+    parsing or not (`KitCommandSaver.describedByACommandJSONReason`, before anything is written; an unasked save's refusal stays quiet). Its commands run like format-1 ones, with Kit Spec's names alongside
     elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
   - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
     built-in kit's slug whose KIT.md is the one elfhub writes there; official while `.official.json` is there; Elf-made when

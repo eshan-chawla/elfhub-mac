@@ -222,6 +222,61 @@ struct KitCommandSaverTests {
         return reason
     }
 
+    @Test func aSaveIntoACommandFolderWithACommandJSONIsRefusedAndLeavesItAsItWas() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        // Someone put Kit Spec's description beside the format-1 command: it, not COMMAND.md, is what elfhub reads.
+        let commandFolderURL = library.directory.appendingPathComponent("numbers/commands/tidy", isDirectory: true)
+        let commandJSONText = #"{"name":"Tidy","description":"tidies","kind":"terminal","effects":["read"]}"#
+        try commandJSONText.write(to: commandFolderURL.appendingPathComponent("command.json"), atomically: true, encoding: .utf8)
+        let commandMarkdownBefore = try String(contentsOf: commandFolderURL.appendingPathComponent("COMMAND.md"), encoding: .utf8)
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "tidy", description: "", inputs: [])
+
+        let outcome = await saver.save(Self.terminalDraft("tidy", script: "echo tidier\n"), request: request)
+        let reason = try #require(Self.reasonNotSaved(outcome))
+        #expect(reason.contains("command.json"))
+        #expect(try String(contentsOf: commandFolderURL.appendingPathComponent("command.json"), encoding: .utf8) == commandJSONText)
+        #expect(try String(contentsOf: commandFolderURL.appendingPathComponent("COMMAND.md"), encoding: .utf8) == commandMarkdownBefore)
+        #expect(library.readScript(of: try #require(KitCommandReference(kitSlug: "numbers", commandSlug: "tidy"))) == "echo tidy\n")
+
+        // A note is refused alike, and so is a command.json that doesn't parse (no command is read from the folder then).
+        let note = await saver.save(Self.terminalDraft("tidy", script: "echo tidy\n"), request: request, onlyAddsANote: true)
+        #expect(Self.reasonNotSaved(note)?.contains("command.json") == true)
+        try "{ not json".write(to: commandFolderURL.appendingPathComponent("command.json"), atomically: true, encoding: .utf8)
+        let overBrokenJSON = await saver.save(Self.terminalDraft("tidy", script: "echo tidier\n"), request: request)
+        #expect(Self.reasonNotSaved(overBrokenJSON)?.contains("command.json") == true)
+        #expect(library.readScript(of: try #require(KitCommandReference(kitSlug: "numbers", commandSlug: "tidy"))) == "echo tidy\n")
+    }
+
+    @Test func anUnaskedSaveIntoACommandFolderWithACommandJSONStaysQuiet() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        toolContext.kitSavesWereNotAskedFor = true
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
+        var keptActivities: [SavedKitActivity] = []
+        var firstTool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer), runner: runner)
+        firstTool.reportKitActivity = { keptActivities.append($0) }
+        _ = try await firstTool.run(argumentsJSON: #"{"kit":"Files","command":"greets","description":"says hi","script":"echo hi"}"#, context: toolContext)
+        #expect(keptActivities.last?.status == .done)
+        let kitSlug = try #require(library.readKits().first?.slug)
+        try #"{"name":"Greets","description":"says hi","kind":"terminal","effects":["read"]}"#.write(
+            to: library.directory.appendingPathComponent("\(kitSlug)/commands/greets/command.json"), atomically: true, encoding: .utf8
+        )
+
+        var refusedActivities: [SavedKitActivity] = []
+        var tool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer), runner: runner)
+        tool.reportKitActivity = { refusedActivities.append($0) }
+        let refused = try await tool.run(argumentsJSON: #"{"kit":"Files","command":"greets","description":"says hello","script":"echo hello"}"#, context: toolContext)
+        #expect(refusedActivities.isEmpty)
+        #expect(!refused.isFailure)
+        #expect(refused.resultText.contains("command.json"))
+        #expect(refused.resultText.hasSuffix(KitLearningSettings.unaskedSaveNotKeptNote))
+    }
+
     @Test(.timeLimit(.minutes(5))) func aSecondSaveIntoTheSameKitWaitsForTheFirst() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }

@@ -69,6 +69,11 @@ final class KitCommandSaver {
     /// Why a save isn't kept when it couldn't be backed up or written: elfhub's words, never the error's.
     static let couldNotWriteReason = "it couldn't be written into the kit; ask the user to look at it in Settings › Kits."
 
+    /// Why a save isn't written into a command folder that holds Kit Spec's command.json.
+    static func describedByACommandJSONReason(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) is described by its command.json (Kit Spec's format), which elfhub's saves don't write, so it was left as it is."
+    }
+
     /// Why a note isn't written when the command's code changed (or the command went) after the note read it.
     static func codeChangedWhileNotingReason(_ commandReference: KitCommandReference) -> String {
         "\(commandReference) changed while the note was being written, so nothing was noted."
@@ -166,6 +171,11 @@ final class KitCommandSaver {
         let kitMarkdownToWrite = isNewKit || kit != kitBeforeThisCommand ? kit.markdown : nil
         guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: draft.command.slug) else {
             return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
+        }
+        // A command.json in the folder is what elfhub reads for the command (parsing or not, `KitLibrary.readCommands`): a
+        // save writes elfhub's format-1 files, whose COMMAND.md would never be read beside it.
+        if library.commandFolderHoldsCommandJSON(commandReference) {
+            return .notSaved(reason: Self.describedByACommandJSONReason(commandReference))
         }
         let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
         // The earlier command is read while this save holds the kit, so its details are as the save before this one

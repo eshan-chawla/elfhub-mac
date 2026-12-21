@@ -765,6 +765,13 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         }
     }
 
+    /// Whether the command's folder holds Kit Spec's command.json, exactly
+    /// so named (as `readCommands` reads it), whether it parses or not.
+    func commandFolderHoldsCommandJSON(_ commandReference: KitCommandReference) -> Bool {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return false }
+        return Self.exactlyNamedFileURL(KitSpecFormat.commandFileName, inFolder: commandFolderURL) != nil
+    }
+
     /// A command's code (run.sh, or run.js for a page command) as it is
     /// now, or nil.
     func readScript(of commandReference: KitCommandReference) -> String? {
