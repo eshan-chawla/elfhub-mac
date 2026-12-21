@@ -10,7 +10,11 @@
 //    - a kit the user deleted (Add in Settings brings it back),
 //    - a kit whose name one of the user's own kits already has (two kits
 //      for the same site would leave Elfs guessing which to use; Add in
-//      Settings still adds it, as "linkedin-2").
+//      Settings still adds it, as "linkedin-2"),
+//    - an update to Kit Spec's format of a kit whose KIT.md the user
+//      changed: those changes wouldn't carry over, so the kit stays as it is
+//      (still official) and the report says so; Update in Settings is the
+//      user's own choice.
 //  "Update now" in Settings runs the same check at once, switch on or off.
 //  A check that fails (offline, GitHub down) waits for the next day like
 //  one that worked, so the registry is asked at most once a day. Nothing
@@ -63,8 +67,9 @@ nonisolated enum KitRegistryUpdatePlanning {
         return lastCheckDate > now || now.timeIntervalSince(lastCheckDate) >= checkIntervalSeconds
     }
 
-    /// "LinkedIn: kept your changes to count-invitations." and "LinkedIn:
-    /// left out list-invitations, like a command you have."
+    /// "LinkedIn: kept your changes to count-invitations.", "LinkedIn: left
+    /// out list-invitations, like a command you have." and what didn't
+    /// carry over into a new format.
     static func notes(about installResult: KitOfficialInstallResult, kitName: String) -> [String] {
         var notes: [String] = []
         if !installResult.keptUserChanges.isEmpty {
@@ -88,7 +93,31 @@ nonisolated enum KitRegistryUpdatePlanning {
                 ))
             }
         }
+        if !installResult.changesNotCarriedOver.isEmpty {
+            let fileNames = installResult.changesNotCarriedOver.joined(separator: ", ")
+            notes.append(String(
+                localized: "\(kitName): your changes to \(fileNames) don't carry into its new format; the earlier copy, with them, is in the Trash.",
+                comment: "Settings › Kits: an official kit moved to a new format left out a file the user changed (KIT.md). Kit name, file names."
+            ))
+        }
         return notes
+    }
+
+    /// The updates a check leaves for the user because the user's changes
+    /// wouldn't carry into the new format: "LinkedIn: version 1.1.0 is in a
+    /// new format your changes to KIT.md won't carry into, so it waits for
+    /// you to update it."
+    static func heldBackNotes(for registryEntries: [KitRegistryEntry], library: KitLibrary) -> [String] {
+        registryEntries.compactMap { registryEntry in
+            guard case .updateAvailable = KitOfficialInstaller.status(of: registryEntry, library: library) else { return nil }
+            let changesThatWontCarryOver = KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: library)
+            guard !changesThatWontCarryOver.isEmpty else { return nil }
+            let fileNames = changesThatWontCarryOver.joined(separator: ", ")
+            return String(
+                localized: "\(registryEntry.name): version \(registryEntry.version) is in a new format your changes to \(fileNames) won't carry into, so it waits for you to update it.",
+                comment: "Settings › Kits: the daily check left an official kit's update for the user. Kit name, version, file names (KIT.md)."
+            )
+        }
     }
 
     /// The registry kits a check adds or updates, in the registry's order.
@@ -101,6 +130,8 @@ nonisolated enum KitRegistryUpdatePlanning {
                       library.uniqueSlug(startingFrom: registryEntry.slug) == registryEntry.slug else { return nil }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .add)
             case let .updateAvailable(localSlug, _):
+                // The user's own choice when their changes wouldn't carry over.
+                guard KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: library).isEmpty else { return nil }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .update(localSlug: localSlug))
             case .added:
                 return nil
@@ -178,6 +209,7 @@ final class KitRegistryUpdater: ObservableObject {
         var report = KitRegistryUpdateReport()
         do {
             let registryEntries = try await registryClient.fetchIndex()
+            report.notes += KitRegistryUpdatePlanning.heldBackNotes(for: registryEntries, library: library)
             for plannedChange in KitRegistryUpdatePlanning.plannedChanges(for: registryEntries, library: library) {
                 let registryEntry = plannedChange.registryEntry
                 do {

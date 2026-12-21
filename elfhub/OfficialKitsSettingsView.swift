@@ -57,6 +57,17 @@ enum OfficialKitsText {
         return detailParts.joined(separator: " · ")
     }
 
+    /// Under an update the daily check leaves for the user: "Your changes
+    /// to KIT.md won't carry into this version's new format."
+    static func changesNotCarriedOverNote(_ fileNames: [String]) -> String? {
+        guard !fileNames.isEmpty else { return nil }
+        let fileNamesText = fileNames.joined(separator: ", ")
+        return String(
+            localized: "Your changes to \(fileNamesText) won't carry into this version's new format.",
+            comment: "Settings › Kits › Official kits: under an update that moves a kit to a new format. The argument is a file name (KIT.md)."
+        )
+    }
+
     static func addedMessage(registryEntry: KitRegistryEntry, wasUpdate: Bool) -> String {
         wasUpdate
             ? String(
@@ -154,6 +165,7 @@ struct OfficialKitsSection: View {
                     OfficialKitRow(
                         registryEntry: registryEntry,
                         entryStatus: entryStatuses[registryEntry.slug] ?? .notAdded,
+                        changesNotCarriedOver: KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: companionManager.kitLibrary),
                         isBusy: busyEntrySlugs.contains(registryEntry.slug),
                         onAdd: { add(registryEntry) }
                     )
@@ -331,6 +343,8 @@ private struct OfficialKitsAutomaticUpdateRow: View {
 private struct OfficialKitRow: View {
     let registryEntry: KitRegistryEntry
     let entryStatus: KitRegistryEntryStatus
+    /// What the user changed that this update would leave out ("KIT.md").
+    let changesNotCarriedOver: [String]
     let isBusy: Bool
     let onAdd: () -> Void
 
@@ -343,6 +357,12 @@ private struct OfficialKitRow: View {
                 Text(OfficialKitsText.detailLine(registryEntry: registryEntry, entryStatus: entryStatus))
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
+                if case .updateAvailable = entryStatus, let formatChangeNote = OfficialKitsText.changesNotCarriedOverNote(changesNotCarriedOver) {
+                    Text(formatChangeNote)
+                        .font(DS.Typography.interface(size: 12))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !registryEntry.description.isEmpty {
                     Text(registryEntry.description)
                         .font(DS.Typography.interface(size: 12))

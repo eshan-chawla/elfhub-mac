@@ -535,26 +535,89 @@ struct KitSpecRegistryTests {
 
         try Self.publishSpecLinkedIn(version: "1.1.0", extraFiles: Self.countInvitationsCommandFiles, workspace: workspace, downloader: downloader)
         let installResult = try await Self.addOrUpdateFromTheIndex(workspace: workspace, downloader: downloader)
-        #expect(installResult.keptUserChanges == ["KIT.md", "count-invitations"])
-        #expect(KitRegistryUpdatePlanning.notes(about: installResult, kitName: "LinkedIn") == ["LinkedIn: kept your changes to KIT.md, count-invitations."])
+        // The changed command is kept; the changed KIT.md isn't, since kit.json describes the kit now and KIT.md would
+        // never be read again. Never "kept" for a file that no longer takes effect.
+        #expect(installResult.keptUserChanges == ["count-invitations"])
+        #expect(installResult.changesNotCarriedOver == ["KIT.md"])
+        #expect(KitRegistryUpdatePlanning.notes(about: installResult, kitName: "LinkedIn") == [
+            "LinkedIn: kept your changes to count-invitations.",
+            "LinkedIn: your changes to KIT.md don't carry into its new format; the earlier copy, with them, is in the Trash.",
+        ])
         // Kept exactly as the user had them, and never mixed with the new version's files in one command folder;
         // what the user didn't change (README.md) is gone.
         #expect(try Self.filePaths(inKitSlug: "linkedin", library: workspace.library) == [
-            "KIT.md", "SKILL.md", "commands/count-invitations/COMMAND.md", "commands/count-invitations/run.js",
+            "SKILL.md", "commands/count-invitations/COMMAND.md", "commands/count-invitations/run.js",
             "commands/list-pending-invitations/command.json", "commands/list-pending-invitations/run.js", "kit.json",
         ])
-        #expect(try String(contentsOf: kitMarkdownURL, encoding: .utf8) == userKitMarkdown)
         #expect(try String(contentsOf: userScriptURL, encoding: .utf8) == "return 7;\n")
-        // kit.json describes the kit (the kept KIT.md isn't read); the user's command is their COMMAND.md one.
+        // kit.json describes the kit; the user's command is their COMMAND.md one.
         let mixedKit = try #require(workspace.library.readKit(slug: "linkedin"))
         #expect(mixedKit.format == .kitSpec(version: "0.1"))
         #expect(mixedKit.version == "1.1.0")
-        #expect(!mixedKit.notes.contains("My own notes."))
         #expect(mixedKit.commands.map(\.slug) == ["count-invitations", "list-pending-invitations"])
         #expect(mixedKit.commands.first { $0.slug == "count-invitations" }?.format == .elfhubFormat1)
         #expect(mixedKit.commands.first { $0.slug == "list-pending-invitations" }?.format == .kitSpec(version: "0.1"))
         #expect(workspace.library.trust(forKitSlug: "linkedin") == .needsCheck)
         #expect(mixedKit.source == .official)
+    }
+
+    /// An official kit moving to Kit Spec whose KIT.md the user changed: the daily update leaves it exactly as it is,
+    /// still official, and says why; Update in Browse is the user's own choice, which leaves KIT.md out so the kit is
+    /// as published and stays trusted.
+    @Test func aFormatChangeTheUsersKITmdWouldntCarryIntoWaitsForTheUser() async throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        let downloader = FakeRegistryDownloader()
+        try Self.publishFormatOneLinkedIn(version: "1.0", workspace: workspace, downloader: downloader)
+        try await Self.addOrUpdateFromTheIndex(workspace: workspace, downloader: downloader)
+        let kitFolderURL = workspace.library.directory.appendingPathComponent("linkedin", isDirectory: true)
+        let kitMarkdownURL = kitFolderURL.appendingPathComponent(Kit.fileName)
+        let userKitMarkdown = try String(contentsOf: kitMarkdownURL, encoding: .utf8) + "My own notes.\n"
+        try userKitMarkdown.write(to: kitMarkdownURL, atomically: true, encoding: .utf8)
+        let filesBefore = try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin")
+
+        try Self.publishSpecLinkedIn(version: "1.1.0", extraFiles: Self.countInvitationsCommandFiles, workspace: workspace, downloader: downloader)
+        let registryEntry = try #require(try await Self.client(downloader: downloader).fetchIndex().first)
+        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: workspace.library) == ["KIT.md"])
+        #expect(KitOfficialInstaller.status(of: registryEntry, library: workspace.library) == .updateAvailable(localSlug: "linkedin", addedVersion: "1.0"))
+        #expect(KitRegistryUpdatePlanning.plannedChanges(for: [registryEntry], library: workspace.library).isEmpty)
+
+        // The daily check: nothing changes, and it says why.
+        let suiteName = "kit-spec-registry-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let updater = KitRegistryUpdater(
+            registryClient: Self.client(downloader: downloader),
+            library: workspace.library,
+            userDefaults: userDefaults,
+            installVerifiedPackage: { verifiedPackage in
+                try KitOfficialInstaller.install(
+                    verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, trashItem: Self.removeInsteadOfTrashing
+                )
+            }
+        )
+        let report = await updater.check()
+        #expect(report.updatedKitNames.isEmpty)
+        #expect(report.notes == ["LinkedIn: version 1.1.0 is in a new format your changes to KIT.md won't carry into, so it waits for you to update it."])
+        #expect(try workspace.library.filesForOfficialMerge(ofKitSlug: "linkedin") == filesBefore)
+        #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.0")
+        #expect(workspace.library.readKit(slug: "linkedin")?.source == .official)
+        // Browse shows the update with what it means.
+        #expect(OfficialKitsText.changesNotCarriedOverNote(["KIT.md"]) == "Your changes to KIT.md won't carry into this version's new format.")
+
+        // Update, pressed by the user: KIT.md goes, so the kit is exactly as published and trusted.
+        let installResult = try await Self.addOrUpdateFromTheIndex(workspace: workspace, downloader: downloader)
+        #expect(installResult.keptUserChanges.isEmpty)
+        #expect(installResult.changesNotCarriedOver == ["KIT.md"])
+        #expect(try Self.filePaths(inKitSlug: "linkedin", library: workspace.library) == [
+            "SKILL.md", "commands/count-invitations/command.json", "commands/count-invitations/run.js",
+            "commands/list-pending-invitations/command.json", "commands/list-pending-invitations/run.js", "kit.json",
+        ])
+        guard case .fromOfficialRegistry = workspace.library.trust(forKitSlug: "linkedin") else {
+            Issue.record("a kit updated to Kit Spec without the user's KIT.md lost its official trust")
+            return
+        }
+        #expect(KitOfficialInstaller.changesThatWontCarryOver(to: registryEntry, library: workspace.library).isEmpty)
     }
 
     @Test func theMergeComparesKitSpecCommandNamesAndNeverLeavesAKitWithoutItsKitJSON() {

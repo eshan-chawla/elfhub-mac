@@ -4149,6 +4149,52 @@
         }
       }
     },
+    "%@: version %@ is in a new format your changes to %@ won't carry into, so it waits for you to update it." : {
+      "comment" : "Settings › Kits: the daily check left an official kit's update for the user. Kit name, version, file names (KIT.md).",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: version %2$@ is in a new format your changes to %3$@ won't carry into, so it waits for you to update it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: la versión %2$@ está en un formato nuevo al que no pasan tus cambios en %3$@, así que espera a que la actualices tú."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: वर्शन %2$@ एक नए फ़ॉर्मैट में है, जिसमें %3$@ में आपके बदलाव नहीं जाएँगे, इसलिए यह आपके अपडेट करने का इंतज़ार करता है।"
+          }
+        }
+      }
+    },
+    "%@: your changes to %@ don't carry into its new format; the earlier copy, with them, is in the Trash." : {
+      "comment" : "Settings › Kits: an official kit moved to a new format left out a file the user changed (KIT.md). Kit name, file names.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: your changes to %2$@ don't carry into its new format; the earlier copy, with them, is in the Trash."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: tus cambios en %2$@ no pasan a su formato nuevo; la copia anterior, con ellos, está en la Papelera."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@ में आपके बदलाव इसके नए फ़ॉर्मैट में नहीं जाते; पहले वाली कॉपी, उन बदलावों के साथ, ट्रैश में है।"
+          }
+        }
+      }
+    },
     "%@." : {
       "comment" : "Shown by TextStyle in NotepadViews.swift.",
       "shouldTranslate" : false
@@ -47419,6 +47465,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "आपका ब्राउज़र, स्टेप दर स्टेप"
+          }
+        }
+      }
+    },
+    "Your changes to %@ won't carry into this version's new format." : {
+      "comment" : "Settings › Kits › Official kits: under an update that moves a kit to a new format. The argument is a file name (KIT.md).",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus cambios en %@ no pasarán al formato nuevo de esta versión."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में आपके बदलाव इस वर्शन के नए फ़ॉर्मैट में नहीं जाएँगे।"
           }
         }
       }

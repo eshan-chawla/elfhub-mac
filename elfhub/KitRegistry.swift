@@ -360,6 +360,9 @@ nonisolated struct KitOfficialInstallResult: Equatable, Sendable {
     let keptUserChanges: [String]
     /// The registry's new commands left out because the user has one like it.
     let leftOutAsSimilar: [String]
+    /// What the user changed that the new version's format doesn't read,
+    /// left out ("KIT.md"); the earlier folder, with it, went to the Trash.
+    var changesNotCarriedOver: [String] = []
 }
 
 /// How a registry kit stands on this Mac.
@@ -377,6 +380,22 @@ nonisolated enum KitOfficialInstaller {
             return .updateAvailable(localSlug: localSlug, addedVersion: officialRecord.version)
         }
         return .added(localSlug: localSlug)
+    }
+
+    /// What the user changed that an update to this entry would leave out
+    /// because the new version's format doesn't read it: a format-1 kit's
+    /// KIT.md the user changed, when the entry is Kit Spec's (a Kit Spec
+    /// index lists only kits with a kit.json, which describes the kit
+    /// instead). The daily update leaves such a kit for the user.
+    static func changesThatWontCarryOver(to registryEntry: KitRegistryEntry, library: KitLibrary) -> [String] {
+        guard registryEntry.indexFormat == .kitSpec,
+              let localSlug = library.slugOfOfficialKit(registrySlug: registryEntry.slug),
+              let officialRecord = library.readOfficialRecord(forKitSlug: localSlug),
+              let localFiles = try? library.filesForOfficialMerge(ofKitSlug: localSlug),
+              localFiles[KitSpecFormat.kitFileName] == nil,
+              let localKitMarkdown = localFiles[Kit.fileName] else { return [] }
+        let kitMarkdownIsAsAdded = officialRecord.addedFileSHA256s[Kit.fileName] == ElfImportValidator.sha256Hex(localKitMarkdown)
+        return kitMarkdownIsAsAdded ? [] : [Kit.fileName]
     }
 
     /// Adds a verified registry kit, or updates the one added before (its
@@ -471,7 +490,8 @@ nonisolated enum KitOfficialInstaller {
         return KitOfficialInstallResult(
             installedSlug: installSlug,
             keptUserChanges: mergePlan.keptUserChanges,
-            leftOutAsSimilar: mergePlan.leftOutAsSimilar
+            leftOutAsSimilar: mergePlan.leftOutAsSimilar,
+            changesNotCarriedOver: mergePlan.changesNotCarriedOver
         )
     }
 }

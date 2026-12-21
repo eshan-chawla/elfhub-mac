@@ -23,9 +23,12 @@
 //  whole command folder or file whatever its files are called, so an
 //  update to Kit Spec removes the KIT.md and COMMAND.md folders the user
 //  never changed (a command left as added takes the new version's
-//  command.json folder whole) and keeps, and lists, the ones they did,
-//  which then load beside the new files (kit.json wins over a kept KIT.md;
-//  a kept command folder is the user's COMMAND.md command).
+//  command.json folder whole) and keeps, and lists, the command folders
+//  they did, which then load beside the new files as the user's COMMAND.md
+//  commands. A KIT.md the user changed isn't kept: kit.json describes the
+//  kit then and KIT.md would never be read again, so it is listed as not
+//  carried over (the daily update leaves such a kit for the user to update;
+//  KitRegistryUpdatePlanning).
 //
 //  Pure: it reads and writes nothing (KitOfficialInstaller does).
 //
@@ -44,6 +47,9 @@ nonisolated struct KitOfficialMergePlan: Equatable, Sendable {
     /// The registry's new commands left out because the user has one like
     /// it, by slug.
     var leftOutAsSimilar: [String]
+    /// What the user changed that the new version's format no longer reads,
+    /// left out ("KIT.md", when the kit moves to Kit Spec).
+    var changesNotCarriedOver: [String] = []
 }
 
 nonisolated enum KitOfficialMerge {
@@ -187,6 +193,14 @@ nonisolated enum KitOfficialMerge {
             mergePlan.files[describingFileName] = registryDescribingFile
             mergePlan.addedFileSHA256s[describingFileName] = registrySHA256s[describingFileName]
             mergePlan.keptUserChanges.removeAll { $0 == describingFileName }
+        }
+        // Moving to Kit Spec: kit.json describes the kit, so a KIT.md the
+        // user changed would sit there unread (and cost the kit its official
+        // trust). Left out and said so, never "kept".
+        if registryFiles[KitSpecFormat.kitFileName] != nil, mergePlan.keptUserChanges.contains(Kit.fileName) {
+            mergePlan.files[Kit.fileName] = nil
+            mergePlan.keptUserChanges.removeAll { $0 == Kit.fileName }
+            mergePlan.changesNotCarriedOver.append(Kit.fileName)
         }
         mergePlan.leftOutAsSimilar.sort()
         return mergePlan

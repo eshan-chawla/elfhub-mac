@@ -3327,8 +3327,13 @@
     words), which is left out; the kit keeps the file describing it in the new version's format (kit.json, else KIT.md), the
     registry's if the user deleted theirs. An update that changes the format (0.2.0's KIT.md/COMMAND.md kit to Kit Spec)
     works part by part the same way: every old-format part the user never changed goes (a command left as added takes the
-    new command.json folder whole), and a part they changed stays and is listed (a kept KIT.md is no longer read, since
-    kit.json wins; a kept command folder loads as their COMMAND.md command beside the new ones). The record's
+    new command.json folder whole), and a command folder they changed stays and is listed (it loads as their COMMAND.md
+    command beside the new ones). A KIT.md they changed is never "kept": kit.json would describe the kit and KIT.md would sit
+    unread, costing the kit its trust. So the daily update skips such an update (`KitOfficialInstaller.changesThatWontCarryOver`;
+    the kit stays exactly as it is, still official, and the report says why, `KitRegistryUpdatePlanning.heldBackNotes`), Browse
+    shows the Update with a note that those changes won't carry into the new format (`OfficialKitsText.changesNotCarriedOverNote`),
+    and on the user's own Update KIT.md is left out (`KitOfficialMergePlan.changesNotCarriedOver`; the earlier folder, with it,
+    goes to the Trash as every update's does, which the note says). The record's
     fingerprint is the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check
     other kits get before it runs; Settings says what was kept or left out (`KitOfficialInstallResult`,
     `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: semantic versions, a
