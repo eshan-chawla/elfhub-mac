@@ -569,7 +569,9 @@ final class TextChatViewModel: ObservableObject {
     /// The store's current session as just read: its mark replaces the window's, unless a mark asked for since hasn't
     /// been written yet (then the window keeps it).
     private func applyCurrentSession(_ currentSession: ElfStreamSession, toStreamWithIdentifier streamIdentifier: String) {
+        // A mark that couldn't be written counts as unwritten for as long as it holds.
         let marksStillUnwritten = (unwrittenMarkCountByStreamIdentifier[streamIdentifier] ?? 0) > 0
+            || unpersistedSafetyMarkStillHolds(inStreamWithIdentifier: streamIdentifier, currentSession: currentSession)
         changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
             window.currentSessionIdentifier = currentSession.identifier
             if marksStillUnwritten {
@@ -1097,6 +1099,9 @@ final class TextChatViewModel: ObservableObject {
         markStream(withIdentifier: streamIdentifier, messageIdentifiers: markedMessageIdentifiers, kinds: kinds)
     }
 
+    /// Writes a safety mark instead of the store itself. Only unit tests set it, to make a mark's write fail.
+    var safetyMarkWriterForTests: (@Sendable (ElfStreamStore, [UUID], Set<ElfChangeLogEntry.Influence>) async throws -> Void)?
+
     private func markStream(withIdentifier streamIdentifier: String, messageIdentifiers: [UUID], kinds: Set<ElfChangeLogEntry.Influence>) {
         changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
             window.hasReadOutsideContent = true
@@ -1107,24 +1112,70 @@ final class TextChatViewModel: ObservableObject {
             }
         }
         unwrittenMarkCountByStreamIdentifier[streamIdentifier, default: 0] += 1
-        let markWriting = try? streamLibrary.schedule(onStreamOf: streamIdentifier) { store in
-            try await store.markTurnReadOutsideContent(messageIdentifiers: messageIdentifiers, kinds: kinds)
-            return try await store.currentSession()
+        let safetyMarkWriter = safetyMarkWriterForTests
+        // Throws only when the store couldn't be opened (the mark wasn't written then either).
+        let markWriting = try? streamLibrary.schedule(onStreamOf: streamIdentifier) { store -> SafetyMarkWriteOutcome in
+            do {
+                if let safetyMarkWriter {
+                    try await safetyMarkWriter(store, messageIdentifiers, kinds)
+                } else {
+                    try await store.markTurnReadOutsideContent(messageIdentifiers: messageIdentifiers, kinds: kinds)
+                }
+            } catch {
+                companionLogger.error("A turn's safety mark couldn't be written: \(error.localizedDescription, privacy: .public)")
+                return SafetyMarkWriteOutcome(markWasWritten: false, currentSession: try? await store.currentSession())
+            }
+            return SafetyMarkWriteOutcome(markWasWritten: true, currentSession: try? await store.currentSession())
         }
         Task { [weak self] in
-            let currentSession: ElfStreamSession?
-            do {
-                currentSession = try await markWriting?.value
-            } catch {
-                currentSession = nil
-                companionLogger.error("A turn's safety mark couldn't be written: \(error.localizedDescription, privacy: .public)")
+            var writeOutcome = SafetyMarkWriteOutcome(markWasWritten: false, currentSession: nil)
+            if let markWriting, let finishedWriteOutcome = try? await markWriting.value {
+                writeOutcome = finishedWriteOutcome
             }
             guard let self else { return }
             self.unwrittenMarkCountByStreamIdentifier[streamIdentifier, default: 1] -= 1
-            if let currentSession {
+            if !writeOutcome.markWasWritten {
+                self.rememberUnpersistedSafetyMark(inStreamWithIdentifier: streamIdentifier, sessionAtFailure: writeOutcome.currentSession)
+            }
+            if let currentSession = writeOutcome.currentSession {
                 self.applyCurrentSession(currentSession, toStreamWithIdentifier: streamIdentifier)
             }
         }
+    }
+
+    /// How a safety mark's write went, and the store's current session right after (nil when it couldn't be read).
+    private nonisolated struct SafetyMarkWriteOutcome: Sendable {
+        let markWasWritten: Bool
+        let currentSession: ElfStreamSession?
+    }
+
+    /// A safety mark that couldn't be written (a full disk, an I/O error): the session it was asked in, as the store
+    /// said right after (nil when even that couldn't be read).
+    private struct UnpersistedSafetyMark {
+        let sessionAtFailure: ElfStreamSession?
+    }
+
+    /// Each stream's mark that couldn't be written, in memory only: the stream counts as marked until that session
+    /// ends (or elfhub relaunches), never as clean because the store's session never got the mark. Fails closed.
+    private var unpersistedSafetyMarkByStreamIdentifier: [String: UnpersistedSafetyMark] = [:]
+
+    private func rememberUnpersistedSafetyMark(inStreamWithIdentifier streamIdentifier: String, sessionAtFailure: ElfStreamSession?) {
+        // One already held with no known session holds until relaunch: never traded for a narrower one.
+        if let heldMark = unpersistedSafetyMarkByStreamIdentifier[streamIdentifier], heldMark.sessionAtFailure == nil { return }
+        unpersistedSafetyMarkByStreamIdentifier[streamIdentifier] = UnpersistedSafetyMark(sessionAtFailure: sessionAtFailure)
+    }
+
+    /// Whether a mark that couldn't be written still holds for the stream's current session: always when its session
+    /// couldn't be read, else while it is the same session (the same identifier and start: an empty session started
+    /// over keeps its identifier). A session that ended lets it go.
+    private func unpersistedSafetyMarkStillHolds(inStreamWithIdentifier streamIdentifier: String, currentSession: ElfStreamSession) -> Bool {
+        guard let unpersistedSafetyMark = unpersistedSafetyMarkByStreamIdentifier[streamIdentifier] else { return false }
+        guard let sessionAtFailure = unpersistedSafetyMark.sessionAtFailure else { return true }
+        if sessionAtFailure.identifier == currentSession.identifier && sessionAtFailure.startedAt == currentSession.startedAt {
+            return true
+        }
+        unpersistedSafetyMarkByStreamIdentifier[streamIdentifier] = nil
+        return false
     }
 
     /// Whether the current session of this stream has read outside content, as its store says (with any mark asked
@@ -1136,6 +1187,7 @@ final class TextChatViewModel: ObservableObject {
             let currentSession = try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
                 try await store.currentSession()
             }
+            if unpersistedSafetyMarkStillHolds(inStreamWithIdentifier: streamIdentifier, currentSession: currentSession) { return true }
             let marksStillUnwritten = (unwrittenMarkCountByStreamIdentifier[streamIdentifier] ?? 0) > 0
             let windowIsMarked = loadedStreamWindow(forStreamIdentifier: streamIdentifier)?.hasReadOutsideContent ?? false
             return currentSession.hasReadOutsideContent || (marksStillUnwritten && windowIsMarked)

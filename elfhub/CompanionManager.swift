@@ -1079,9 +1079,21 @@ final class CompanionManager: ObservableObject {
         return Self.conversationHandOff(from: originConversation, taskTitles: taskTitlesForStreamHistory())
     }
 
-    /// Each task's title, for the one line an earlier session's report becomes in a stream's history.
+    /// Each task's title, for the one line an earlier session's report becomes in a stream's history (and a hand-off's
+    /// excerpt).
     func taskTitlesForStreamHistory() -> [UUID: String] {
-        Dictionary(elfTaskScheduler.tasks.map { ($0.id, $0.displayTitle) }, uniquingKeysWith: { firstTitle, _ in firstTitle })
+        Self.taskTitlesForStreamHistory(among: elfTaskScheduler.tasks)
+    }
+
+    /// Only titles in the user's own words: a Shortcut's (its text's first line) or one handed over after outside
+    /// content (`ElfStatusBlock.outsideContentInTitle`) would cross a session break as the Elf's own line, outliving the
+    /// safety mark, so such a task's line carries no title.
+    static func taskTitlesForStreamHistory(among elfTasks: [ElfTask]) -> [UUID: String] {
+        let tasksTitledInTheUsersOwnWords = elfTasks.filter { ElfStatusBlock.outsideContentInTitle(of: $0).isEmpty }
+        return Dictionary(
+            tasksTitledInTheUsersOwnWords.map { ($0.id, $0.displayTitle) },
+            uniquingKeysWith: { firstTitle, _ in firstTitle }
+        )
     }
 
     /// What a task handed off from a stream is told of it: its last exchanges as the model would see them (only clean

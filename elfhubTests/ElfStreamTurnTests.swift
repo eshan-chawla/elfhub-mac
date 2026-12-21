@@ -145,6 +145,41 @@ struct ElfStreamTurnTests {
         #expect(!(await textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: juniperConversationIdentifier)))
     }
 
+    private struct SafetyMarkWriteFailed: Error {}
+
+    /// A mark whose write fails (a full disk, an I/O error) is never forgotten: the session stays marked until it
+    /// changes, so a later turn can't read it as clean.
+    @Test func aSafetyMarkThatFailsToWriteStillCountsUntilTheSessionChanges() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let mainConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: ElfManager.mainElfIdentifier)
+        await textChatViewModel.waitForNewestPage(ofStreamWithIdentifier: ElfManager.mainElfIdentifier)
+        #expect(!(await textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: mainConversationIdentifier)))
+
+        textChatViewModel.safetyMarkWriterForTests = { _, _, _ in throw SafetyMarkWriteFailed() }
+        textChatViewModel.markTurnReadOutsideContent(inConversationWithIdentifier: mainConversationIdentifier, kinds: [.web])
+        await chatConversationStore.streamLibrary.waitForQueuedSteps(ofElf: ElfManager.mainElfIdentifier)
+        for _ in 0..<20 { await Task.yield() }
+
+        let sessionInTheStore = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.currentSession()
+        }
+        #expect(!sessionInTheStore.hasReadOutsideContent, "the write failed")
+        #expect(await textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: mainConversationIdentifier))
+        // Read again later (the newest page loaded anew), it still counts.
+        await textChatViewModel.waitForNewestPage(ofStreamWithIdentifier: ElfManager.mainElfIdentifier)
+        #expect(await textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: mainConversationIdentifier))
+
+        // A new session (a quiet break, a relaunch) starts clean.
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.startNewSessionAfterRelaunch()
+        }
+        #expect(!(await textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: mainConversationIdentifier)))
+    }
+
     // MARK: - A stream the chat can't name
 
     /// Gone counts as marked, never as clean: a conversation no stream answers to, or an Elf's stream let go mid-turn
