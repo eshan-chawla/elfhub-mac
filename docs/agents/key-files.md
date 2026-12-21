@@ -226,6 +226,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSchema.swift`** (~120 lines) — The tables of an Elf's stream database: `messages` (`sequence` never reused), `sessions`,
   `summary` (one row), `messages_fts` (FTS5 over `messages.text`, case and accents ignored, kept by triggers), and
   `ElfStreamSchema.migrate` (stepwise by version, all in one transaction: creates them in a new database, nothing to a current one; `ElfStreamSchemaError` for a newer elfhub's file).
+- **`ElfStreamStore.swift`** (~800 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
+  `Attachments/` and `Lessons/` beside it, or in memory with no folders while "Save chats" is off): `ElfStreamLocation`,
+  `ElfStreamStore` (append, update, newest/earlier/around pages, sessions — a new one after `ElfStreamSessionRule.quietGap` (30 min) of
+  quiet or `startNewSessionAfterRelaunch`, each carrying the safety mark and its outside-content kinds, `markTurnReadOutsideContent` —,
+  `deleteMessage` / `clearHistory` (rows, search entries, folders, WAL and index made clean so the words are gone from the files; the
+  summary stale or cleared; the live session's mark kept), the one running summary, `search` and `recall`, a damaged file copied aside as
+  `stream.sqlite.damaged-<date>` with `takeDamagedNotice()`; a newer elfhub's file refused, never moved), `ElfStreamSession`,
+  `ElfStreamMessageRecord`, `ElfStreamSummary`.
+- **`ElfStreamSearch.swift`** (~90 lines) — `ElfStreamSearchQuery.ftsMatchExpression` (the user's words as quoted FTS5 strings, the last as
+  a prefix, nil when nothing searchable: never a syntax error), `ElfStreamSearchHit`, and `ElfStreamSearchSnippet` (SQLite's marked
+  excerpt as plain text plus the matched ranges).
+- **`LegacyChatReset.swift`** (~50 lines) — `LegacyChatReset.runOnce`: moves the old chats' folder (`Conversations/`, with `Attachments/`,
+  `Screenshots/` and `Lessons/` inside) to the Trash once (flag `legacyChatsWereResetForElfStreams`); not called by the app yet.
 - **`ChatAttachment.swift`** (~445 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the
   system's type), `ChatAttachment` (the record on a question: display name, never a path; stored file name; delivery note; the history's
   names-only text), `ChatAttachmentLimits` (5 a message, 20 MB images, 25 MB documents, 60,000 characters of text),

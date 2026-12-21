@@ -1154,6 +1154,18 @@ One entry per test file, with what it covers.
 - `ElfStreamSchemaTests` (tables and version made once, a second migrate changes nothing, a newer elfhub's file refused and left alone,
   a file database kept, sequences never reused, one summary row, the full-text index finding words whatever the case or accents and
   following updates and deletes, a failing migration leaving no version and no tables)
+- `ElfStreamStoreTests` (messages kept whole and in order, paged newest / earlier / around one, a duplicate refused, an unreadable payload
+  falling back to its columns; a 31-minute gap or exactly 30 starts a session and 29 doesn't, activity keeps one alive, a relaunch starts an
+  unmarked one without stacking empties, marking sets the turn flags and the session's kinds, an unknown kind reading as a file; the summary;
+  deleting and clearing take the row, search entry and folders, mark a covering summary stale or clear it, keep the live session's mark and
+  leave no trace of the words in the database or its log on disk; search and recall across case and accents, newest first, with excerpts;
+  an in-memory stream writing no file; a damaged or non-database file copied aside with its side files (never over an earlier one) and
+  noticed once, a newer elfhub's file refused and left alone; 10,000 messages paging and searching in a few milliseconds)
+- `ElfStreamSearchTests` (a typed search as quoted words with the last as a prefix, quotes doubled, nothing searchable as nil, every
+  search-syntax and odd-character case run against the index without an error, operators matched as plain words, other scripts, the
+  marked excerpt turned into plain text with its ranges)
+- `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
+  move retried at the next launch, nothing else touched)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply
