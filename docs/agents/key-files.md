@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,700 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,765 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -263,6 +263,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   out, through its `ElfChangeLog`; the flag is set only when every copy was written. An unmarked Elf with its web saved off is taken
   for an import from before imports were marked (`mayHaveBeenImportedBeforeImportsWereMarked`: marked, no copy). Called by
   CompanionManager outside the test host.
+- **`ElfAttention.swift`** (~125 lines) — What each Elf has waiting, for the switcher's badges: `ElfAttentionCounts` (waiting approvals,
+  waiting questions, unread reports, total) and `ElfAttention` (`counts(forElf:)`, `anyOtherElfNeedsAttention`): cards and questions
+  counted from the scheduler's tasks (so a parked card counts again after a relaunch and clears once answered), unread reports in memory
+  only — `recordReport` counts a report of an Elf that isn't selected (never spoken; CompanionManager notifies it instead), selecting
+  that Elf reads them, `elfWasDeleted` drops them.
 - **`SelectedElfStore.swift`** (~105 lines) — Which Elf the user is talking to, the one source every way in reads (typing,
   push-to-talk, hands-free, Services, a Shortcut with no Elf picked): `select` (refused with `.workIsRunning` while a turn or screen work
   runs, `.noSuchElf` off the roster), remembered under `selectedElfIdentifier`, back to the main Elf when the remembered or selected Elf is
@@ -1024,12 +1029,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `materializeRebuiltSession()` (an old file's rebuilt messages kept before its fields change),
   `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
-- **`ElfNotifications.swift`** (~205 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
+- **`ElfNotifications.swift`** (~300 lines) — `ElfNotificationRoute` (chat, an Elf's Work tab or a message in an Elf's stream,
+  round-tripped through `userInfo`),
   `ElfNotification`, `ElfNotificationPermission` and `ElfNotificationPostResult`, `ElfNotificationPosting` (`currentPermission()` reads
   `getNotificationSettings`; `post` answers `.posted` or `.notPosted`), `UserNotificationCenterPoster` (the only code on
   `UNUserNotificationCenter`, never in `init`; permission asked once; logs a failed `add` by identifier only; clicks to `onOpen`),
   `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
-  result; a question only while elfhub isn't in front).
+  result; a question only while elfhub isn't in front; a report or question of an Elf that isn't the selected one always, with fixed
+  words that never carry the report, the question or the task's title, leading to its message).
 - **`ElfScheduleRunner.swift`** (~875 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends
   done) and the `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`;
   published `schedules` and `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as

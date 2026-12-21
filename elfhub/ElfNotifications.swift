@@ -18,10 +18,14 @@ import UserNotifications
 nonisolated enum ElfNotificationRoute: Equatable, Sendable {
     case chat(conversationIdentifier: UUID)
     case elfWork(elfIdentifier: String)
+    /// A message in an Elf's stream (a report that came while another Elf was selected): a click selects that Elf,
+    /// when switching is allowed, and shows the message.
+    case streamMessage(elfIdentifier: String, messageIdentifier: UUID)
 
     private static let routeKey = "route"
     private static let conversationIdentifierKey = "conversationIdentifier"
     private static let elfIdentifierKey = "elfIdentifier"
+    private static let messageIdentifierKey = "messageIdentifier"
 
     /// What the notification carries so a click can find its way back here.
     var userInfo: [String: String] {
@@ -30,6 +34,12 @@ nonisolated enum ElfNotificationRoute: Equatable, Sendable {
             return [Self.routeKey: "chat", Self.conversationIdentifierKey: conversationIdentifier.uuidString]
         case .elfWork(let elfIdentifier):
             return [Self.routeKey: "elfWork", Self.elfIdentifierKey: elfIdentifier]
+        case .streamMessage(let elfIdentifier, let messageIdentifier):
+            return [
+                Self.routeKey: "streamMessage",
+                Self.elfIdentifierKey: elfIdentifier,
+                Self.messageIdentifierKey: messageIdentifier.uuidString,
+            ]
         }
     }
 
@@ -43,6 +53,11 @@ nonisolated enum ElfNotificationRoute: Equatable, Sendable {
         case "elfWork":
             guard let elfIdentifier = userInfo[Self.elfIdentifierKey] as? String else { return nil }
             self = .elfWork(elfIdentifier: elfIdentifier)
+        case "streamMessage":
+            guard let elfIdentifier = userInfo[Self.elfIdentifierKey] as? String,
+                  let messageIdentifierText = userInfo[Self.messageIdentifierKey] as? String,
+                  let messageIdentifier = UUID(uuidString: messageIdentifierText) else { return nil }
+            self = .streamMessage(elfIdentifier: elfIdentifier, messageIdentifier: messageIdentifier)
         default:
             return nil
         }
@@ -214,6 +229,56 @@ nonisolated enum ElfNotificationPolicy {
             route: route
         )
     }
+
+    /// A background report of an Elf that isn't the selected one: it isn't spoken, so it is always notified, whether
+    /// or not elfhub is in front. It says only which Elf has something and that it waits in elfhub — never the
+    /// report's or the question's words, nor the task's title (both can name an effect: what was sent, booked or
+    /// deleted), since Notification Center keeps bodies and may show them on the lock screen. A click selects that
+    /// Elf and shows the message in its stream. A parked card was notified when it parked; nothing more is posted.
+    static func notification(
+        forReportOfAnElfNotSelected elfTask: ElfTask,
+        elfName: String,
+        reportMessageIdentifier: UUID?
+    ) -> ElfNotification? {
+        let route: ElfNotificationRoute = reportMessageIdentifier.map {
+            .streamMessage(elfIdentifier: elfTask.elfIdentifier, messageIdentifier: $0)
+        } ?? .elfWork(elfIdentifier: elfTask.elfIdentifier)
+        switch elfTask.status {
+        case .done, .failed:
+            return ElfNotification(
+                identifier: "task-\(elfTask.id.uuidString)-\(elfTask.status == .done ? "done" : "failed")",
+                title: String(
+                    localized: "\(elfName) has a report",
+                    comment: "Notification title when a background task of an Elf that isn't the selected one ends; the Elf's name."
+                ),
+                body: reportOfAnElfNotSelectedNotificationBody,
+                route: route
+            )
+        case .needsInput:
+            guard elfTask.pendingEffectApproval == nil else { return nil }
+            return ElfNotification(
+                identifier: "task-\(elfTask.id.uuidString)-question",
+                title: String(
+                    localized: "\(elfName) has a question",
+                    comment: "Notification title when a background task asks the user; the Elf's name."
+                ),
+                body: questionOfAnElfNotSelectedNotificationBody,
+                route: route
+            )
+        case .queued, .running, .cancelled:
+            return nil
+        }
+    }
+
+    static let reportOfAnElfNotSelectedNotificationBody = String(
+        localized: "It's waiting in its stream in elfhub.",
+        comment: "Notification body when an Elf that isn't the selected one has a report; never the report's words."
+    )
+
+    static let questionOfAnElfNotSelectedNotificationBody = String(
+        localized: "Answer it in its stream in elfhub.",
+        comment: "Notification body when an Elf that isn't the selected one asks a question; never the question's words."
+    )
 
     static let approvalCardNotificationBody = String(
         localized: "Allow it or not on its card in elfhub.",

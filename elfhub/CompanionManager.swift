@@ -860,6 +860,7 @@ final class CompanionManager: ObservableObject {
         await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: deletedElfIdentifier)
         try elfManager.deleteElf(withIdentifier: deletedElfIdentifier)
         selectedElfStore.elfWasDeleted(withIdentifier: deletedElfIdentifier)
+        elfAttention.elfWasDeleted(withIdentifier: deletedElfIdentifier)
         await textChatViewModel.removeStream(ofDeletedElfWithIdentifier: deletedElfIdentifier)
     }
 
@@ -968,10 +969,19 @@ final class CompanionManager: ObservableObject {
         case .failed: CompanionEarcon.failed.play()
         default: CompanionEarcon.needsConfirmation.play()
         }
+        let appendedReport = textChatViewModel.appendTaskReport(reportText, for: reportedTask)
+        // Only the selected Elf speaks: another Elf's report waits, unread, in its own stream, and is notified.
+        if elfAttention.recordReport(of: reportedTask) == .unreadForAnElfNotSelected {
+            if let notification = ElfNotificationPolicy.notification(
+                forReportOfAnElfNotSelected: reportedTask, elfName: elfName, reportMessageIdentifier: appendedReport?.messageIdentifier
+            ) {
+                Task { _ = await notificationPoster.post(notification) }
+            }
+            return
+        }
         if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
             Task { _ = await notificationPoster.post(notification) }
         }
-        textChatViewModel.appendTaskReport(reportText, for: reportedTask)
         let reportDelivery = ElfTaskReportPlanner.plan(
             isVoiceIdle: isUserIdleForTaskReports,
             isRecording: buddyDictationManager.isDictationInProgress,
@@ -1276,7 +1286,8 @@ final class CompanionManager: ObservableObject {
 
     /// A click on a notification: a chat route opens that Elf's stream (a side Elf's on its page's Chat tab; when the
     /// stream is unknown the chat section opens as it was); an Elf's result or question opens its Work tab (or, when
-    /// the Elf is gone, the chat section).
+    /// the Elf is gone, the chat section); a message in a stream (another Elf's report) selects that Elf when
+    /// switching is allowed and shows the message.
     func openNotificationRoute(_ route: ElfNotificationRoute) {
         switch route {
         case .chat(let conversationIdentifier):
@@ -1299,6 +1310,19 @@ final class CompanionManager: ObservableObject {
             } else {
                 showMainWindow(section: .chat)
             }
+        case .streamMessage(let elfIdentifier, let messageIdentifier):
+            guard selectedElfStore.isOnTheRoster(elfIdentifier) else {
+                showMainWindow(section: .chat)
+                return
+            }
+            if elfIdentifier == ElfManager.mainElfIdentifier {
+                showMainWindow(section: .chat)
+            } else {
+                requestedElfChatPage = elfIdentifier
+                MainWindowPresenter.showMainWindow()
+            }
+            // Selects that Elf (unless a turn or screen work runs, which keeps the selection) and shows the message.
+            Task { await textChatViewModel.reveal(messageIdentifier: messageIdentifier, inElf: elfIdentifier) }
         }
     }
 
@@ -1814,6 +1838,15 @@ final class CompanionManager: ObservableObject {
         }
         return selectedElfStore
     }()
+
+    /// What each Elf has waiting — parked cards, questions, reports that came while another Elf was selected
+    /// (ElfAttention.swift) — for the switcher's badges. Selecting an Elf reads its reports.
+    lazy var elfAttention: ElfAttention = ElfAttention(
+        tasksPublisher: elfTaskScheduler.$tasks.eraseToAnyPublisher(),
+        selectedElfIdentifierPublisher: selectedElfStore.$selectedElfIdentifier.eraseToAnyPublisher(),
+        initiallySelectedElfIdentifier: selectedElfStore.selectedElfIdentifier,
+        isOnTheRoster: { [selectedElfStore] elfIdentifier in selectedElfStore.isOnTheRoster(elfIdentifier) }
+    )
 
     /// Manages the in-app text-chat window (the no-voice experience).
     private lazy var textChatWindowManager = TextChatWindowManager(textChatViewModel: textChatViewModel)

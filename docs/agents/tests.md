@@ -831,6 +831,10 @@ One entry per test file, with what it covers.
   even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure;
   at a spend limit a changed watch is skipped with the reason, keeps its state and runs on the change once the limit is raised,
   while a watch with no change still checks)
+- `ElfAttentionTests` (another Elf's report counts as unread until that Elf is selected, the selected Elf's never; cards and
+  questions count from the tasks, stay while viewed and clear once answered; a parked card counts again after a relaunch; a deleted
+  Elf's badges go; another Elf's report or question notified without its words, leading to its message, a parked card not again; the
+  stream-message route round trip; a report for an Elf that isn't selected lands in its own stream and the selection stays)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a
   question only while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,

@@ -2441,6 +2441,23 @@
         }
       }
     },
+    "%@ has a report" : {
+      "comment" : "Notification title when a background task of an Elf that isn't the selected one ends; the Elf's name.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tiene un informe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ के पास एक रिपोर्ट है"
+          }
+        }
+      }
+    },
     "%@ has had too many requests" : {
       "comment" : "Model switch banner and pill: why the chosen model couldn't answer.",
       "localizations" : {
@@ -9026,6 +9043,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चैट में जवाब देकर उत्तर दें।"
+          }
+        }
+      }
+    },
+    "Answer it in its stream in elfhub." : {
+      "comment" : "Notification body when an Elf that isn't the selected one asks a question; never the question's words.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respóndela en su conversación en elfhub."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub में उसकी बातचीत में इसका जवाब दें।"
           }
         }
       }
@@ -21892,6 +21926,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "यह %@ के नाम की शुरुआत है, इसलिए इसे बोलने पर कोई भी Elf जवाब दे सकता है।"
+          }
+        }
+      }
+    },
+    "It's waiting in its stream in elfhub." : {
+      "comment" : "Notification body when an Elf that isn't the selected one has a report; never the report's words.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te espera en su conversación en elfhub."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह elfhub में उसकी बातचीत में आपका इंतज़ार कर रही है।"
           }
         }
       }
