@@ -3224,8 +3224,11 @@
     `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`, `menu --app <bundle> 'Format' 'Font' 'Bold'` (2–6 titles;
     a title equal to an input's value becomes that input); a pressed control (Accessibility's press) becomes a click by its role and
     name, a set field a click, ⌘A and typing its text, a clipboard write followed by a paste (⌘V or a Paste menu item) typing that
-    text (`withClipboardPastesAsTyping`; one never pasted can't be repeated), and app switching (⌘Tab, ⌘`, ⌃arrows, F3) and steps in
-    the Dock, Stage Manager or Mission Control are left out; a browser_fill or browser_scroll_to (an element known only by the
+    text (`withClipboardPastesAsTyping`; one never pasted can't be repeated, and a paste after a copy or cut, or of what was on the
+    clipboard before, can't be repeated either: never stale text, never a raw ⌘V), and steps whose only effect is switching apps
+    are left out (⌘Tab, ⇧⌘Tab, ⌃↑ for Mission Control, an app's Dock icon by its `AXApplicationDockItem` subrole, Stage Manager's
+    strips, Mission Control); ⌘`, F3 and other keys stay steps, and a Dock menu's item or another Dock item (the Trash, a folder)
+    makes the recording unrepeatable, saying so; a browser_fill or browser_scroll_to (an element known only by the
     outline's number) can't be repeated, since the receipt holds no stable locator. save_as and save_screen_steps take `steps`, the
     numbers of the report's "steps it took" (numbered across joined sub-tasks) that did the job, so detours are left out; a step in another app brings it forward
     first, a page step on a site the command didn't open checks `page-address` first; a typed value equal to an input's becomes that

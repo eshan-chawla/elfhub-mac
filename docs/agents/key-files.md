@@ -1433,7 +1433,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitAuditOutcome`).
 - **`KitRecording.swift`** (~990 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
   action and its receipt; a pressed control as a click, a set field as click + ⌘A + type, a clipboard write and its paste as typing,
-  a menu item as a menu step; app switching and the Dock, Stage Manager and Mission Control never), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
+  a menu item as a menu step; steps that only switch apps (⌘Tab, an app's Dock icon, Stage Manager, Mission Control) never), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting; a DOM id with its role and name), `KitCommandPlacement` (which kit; a request naming a kit Elfs don't change
   goes to "<Name> — my commands").

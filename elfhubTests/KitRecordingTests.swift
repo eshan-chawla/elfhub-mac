@@ -602,23 +602,40 @@ struct KitRecordingTests {
 
     // MARK: Choosing the steps that did the job
 
+    /// Only steps whose sole effect is switching apps are left out: ⌘Tab, Mission Control, an app's Dock icon, Stage
+    /// Manager's strips. A window switch inside the app (⌘`), F3 and other keys stay steps, and choosing an item in an
+    /// app's Dock menu (Quit, Options…) can't be repeated, for a stated reason.
     @Test func switchingAppsAndWindowManagementAreNeverRecorded() {
         let finder = "com.apple.finder"
-        for combo in ["cmd+tab", "cmd+shift+tab", "command+Tab", "cmd+`", "cmd+shift+`", "ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right", "f3"] {
+        for combo in ["cmd+tab", "cmd+shift+tab", "command+Tab", "ctrl+up"] {
             #expect(KitRecordedStep.steps(for: .key(comboString: combo), repeatCount: 2, receipt: Self.receipt(target: nil, application: finder)).isEmpty, "\(combo)")
         }
-        #expect(!KitRecordedStep.steps(for: .key(comboString: "cmd+shift+n"), repeatCount: 1, receipt: Self.receipt(target: nil, application: finder)).isEmpty)
+        for combo in ["cmd+`", "cmd+shift+`", "f3", "cmd+shift+n"] {
+            #expect(KitRecordedStep.steps(for: .key(comboString: combo), repeatCount: 1, receipt: Self.receipt(target: nil, application: finder))
+                    == [.keys(combo: combo, applicationBundleIdentifier: finder)], "\(combo)")
+        }
 
         let click = CompanionScreenAction.click(screenshotPixel: .zero, label: nil, screenNumber: nil)
         let hover = CompanionScreenAction.moveMouse(screenshotPixel: .zero, screenNumber: nil)
-        for windowManagingApp in ["com.apple.dock", "com.apple.WindowManager", "com.apple.exposelauncher"] {
-            let target = KitRecordedTarget(applicationBundleIdentifier: windowManagingApp, role: "AXDockItem", name: "Finder", pointInWindow: CGPoint(x: 10, y: 10))
-            for action in [click, hover, .rightClick(screenshotPixel: .zero, label: nil, screenNumber: nil)] {
-                #expect(KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: windowManagingApp)).isEmpty, "\(windowManagingApp)")
+        let rightClick = CompanionScreenAction.rightClick(screenshotPixel: .zero, label: nil, screenNumber: nil)
+        // An app's Dock icon brings it forward (a kit's open-app does that), Stage Manager's strips and Mission Control
+        // switch windows.
+        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXApplicationDockItem", name: "Finder", pointInWindow: CGPoint(x: 10, y: 10))
+        let stageManagerStrip = KitRecordedTarget(applicationBundleIdentifier: "com.apple.WindowManager", role: "AXButton", name: "Notes", pointInWindow: CGPoint(x: 10, y: 10))
+        let missionControlWindow = KitRecordedTarget(applicationBundleIdentifier: "com.apple.exposelauncher", role: "AXButton", name: "Notes", pointInWindow: CGPoint(x: 10, y: 10))
+        for target in [finderInTheDock, stageManagerStrip, missionControlWindow] {
+            for action in [click, hover, rightClick] {
+                #expect(KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: target.applicationBundleIdentifier ?? "")).isEmpty, "\(target)")
             }
         }
-        // Opening Mission Control is never a step either.
         #expect(KitRecordedStep.steps(for: .openApplication(name: "Mission Control"), repeatCount: 1, receipt: Self.receipt(target: nil, application: "com.apple.exposelauncher")).isEmpty)
+        // A Dock menu's item, or something in the Dock that isn't an app (the Trash, a folder), does more than switch.
+        let quitInADockMenu = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXMenuItem", name: "Quit", pointInWindow: CGPoint(x: 10, y: 10))
+        #expect(KitRecordedStep.steps(for: click, repeatCount: 1, receipt: Self.receipt(target: quitInADockMenu, application: "com.apple.dock"))
+                == [.unrepeatable(KitRecordedStep.dockMenuItemDescription)])
+        let trashInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXTrashDockItem", name: "Trash", pointInWindow: CGPoint(x: 10, y: 10))
+        #expect(KitRecordedStep.steps(for: click, repeatCount: 1, receipt: Self.receipt(target: trashInTheDock, application: "com.apple.dock"))
+                == [.unrepeatable(KitRecordedStep.dockItemThatIsntAnAppDescription)])
     }
 
     @Test func aSaveCanNameTheStepsThatDidTheJob() throws {
@@ -703,7 +720,7 @@ struct KitRecordingTests {
         let finder = "com.apple.finder"
         let appearance = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXButton", name: "Appearance", pointInWindow: CGPoint(x: 80, y: 300))
         let dark = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXRadioButton", name: "Dark", pointInWindow: CGPoint(x: 400, y: 180))
-        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", name: "Finder", pointInWindow: CGPoint(x: 20, y: 20))
+        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", subrole: "AXApplicationDockItem", name: "Finder", pointInWindow: CGPoint(x: 20, y: 20))
         let performed: [(CompanionScreenAction, KitRecordedTarget?, String)] = [
             (.openApplication(name: "System Settings"), nil, Self.systemSettings),
             (.pressElement(identifier: "c3", title: "Appearance"), appearance, Self.systemSettings),

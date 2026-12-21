@@ -31,6 +31,8 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
     var applicationBundleIdentifier: String?
     var domIdentifier: String?
     var role: String?
+    /// Its subrole: only to tell an app's Dock icon from the Trash or a folder there; never written into a script.
+    var subrole: String?
     /// Its title, else its description (what KitScreenActionExecutor matches).
     var name: String?
     var webPageHost: String?
@@ -42,6 +44,7 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
         applicationBundleIdentifier: String?,
         domIdentifier: String? = nil,
         role: String? = nil,
+        subrole: String? = nil,
         name: String? = nil,
         webPageHost: String? = nil,
         pointInWindow: CGPoint? = nil
@@ -49,6 +52,7 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
         self.applicationBundleIdentifier = applicationBundleIdentifier
         self.domIdentifier = domIdentifier
         self.role = role
+        self.subrole = subrole
         self.name = name
         self.webPageHost = webPageHost
         self.pointInWindow = pointInWindow
@@ -60,6 +64,7 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
             applicationBundleIdentifier: applicationBundleIdentifier,
             domIdentifier: elementFacts?.domIdentifier,
             role: elementFacts?.role,
+            subrole: elementFacts?.subrole,
             name: elementFacts?.nameForKitMatching?.trimmingCharacters(in: .whitespacesAndNewlines),
             webPageHost: elementFacts?.webPageHost,
             pointInWindow: {
@@ -129,24 +134,36 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
     /// can't be saved.
     case unrepeatable(String)
 
-    /// The Dock, Stage Manager and Mission Control: a step in them only moves between apps and windows.
-    static let windowManagingApplicationBundleIdentifiers: Set<String> = [
-        ConsentPolicy.dockBundleIdentifier, "com.apple.WindowManager", "com.apple.exposelauncher",
-    ]
+    /// Stage Manager and Mission Control: a step in them only switches windows.
+    static let windowSwitchingApplicationBundleIdentifiers: Set<String> = ["com.apple.WindowManager", "com.apple.exposelauncher"]
 
-    /// Keys that switch apps or windows or open Mission Control (⌘Tab, ⌘`, ⌃ and an arrow, F3), as compared.
-    static let gettingAroundKeyCombos: Set<String> = Set(
-        ["cmd+tab", "cmd+shift+tab", "cmd+`", "cmd+shift+`", "ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right", "f3"]
-            .map(ConsentPolicy.canonicalKeyCombo)
-    )
+    /// Keys whose only effect is switching apps or opening Mission Control (⌘Tab, ⇧⌘Tab, ⌃↑), as compared. A window
+    /// switch inside the app (⌘`), F3 and other keys stay steps: in an app they may do the job.
+    static let appSwitchingKeyCombos: Set<String> = Set(["cmd+tab", "cmd+shift+tab", "ctrl+up"].map(ConsentPolicy.canonicalKeyCombo))
 
-    /// A step that only switches apps or windows: never recorded, so a saved command holds the job's own steps.
-    static func isGettingAroundTheMac(_ action: CompanionScreenAction, applicationBundleIdentifier: String?) -> Bool {
+    /// An app's own icon in the Dock (what brings it forward), as Accessibility tells it from the Trash or a folder.
+    static let applicationDockItemSubrole = "AXApplicationDockItem"
+    static let dockMenuItemDescription = "choosing an item in an app's Dock menu (Quit, Options…)"
+    static let dockItemThatIsntAnAppDescription = "a click in the Dock on something that isn't an app's icon (the Trash, a folder)"
+
+    /// A step whose only effect is switching apps or windows: never recorded, so a saved command holds the job's own
+    /// steps (a kit's open-app brings its app forward).
+    static func isGettingAroundTheMac(_ action: CompanionScreenAction, target: KitRecordedTarget, applicationBundleIdentifier: String?) -> Bool {
         if case let .key(comboString) = action {
-            return gettingAroundKeyCombos.contains(ConsentPolicy.canonicalKeyCombo(comboString))
+            return appSwitchingKeyCombos.contains(ConsentPolicy.canonicalKeyCombo(comboString))
         }
         guard let applicationBundleIdentifier else { return false }
-        return windowManagingApplicationBundleIdentifiers.contains(applicationBundleIdentifier)
+        if windowSwitchingApplicationBundleIdentifiers.contains(applicationBundleIdentifier) { return true }
+        guard applicationBundleIdentifier == ConsentPolicy.dockBundleIdentifier else { return false }
+        switch action {
+        case .moveMouse, .rightClick, .scroll:
+            // Pointing at the Dock or opening an icon's menu does nothing yet; a menu item then chosen is judged below.
+            return target.role != ConsentPolicy.menuItemRole
+        case .click, .pressElement:
+            return target.role != ConsentPolicy.menuItemRole && target.subrole == applicationDockItemSubrole
+        default:
+            return false
+        }
     }
 
     /// The steps one performed screen action becomes. Scrolling becomes
@@ -161,7 +178,11 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         let target = receipt.kitTarget ?? KitRecordedTarget(applicationBundleIdentifier: receipt.applicationBundleIdentifier)
         let applicationBundleIdentifier = target.applicationBundleIdentifier ?? receipt.applicationBundleIdentifier
         // Getting around the Mac, not the job: a kit's own steps bring its app to the front (open-app).
-        if isGettingAroundTheMac(action, applicationBundleIdentifier: applicationBundleIdentifier) { return [] }
+        if isGettingAroundTheMac(action, target: target, applicationBundleIdentifier: applicationBundleIdentifier) { return [] }
+        // Anything else in the Dock does more than switch apps, and the Dock isn't an app a kit steps in.
+        if applicationBundleIdentifier == ConsentPolicy.dockBundleIdentifier, !(action.isPointerMoveOrScroll) {
+            return [.unrepeatable(target.role == ConsentPolicy.menuItemRole ? dockMenuItemDescription : dockItemThatIsntAnAppDescription)]
+        }
         func clicks(_ clickStyle: KitClickStyle) -> [KitRecordedStep] {
             guard applicationBundleIdentifier != nil, target.locator != nil else {
                 return [.unrepeatable("a click on something elfhub couldn't find again (no id, name or place in a window)")]
@@ -910,6 +931,16 @@ nonisolated enum KitShell {
             locatorParts.append("--near \(Int(nearWindowPoint.x)),\(Int(nearWindowPoint.y))")
         }
         return locatorParts.joined(separator: " ")
+    }
+}
+
+nonisolated extension CompanionScreenAction {
+    /// Moving the pointer or scrolling, which leave the screen as it was.
+    var isPointerMoveOrScroll: Bool {
+        switch self {
+        case .moveMouse, .scroll: return true
+        default: return false
+        }
     }
 }
 
