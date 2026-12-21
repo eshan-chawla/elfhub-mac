@@ -1444,8 +1444,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitPackage.swift`** (~340 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` or Kit Spec's `kit-package`, version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
-- **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
-  counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
+- **`KitsSettingsView.swift`** (~710 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+  counts, each command's effects in plain words (`KitSettingsText.effectsLine`, high-impact first); turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
 - **`KitRegistry.swift`** (~480 lines) — elfhub's official kit registry (unsigned): `KitRegistryProblem`, `KitRegistryLocation` (the
   elfhub-kits repo, its upload page, a package's address relative to index.json), `KitRegistryDownloading` /
@@ -1474,9 +1474,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
-- **`KitTool.swift`** (~860 lines) — `KitsForTurn` (the kits and the tool maker per turn; `allKitTools`), `KitToolOffer` and
+- **`KitEffectInference.swift`** (~660 lines) — a kit command's effects as elfhub reads them: `KitEffect` words and
+  `isHighImpact` (publish, message, purchase, delete, account), `KitEffectInferenceRule`, `KitInferredEffect` (rule, evidence,
+  explanation), `KitCommandEffects` (declared ∪ inferred, `highImpact`), `KitEffectInference` (page code's control names, screen
+  steps' titles, menu items and ⌘⌫, shell rm/trash outside the scratch folder, mail, git push, publish, curl DELETE, osascript,
+  agent briefs, chains' steps; what it can't see is said at the top).
+- **`KitCommandRunApproval.swift`** (~275 lines) — the approval card for a high-impact kit command's run: `KitCommandRunEffect`
+  (kind `kit-command-run`; kit, command, places, effects and exact inputs, a secret one masked; no Always allow, no verb),
+  `KitHighImpactApprovals` (gate and performer for the kit tool), `KitCommandRunPerformer` (the kit tool's attached run in a turn,
+  the command itself for a parked task's card; precondition: kit on, command there, trusted, files unchanged; stop by request).
+- **`KitTool.swift`** (~1000 lines) — `KitsForTurn` (the kits and the tool maker per turn; `allKitTools`), `KitToolOffer` and
   `KitToolAsker` (which kit tools a turn or task offers, decided once), `KitCommandRequest` (the user asked to save or fix a command),
-  `KitTool` (`kit`: run "kit/command" with
+  `KitTool` (`performAfterTheUsersYes`: a high-impact command asks on the approval card every run first; `kit`: run "kit/command" with
   inputs, or list a kit, either marking the turn web-influenced; `show_page` for one page-command run with its page in front, once the
   user said yes; turned-off kits hidden; a
   check before an unchecked kit's first use; action mode for screen-acting kinds and
@@ -1484,8 +1493,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
   `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~790 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
-  Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, page code to
+- **`KitCommandRunner.swift`** (~850 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
+  Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, a high-impact command
+  refused without the card's `KitHighImpactRunApproval` for these inputs and files (`reasonAHighImpactRunMayNotStart`), page code to
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason,
   stats, one action-log entry per run, `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` /
   `ProcessKitScriptLauncher` (the child process and its whole process group ended on Stop or timeout, output taken only as it arrives

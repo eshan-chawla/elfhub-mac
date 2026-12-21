@@ -2021,7 +2021,7 @@
   lets the mode start on speakers only when it is on.
 - **Approval card (effects that aren't screen steps)** (`ElfEffectApproval.swift`, `ElfEffectApprovalGate.swift`,
   `ElfEffectAlwaysAllowStore.swift`, `ElfEffectApprovalCardView.swift`): a feature whose tool changes something outside elfhub (a
-  calendar event, a connector call, a command, a protected save) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
+  calendar event, a connector call, a command, a protected save, a high-impact kit command's run) defines its kind (`ElfEffectKindDefinition`: a Codable payload, plain
   words built from the kind of change only — never the payload's text —, the card's text rendered from the payload by a pure function,
   `runsCommands`, and, where a narrow one exists, an Always allow pattern with its label and its own matcher), registers an
   `ElfEffectPerforming` for it with `CompanionManager.effectApprovalGate` (`register(_:)`), builds the request with
@@ -3117,7 +3117,8 @@
     scanned as a script, so run.sh naming notes.md naming brief.md scans all three). A command's kind for the
     screen-steps rule comes from its command.json when it has one, else its COMMAND.md. A Kit Spec command declaring effects its
     kit.json doesn't list is blocked; an effect the spec doesn't define is flagged for the review, which is told both layouts and fails
-    a kit whose declared effects understate what its code does (asking before an effect runs is for a later release).
+    a kit whose declared effects understate what its code does (one that understated them would skip the card the high-impact
+    effects ask on every run, below).
     Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter (in
     backticks too; after its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`,
@@ -3263,7 +3264,8 @@
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
     (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
   - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
-    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now (not built-in or official kits), Export…,
+    command's kind and runs, and its effects in plain words (`KitSettingsText.effectsLine`: "Asks you each run: it sends messages."
+    in the warning color first, then the rest; a tooltip says what its files declare and what elfhub found, rule by rule); a switch to turn it off (Elfs stop seeing it), Check now (not built-in or official kits), Export…,
     Publish… (the user's own and imported kits: a confirmation that everything in it becomes public, the .kit saved, then
     `KitRegistryLocation.submissionPageURL` opened in the browser), Show in Finder, Delete… (to the Trash; not built-in kits); Import a
     kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
@@ -3339,6 +3341,36 @@
     out of sight. `remember` and `forget` need notes on as well as the main Elf's foreground turn. `CompanionTurnPipeline.kitTools`
     applies the offer for a turn and for `ElfTaskScheduler`; `KitsForTurn.allKitTools` builds the candidates. A plain turn's tool
     definitions fit half their size at 83d3d6c (`KitToolOfferTests.plainTurnToolSizesAt83d3d6c`).
+  - **High-impact effects ask every run** (`KitEffectInference.swift`, `KitCommandRunApproval.swift`): a command's effects are
+    what a Kit Spec command.json declares together with what elfhub reads in its code itself (`KitEffectInference.effects`, each
+    finding with its rule and evidence): page code that may change its page (`KitPageCodeRules`) and names a control by a
+    high-impact word (a compared text, an aria-label/title/value/name/alt in a selector, a regular expression's words; send words
+    from `WebCommitmentConsent` → message, its pay/buy/order/book/donate/transfer → purchase, post/publish/share/comment → publish,
+    delete/remove/trash → delete, deactivating or closing an account and changing its password or email → account); a screen
+    command's `elfhub act` click, drag target or menu item named so, or ⌘⌫; a terminal script's rm, rmdir, unlink, srm, shred or
+    trash (also through xargs, find -exec and find -delete) on a path outside its scratch folder (anything but a plain relative
+    path or $TMPDIR), mail/mailx/sendmail, git push, npm/yarn/pnpm publish, gh … create/comment/delete, curl -X DELETE, an
+    osascript saying send or delete; an agent command's brief and description by the same words; a chain has its steps' effects.
+    It can't see selectors or texts built at run time, a Return that sends, controls found by DOM id or a point, or programs
+    reached through a variable or function — a declared effect covers those (the check's review fails a Kit Spec kit whose
+    declared effects understate its code), so a format-1 kit is only as high-impact as its code plainly shows. publish,
+    message, purchase, delete and account (`KitEffect.isHighImpact`) make a command ask on the approval card every run
+    (`KitCommandRunEffect`, kind `kit-command-run`: plain words "Run a kit command that <effects>"; the card shows the kit, the
+    command, its sites or apps, those effects and every input exactly as it runs, hidden characters as code points and a secret
+    input — Kit Spec format password/secret, or named like a password, token, PIN, OTP or API key — as "●●●● (hidden)"; no
+    Always allow and no spoken verb, so only a click or an exact typed answer). The `kit` tool asks before it runs one
+    (`performAfterTheUsersYes`): in a turn the card waits and its own run is attached to it
+    (`KitCommandRunPerformer.attach`, as connectors do), so an allowed run goes through the tool's usual path — never handed to
+    the screen agent or repaired after a failure, which would do it again —, and "Don't allow" tells the Elf plainly it wasn't
+    done; a background task parks on the card (saved as carrying it out before it runs, like any kind) and its answer runs the
+    command in the performer through the runner; an agent command, a chain's step or a secret input runs only while the user is
+    here (a parked card would end the run or keep the secret on disk), and a kit repair (`ElfToolContext.isKitRepairRun`) never
+    runs one. The performer's precondition — the kit not turned off, the command there, its trust allowing it and its
+    fingerprint the card's (`KitHighImpactRunApproval`) — holds before it runs, and `KitCommandRunner.run` refuses a high-impact
+    command without that approval or with other inputs or files, for every caller (chains, the saver's trial runs, repairs,
+    "Set up for me"); built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
+    one action-log entry (kind and length, never the inputs), so the runner doesn't log an approved run again. Stopping a task
+    stops its parked command's run (`stop(requestIdentifier:)`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character
     index: `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures

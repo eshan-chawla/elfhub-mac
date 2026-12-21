@@ -621,7 +621,10 @@ Requests use an ephemeral session (no cookies, no cache). Publishing opens GitHu
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a
-line, so the main context stays small (skills are what an Elf knows, kits what it can just do). Commands run without a per-run prompt:
+line, so the main context stays small (skills are what an Elf knows, kits what it can just do). Commands run without a per-run prompt
+— except those whose effects publish, message, purchase, delete or change an account (Kit Spec §5's "yes, every run"; the owner's 0.3.0
+choice), which ask on the approval card every run with no Always allow, because a packaged job that sends or deletes is exactly what
+the consent gate exists for and a kit's own word about its effects can't be the only judge (elfhub reads the code too):
 the consent gate judges a model's single steps against the user's words, while a kit command is a fixed, packaged job an Elf picks as
 part of the request it is working on — or, for a built-in command, the user's own button ("Set up for me"). What can't be waived stays,
 checked by elfhub before every step of a screen command (`KitScreenActionExecutor`): the app in front, the screen unlocked, Stop and

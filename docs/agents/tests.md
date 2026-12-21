@@ -1429,6 +1429,19 @@ other events, the visibility helper only in tabs
   told around an element or the focus refused in a browser only; a drag by an offset judged by its drop point; `check page-address`
   reading the tab's own page; on a made-up tree, every web area among a node's parents up to the application and the 256-node cap; which
   AXURL values tell a page)
+- `KitEffectInferenceTests` (what `KitEffectInference` finds: page code pressing Send/Delete/Place order/Post/Deactivate account
+  and not code that only reads, "Order history" or a class name; scripts removing files outside the scratch folder, find -delete,
+  trash, curl -X DELETE, mail, git push, npm publish, gh comment, osascript send, and not scratch files, echo, comments or reads;
+  screen steps' titles, menu items, drag onto Trash and ⌘⌫, not typed words, Bold or ⌘A; agent briefs; declared ∪ inferred and
+  the high-impact subset for Kit Spec and format-1 commands; the rule and explanation recorded; the built-in Chrome kit and the
+  spec's example kits have none; Settings › Kits' effects line and tooltip)
+- `KitHighImpactApprovalTests` (a high-impact kit command asks on the approval card: exact payload with hidden characters shown,
+  no Always allow (typed "always allow" is this once), allow runs exactly the shown inputs, one action-log entry without the
+  inputs, the next run asks again; a command without such effects runs with no card and its own entry; a secret input masked
+  on the card (by name and by Kit Spec format) yet run as given; "Don't allow" runs nothing and tells the Elf plainly; files
+  changed after the card refused even after a new passing check; the runner refuses without the approval or with other inputs or
+  files; a kit repair never runs one; a background task parks, is saved as carrying it out before it runs, and runs exactly the
+  parked inputs once allowed; a background run doesn't park a secret input)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
