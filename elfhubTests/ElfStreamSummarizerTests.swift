@@ -279,6 +279,27 @@ struct ElfStreamSummarizerTests {
         #expect(try await fixture.summary()?.wasEditedByUser == true, "the user's lines stay theirs through the fold")
     }
 
+    @Test func theUsersEditOfAStaleSummaryIsNoLongerStaleAndSurvivesTheNextFold() async throws {
+        let fixture = Fixture(scriptedReplies: ["- first notes with question 1", "- notes built on the user's edit"])
+        defer { fixture.cleanUp() }
+        let firstTurn = try await fixture.appendLongTurn(question: "question 1 about the secret plan", reply: "answer 1")
+        try await fixture.appendLongTurns(count: 6, startingAt: 2)
+        await fixture.fold()
+        try await fixture.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.deleteMessage(identifier: firstTurn.question.id)
+        }
+        #expect(try await fixture.summary()?.isStale == true)
+
+        await fixture.summarizer.saveUserEditedSummary("- I'm planning a trip to Porto", elfIdentifier: ElfManager.mainElfIdentifier)
+        let editedSummary = try #require(try await fixture.summary())
+        #expect(!editedSummary.isStale, "the user's rewrite replaces the notes that may have held deleted words")
+        #expect(editedSummary.wasEditedByUser)
+
+        try await fixture.appendLongTurns(count: 7, startingAt: 8)
+        await fixture.fold()
+        #expect(fixture.requestText(number: 2).contains("- I'm planning a trip to Porto"), "the edit is built on, not discarded")
+    }
+
     // MARK: Never in the unit-test host
 
     @Test func theUnitTestHostNeverWiresTheSummarizer() {

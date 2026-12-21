@@ -158,6 +158,9 @@ struct RecallConversationTool: ElfTool {
         guard dayParts.count == 3,
               let year = dayParts[0], let month = dayParts[1], let day = dayParts[2],
               let startOfDay = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+              // DateComponents rolls an impossible month or day over ("2026-13-01" → 2027-01-01),
+              // so the date it made must still have the month and day that were written.
+              calendar.component(.month, from: startOfDay) == month,
               calendar.component(.day, from: startOfDay) == day else { return nil }
         guard endOfDay else { return startOfDay }
         return calendar.date(byAdding: DateComponents(day: 1, second: -1), to: startOfDay)

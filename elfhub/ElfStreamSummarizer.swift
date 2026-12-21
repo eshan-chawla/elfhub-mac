@@ -179,7 +179,9 @@ final class ElfStreamSummarizer {
                     coversThroughSequence: currentSummary?.coversThroughSequence ?? 0,
                     updatedAt: editMoment,
                     wasEditedByUser: true,
-                    isStale: currentSummary?.isStale ?? false
+                    // The user's rewrite replaces the notes that may have held deleted words, so the summary
+                    // is no longer stale: the next fold builds on their text instead of discarding it.
+                    isStale: false
                 ))
             }
         } catch {

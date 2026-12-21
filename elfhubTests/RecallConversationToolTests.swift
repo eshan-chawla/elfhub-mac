@@ -101,6 +101,10 @@ struct RecallConversationToolTests {
 
         let badDate = try await fixture.recall(["words": "porto", "from": "last week"], context: context)
         #expect(badDate.isFailure)
+        let impossibleMonth = try await fixture.recall(["words": "porto", "from": "2026-13-01"], context: context)
+        #expect(impossibleMonth.isFailure, "month 13 is refused, not read as January of the next year")
+        let impossibleDay = try await fixture.recall(["words": "porto", "to": "2026-02-30"], context: context)
+        #expect(impossibleDay.isFailure)
         let noWords = try await fixture.recall(["words": "  "], context: context)
         #expect(noWords.isFailure)
         let nothingFound = try await fixture.recall(["words": "madrid"], context: context)
