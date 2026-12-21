@@ -59,8 +59,20 @@ struct ConversationHistoryBudgetTests {
 
     @Test func theTurnsHistoryIsKeptWithinTheBudget() {
         let longReply = String(repeating: "y", count: 8_000)
-        let storedTurns = (1...10).map { turn("question \($0)", longReply) }
-        let sentTurns = CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Wren", from: storedTurns)
+        let sessionIdentifier = UUID()
+        let storedRecords = (1...10).flatMap { exchangeNumber in [
+            ElfStreamMessageRecord(
+                sequence: Int64(exchangeNumber * 2 - 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false,
+                message: StoredChatMessage(role: .user, text: "question \(exchangeNumber)")
+            ),
+            ElfStreamMessageRecord(
+                sequence: Int64(exchangeNumber * 2), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false,
+                message: StoredChatMessage(role: .assistant, text: longReply)
+            ),
+        ] }
+        let sentTurns = ElfStreamHistoryBuilder.historyTurns(
+            records: storedRecords, currentSessionIdentifier: sessionIdentifier, summary: nil, taskTitles: [:]
+        )
         let totalCharacters = sentTurns.reduce(0) { $0 + $1.userText.count + $1.assistantText.count }
         #expect(totalCharacters <= ConversationHistoryBudget.maximumTotalCharacters)
         #expect(sentTurns.last?.userText == "question 10")

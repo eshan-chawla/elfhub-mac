@@ -69,11 +69,10 @@ enum MainElfMemoryTools {
     }
 
     static func tools(
-        conversationTitleProvider: @escaping (UUID) -> String?,
         now: @escaping () -> Date = Date.init
     ) -> [ElfTool] {
         [
-            RememberTool(conversationTitleProvider: conversationTitleProvider, now: now),
+            RememberTool(now: now),
             ForgetTool(),
         ]
     }
@@ -103,7 +102,6 @@ private extension ElfTool {
 }
 
 private struct RememberTool: ElfTool {
-    let conversationTitleProvider: (UUID) -> String?
     let now: () -> Date
 
     let group = ElfToolGroup.memory
@@ -182,18 +180,12 @@ private struct RememberTool: ElfTool {
         // restart of the turn runs into): the fact is there, so nothing to write.
         guard !validatedProposal.additions.isEmpty else { return ElfToolOutcome(resultText: "remembered: \(fact)") }
 
-        let conversationTitle: String?
-        if case .turn(let conversationIdentifier) = context.origin, let conversationIdentifier {
-            conversationTitle = conversationTitleProvider(conversationIdentifier)
-        } else {
-            conversationTitle = nil
-        }
         // Lines added here are never the keeper's, so no records are kept
         // (and none are dropped).
         let editOutcome = MainElfMemoryEditor.applying(
             validatedProposal,
             to: currentUserNotes,
-            conversationTitle: conversationTitle,
+            conversationTitle: nil,
             date: now(),
             keeperWrittenLines: [:],
             characterLimit: ElfHome.userNotesCharacterLimit

@@ -167,14 +167,6 @@ struct MainAppView: View {
     /// What's new's sheet is up, or still going away. A window shows one
     /// sheet at a time, so the other sheets wait for it (`waitsForWhatsNew`).
     @State private var isWhatsNewSheetOnScreen = false
-    /// The sidebar lists only Recents (the newest few chats) until "All
-    /// chats" or "Search chats" opens the full list. Not remembered: every
-    /// launch starts with the calm, short sidebar.
-    @State private var isShowingAllChats = false
-    /// The full list was opened by "Search chats", so its field takes the keyboard.
-    @State private var isSearchingChats = false
-    /// The sidebar's "Chats" header folds the chat list away; remembered.
-    @AppStorage("chatsSidebarSectionIsExpanded") private var isChatsSidebarSectionExpanded = true
     /// Set when the one-time "Name your elf" card is answered in this run
     /// (the answer is also saved, see ElfNamingPrompt).
     @State private var namingCardWasAnswered = false
@@ -206,16 +198,6 @@ struct MainAppView: View {
         self.whatsNewPresenter = companionManager.whatsNewPresenter
         self.showsPagesBeforeSetupForSnapshots = showsPagesBeforeSetupForSnapshots
         self._mainAppNavigation = State(initialValue: MainAppNavigation(selectedSection: initialSection))
-    }
-
-    /// Whether the open chat has its own row in the sidebar right now
-    /// (Recents shows only the newest few; a folded list shows none).
-    private var isActiveChatListedInSidebar: Bool {
-        ChatConversationSidebarList.listedConversations(
-            chatViewModel.mainConversations,
-            isExpanded: isChatsSidebarSectionExpanded,
-            isShowingAllChats: isShowingAllChats
-        ).contains { $0.id == chatViewModel.activeConversation.id }
     }
 
     private var selectedElfIdentifier: String? {
@@ -367,7 +349,12 @@ struct MainAppView: View {
                 companionManager: companionManager,
                 elfIdentifier: elfSettingsRequest.elfIdentifier,
                 onOpenModelSettings: { mainAppNavigation.open(.settings(.models)) },
-                onElfDeleted: { mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier)) }
+                onElfDeleted: {
+                    // Its stream and the files beside its messages go with it.
+                    let deletedElfIdentifier = elfSettingsRequest.elfIdentifier
+                    Task { await chatViewModel.removeStream(ofDeletedElfWithIdentifier: deletedElfIdentifier) }
+                    mainAppNavigation.open(.elf(ElfManager.mainElfIdentifier))
+                }
             )
         }
         .sheet(isPresented: Binding(
@@ -473,8 +460,8 @@ struct MainAppView: View {
         // An elf deleted in the hub or removed in Finder can't keep its page.
         .onReceive(elfManager.$elfs) { rosterElfs in
             mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))
-            // …and its chat becomes one of the main elf's.
-            chatViewModel.detachChatsOfElfsThatAreGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))
+            // …and its loaded stream is let go.
+            chatViewModel.forgetStreamsOfElfsThatAreGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))
         }
         // Folders added or removed in Finder show up when elfhub comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -568,93 +555,28 @@ struct MainAppView: View {
         }
     }
 
-    /// Top: New chat and your Elfs (the main Elf first). Below: the main
-    /// Elf's chat history, folded up until you open it. Then the tutorial
-    /// (while it runs) and the menu.
+    /// Your Elfs (the main Elf first), then the tutorial (while it runs)
+    /// and the menu.
     @ViewBuilder
     private var mainSidebarContent: some View {
-        SidebarRowButton(isSelected: false, action: {
-            chatViewModel.startNewConversation()
-            // A new chat is the newest, so Recents is enough to show it.
-            isSearchingChats = false
-            isShowingAllChats = false
-            mainAppNavigation.open(.chat)
-        }) { rowState in
-            HStack(spacing: 8) {
-                Image(systemName: "square.and.pencil")
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .frame(width: 16)
-                    .foregroundColor(rowState.iconColor)
-                Text("New chat")
-                    .font(DS.Typography.interface(size: 13, weight: .medium))
-                Spacer()
-            }
-        }
-        .help("Start a new chat with your main Elf")
-        .disabled(chatViewModel.isResponding)
-        .padding(.horizontal, 10)
-
-        SidebarRowButton(isSelected: false, action: {
-            isSearchingChats = true
-            isShowingAllChats = true
-            isChatsSidebarSectionExpanded = true
-        }) { rowState in
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .frame(width: 16)
-                    .foregroundColor(rowState.iconColor)
-                Text("Search chats")
-                    .font(DS.Typography.interface(size: 13, weight: .medium))
-                Spacer()
-            }
-        }
-        .help("Search every chat with your main Elf")
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-
         ElfsSidebarSection(
             elfManager: elfManager,
             companionManager: companionManager,
             elfTaskScheduler: companionManager.elfTaskScheduler,
             selectedElfIdentifier: selectedElfIdentifier.flatMap { $0 == ElfManager.mainElfIdentifier ? nil : $0 },
-            // The main Elf's row stands for its chat and its overview; when
-            // the open chat is listed below, its own row is the selection.
+            // The main Elf's row stands for its stream and its overview.
             isMainElfSelected: selectedElfIdentifier == ElfManager.mainElfIdentifier
-                || (mainAppNavigation.selectedSection == .chat && !isActiveChatListedInSidebar),
+                || mainAppNavigation.selectedSection == .chat,
             onOpenElf: { elfIdentifier, elfPageTab in openElfPage(elfIdentifier, on: elfPageTab) },
             onOpenMainElfChat: {
-                chatViewModel.showMostRecentMainChat()
+                chatViewModel.showMainChat()
                 mainAppNavigation.open(.chat)
             },
             onOpenSettings: { elfIdentifier in elfSettingsRequest = ElfSettingsRequest(elfIdentifier: elfIdentifier) }
         )
         .padding(.bottom, 12)
 
-        // Recents (the newest few chats), or every chat while "All chats" or
-        // "Search chats" is open. It scrolls and takes the space down to the
-        // menu; folded, it's just its header and the menu stays at the bottom.
-        ChatConversationSidebarList(
-            viewModel: chatViewModel,
-            isExpanded: $isChatsSidebarSectionExpanded,
-            isChatShowing: mainAppNavigation.selectedSection == .chat,
-            isShowingAllChats: isShowingAllChats,
-            focusesSearchField: isSearchingChats,
-            onShowAllChats: {
-                isSearchingChats = false
-                isShowingAllChats = true
-            },
-            onShowFewerChats: {
-                isSearchingChats = false
-                isShowingAllChats = false
-            },
-            onShowChat: { mainAppNavigation.open(.chat) }
-        )
-        .frame(maxHeight: isChatsSidebarSectionExpanded ? .infinity : nil, alignment: .top)
-
-        if !isChatsSidebarSectionExpanded {
-            Spacer(minLength: 12)
-        }
+        Spacer(minLength: 12)
 
         if guidedTutorialController.isActive {
             sidebarRow(
@@ -848,11 +770,7 @@ struct MainAppView: View {
                     elfIdentifier: elfIdentifier,
                     selectedTab: elfPageTabBinding(forElfIdentifier: elfIdentifier),
                     onOpenElf: { openedElfIdentifier in mainAppNavigation.open(.elf(openedElfIdentifier)) },
-                    onOpenSettings: { elfSettingsRequest = ElfSettingsRequest(elfIdentifier: elfIdentifier) },
-                    onStartNewChat: {
-                        chatViewModel.startNewConversation()
-                        mainAppNavigation.open(.chat)
-                    }
+                    onOpenSettings: { elfSettingsRequest = ElfSettingsRequest(elfIdentifier: elfIdentifier) }
                 )
                 .id(elfIdentifier)
             case let .settings(settingsCategory):
@@ -868,7 +786,6 @@ struct MainAppView: View {
     private var chatView: some View {
         TextChatView(
             viewModel: chatViewModel,
-            showsRecentChatsMenu: false,
             onOpenModelSettings: companionManager.isLanguageModelReady
                 ? nil
                 : { mainAppNavigation.open(.settings(.models)) },

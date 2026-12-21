@@ -44,7 +44,6 @@ struct GuidedTutorialPane: View {
                     .frame(height: 1)
                 TextChatView(
                     viewModel: chatViewModel,
-                    showsRecentChatsMenu: false,
                     onOpenModelSettings: companionManager.isLanguageModelReady
                         ? nil
                         : { onSelectSection(.settings(.models)) },

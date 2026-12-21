@@ -60,19 +60,26 @@ protocol LessonReplayWindowPresenting: AnyObject {
 /// A reply that used a kept lesson through the `lesson` tool.
 enum ReplyLessonLink: Equatable {
     /// It replayed the lesson: its card opens under the reply.
-    case replaying(SavedLesson, conversationIdentifier: UUID)
+    case replaying(SavedLesson, conversationIdentifier: UUID, lessonReplyIdentifier: UUID)
     /// It built on the lesson: "Play the original" under the reply.
-    case playTheOriginal(SavedLesson, conversationIdentifier: UUID)
+    case playTheOriginal(SavedLesson, conversationIdentifier: UUID, lessonReplyIdentifier: UUID)
 
     var lesson: SavedLesson {
         switch self {
-        case let .replaying(lesson, _), let .playTheOriginal(lesson, _): return lesson
+        case let .replaying(lesson, _, _), let .playTheOriginal(lesson, _, _): return lesson
         }
     }
 
     var conversationIdentifier: UUID {
         switch self {
-        case let .replaying(_, conversationIdentifier), let .playTheOriginal(_, conversationIdentifier): return conversationIdentifier
+        case let .replaying(_, conversationIdentifier, _), let .playTheOriginal(_, conversationIdentifier, _): return conversationIdentifier
+        }
+    }
+
+    /// The reply the lesson is kept on (its files are beside it).
+    var lessonReplyIdentifier: UUID {
+        switch self {
+        case let .replaying(_, _, lessonReplyIdentifier), let .playTheOriginal(_, _, lessonReplyIdentifier): return lessonReplyIdentifier
         }
     }
 }
@@ -219,13 +226,18 @@ extension TextChatViewModel {
         }()
         keptLessonFiles = SavedLessonKeeper.KeptLessonFiles(lesson: lessonToKeep, fileDataByName: keptLessonFiles.fileDataByName)
 
-        // The chat may have been deleted (alone, or with Delete all chats)
-        // before the press or while the lesson was made. Every chat with a
-        // reply is in the store, Save chats on or off, so a chat that isn't
-        // there is gone: keeping it would save it back.
+        // The reply may have been deleted (alone, or with its Elf's history)
+        // before the press or while the lesson was made: keeping it would
+        // save it back. A reply is in its stream's loaded window for as long
+        // as it exists this launch.
         let conversationIdentifier = lessonMaterial.conversationIdentifier
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else {
+            forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
+            tellWhyItWasntKept(.chatDeleted)
+            return
+        }
         func replyStillExists() -> Bool {
-            chatConversationStore.conversation(withIdentifier: conversationIdentifier)?
+            loadedStreamWindow(forStreamIdentifier: streamIdentifier)?
                 .messages.contains(where: { $0.id == replyIdentifier }) == true
         }
         guard replyStillExists() else {
@@ -253,13 +265,21 @@ extension TextChatViewModel {
                 : caps.maximumTotalSizeInBytes))
             return
         }
-        guard await chatConversationStore.saveLessonFilesOffTheMainActor(keptLessonFiles, conversationIdentifier: conversationIdentifier) else {
+        guard await chatConversationStore.saveLessonFilesOffTheMainActor(
+            keptLessonFiles,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        ) else {
             letItGo(.couldntSave)
             return
         }
         // The chat may have gone while the files were written.
         guard replyStillExists() else {
-            await chatConversationStore.deleteLessonFilesOffTheMainActor(lessonIdentifier: lessonToKeep.id, conversationIdentifier: conversationIdentifier)
+            await chatConversationStore.deleteLessonFilesOffTheMainActor(
+                lessonIdentifier: lessonToKeep.id,
+                replyIdentifier: replyIdentifier,
+                streamIdentifier: streamIdentifier
+            )
             forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
             tellWhyItWasntKept(.chatDeleted)
             return
@@ -292,17 +312,11 @@ extension TextChatViewModel {
         let lessonIdentifiersDroppedForTheTotal = Set(lessonsToDropForTheTotal.map(\.lesson.id))
         let remainingLessonsInMemory = storedLessons.filter { storedLesson in
             !lessonIdentifiersDroppedForTheTotal.contains(storedLesson.lesson.id)
-                && chatConversationStore.lessonIsKeptInMemory(
-                    lessonIdentifier: storedLesson.lesson.id,
-                    conversationIdentifier: storedLesson.conversationIdentifier
-                )
+                && lessonIsKeptInMemory(storedLesson)
         }
         let sizeFreedInMemoryForTheTotal = lessonsToDropForTheTotal
             .filter { droppedLesson in
-                chatConversationStore.lessonIsKeptInMemory(
-                    lessonIdentifier: droppedLesson.lesson.id,
-                    conversationIdentifier: droppedLesson.conversationIdentifier
-                )
+                lessonIsKeptInMemory(droppedLesson)
             }
             .reduce(Int64(0)) { $0 + $1.lesson.sizeInBytes }
         var memoryCaps = caps
@@ -323,21 +337,31 @@ extension TextChatViewModel {
         for lessonToDrop in lessonsToDrop {
             let currentLesson = allKeptLessons().first { $0.replyIdentifier == lessonToDrop.replyIdentifier }?.lesson
             guard currentLesson?.id == lessonToDrop.lesson.id, currentLesson?.isPinned == false else { continue }
+            guard let streamIdentifier = streamIdentifier(forConversationIdentifier: lessonToDrop.conversationIdentifier) else { continue }
             await chatConversationStore.deleteLessonFilesOffTheMainActor(
                 lessonIdentifier: lessonToDrop.lesson.id,
-                conversationIdentifier: lessonToDrop.conversationIdentifier
+                replyIdentifier: lessonToDrop.replyIdentifier,
+                streamIdentifier: streamIdentifier
             )
-            changeConversationInPlace(withIdentifier: lessonToDrop.conversationIdentifier) { conversation in
+            updateConversation(withIdentifier: lessonToDrop.conversationIdentifier, savingToDisk: true) { conversation in
                 conversation.recordKeptLesson(nil, assistantMessageIdentifier: lessonToDrop.replyIdentifier)
             }
         }
     }
 
-    /// Every kept lesson in every chat, the chat on screen as it is now.
+    private func lessonIsKeptInMemory(_ storedLesson: SavedLessonCatalogEntry) -> Bool {
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: storedLesson.conversationIdentifier) else { return false }
+        return chatConversationStore.lessonIsKeptInMemory(
+            lessonIdentifier: storedLesson.lesson.id,
+            replyIdentifier: storedLesson.replyIdentifier,
+            streamIdentifier: streamIdentifier
+        )
+    }
+
+    /// Every kept lesson in the streams loaded this launch (the one on screen as it is now). Lessons on replies not
+    /// loaded yet aren't listed until their page is.
     private func allKeptLessons() -> [SavedLessonCatalogEntry] {
-        var conversations = chatConversationStore.conversations.filter { $0.id != activeConversation.id }
-        conversations.append(activeConversation)
-        return conversations.flatMap { conversation in
+        loadedStreamWindows.flatMap { conversation in
             conversation.messages.compactMap { message in
                 message.keptLesson.map { keptLesson in
                     SavedLessonCatalogEntry(conversationIdentifier: conversation.id, replyIdentifier: message.id, lesson: keptLesson)
@@ -346,22 +370,18 @@ extension TextChatViewModel {
         }
     }
 
-    /// The lessons kept in the chats of the Elf answering a turn: a side
-    /// Elf's own chat, or the main Elf's chats. A deleted chat's are gone.
+    /// The lessons kept in the stream of the Elf answering a turn. A deleted reply's are gone.
     func lessonCatalog(forSpeakingElfIdentifier speakingElfIdentifier: String) -> [SavedLessonCatalogEntry] {
-        let conversationIdentifiersOfTheElf = Set(chatConversationStore.conversations.filter { conversation in
-            (conversation.elfIdentifier ?? ElfManager.mainElfIdentifier) == speakingElfIdentifier
-        }.map(\.id))
-        return allKeptLessons().filter { conversationIdentifiersOfTheElf.contains($0.conversationIdentifier) }
+        let streamConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: speakingElfIdentifier)
+        return allKeptLessons().filter { $0.conversationIdentifier == streamConversationIdentifier }
     }
 
-    /// Pin or unpin the lesson kept on a reply of the chat on screen; the
-    /// chat keeps its place in the list.
+    /// Pin or unpin the lesson kept on a reply of the stream on screen.
     func setLessonPinned(_ isPinned: Bool, forReplyWithIdentifier replyIdentifier: UUID) {
         guard var keptLesson = activeConversation.messages.first(where: { $0.id == replyIdentifier })?.keptLesson,
               keptLesson.isPinned != isPinned else { return }
         keptLesson.isPinned = isPinned
-        changeConversationInPlace(withIdentifier: activeConversation.id) { conversation in
+        updateConversation(withIdentifier: activeConversation.id, savingToDisk: true) { conversation in
             conversation.recordKeptLesson(keptLesson, assistantMessageIdentifier: replyIdentifier)
         }
     }
@@ -369,29 +389,41 @@ extension TextChatViewModel {
     /// Removes a kept lesson from its reply and this Mac; the reply stays.
     func removeLesson(forReplyWithIdentifier replyIdentifier: UUID) {
         guard let keptLesson = activeConversation.messages.first(where: { $0.id == replyIdentifier })?.keptLesson else { return }
-        chatConversationStore.deleteLessonFiles(lessonIdentifier: keptLesson.id, conversationIdentifier: activeConversation.id)
+        chatConversationStore.deleteLessonFiles(
+            lessonIdentifier: keptLesson.id,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: activeConversation.streamIdentifier
+        )
         updateConversation(withIdentifier: activeConversation.id, savingToDisk: true) { conversation in
             conversation.recordKeptLesson(nil, assistantMessageIdentifier: replyIdentifier)
         }
         hideLessonReplay(forReplyWithIdentifier: replyIdentifier, card: .ownLesson)
     }
 
-    /// One of a kept lesson's files in the chat on screen.
-    func lessonFileData(named fileName: String, of keptLesson: SavedLesson) -> Data? {
+    /// One of the files of the lesson kept on a reply of the stream on screen.
+    func lessonFileData(named fileName: String, of keptLesson: SavedLesson, replyIdentifier: UUID) -> Data? {
         chatConversationStore.lessonFileData(
             named: fileName,
             lessonIdentifier: keptLesson.id,
-            conversationIdentifier: activeConversation.id
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: activeConversation.streamIdentifier
         )
     }
 
-    /// What a replay card reads its lesson's files with: the chat on
-    /// screen's, or another chat's for a lesson a reply replayed or built on.
-    func lessonFileReader(for keptLesson: SavedLesson, inConversationWithIdentifier conversationIdentifier: UUID? = nil) -> LessonFileReading {
-        ChatLessonFileReader(
+    /// What a replay card reads its lesson's files with: the lesson on one of the stream on screen's replies, or one
+    /// on another stream's reply for a lesson a reply replayed or built on.
+    func lessonFileReader(
+        for keptLesson: SavedLesson,
+        replyIdentifier: UUID,
+        inConversationWithIdentifier conversationIdentifier: UUID? = nil
+    ) -> LessonFileReading {
+        let streamIdentifier = conversationIdentifier.flatMap(streamIdentifier(forConversationIdentifier:))
+            ?? activeConversation.streamIdentifier
+        return ChatLessonFileReader(
             chatConversationStore: chatConversationStore,
             lessonIdentifier: keptLesson.id,
-            conversationIdentifier: conversationIdentifier ?? activeConversation.id
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
         )
     }
 
@@ -432,19 +464,16 @@ extension TextChatViewModel {
     /// The same for a reply of any chat (the user may have opened another
     /// while the reply was being said).
     func lessonLink(forReplyWithIdentifier replyIdentifier: UUID, inConversationWithIdentifier replyConversationIdentifier: UUID) -> ReplyLessonLink? {
-        let replyConversation = replyConversationIdentifier == activeConversation.id
-            ? activeConversation
-            : chatConversationStore.conversation(withIdentifier: replyConversationIdentifier)
+        let replyConversation = loadedWindow(forConversationIdentifier: replyConversationIdentifier)
         guard let lessonUse = replyConversation?.messages.first(where: { $0.id == replyIdentifier })?.lessonUse else { return nil }
-        let lessonConversation = lessonUse.conversationIdentifier == activeConversation.id
-            ? activeConversation
-            : chatConversationStore.conversation(withIdentifier: lessonUse.conversationIdentifier)
-        guard let keptLesson = lessonConversation?.messages
-                .compactMap(\.keptLesson)
-                .first(where: { $0.id == lessonUse.lessonIdentifier }) else { return nil }
+        let lessonConversation = loadedWindow(forConversationIdentifier: lessonUse.conversationIdentifier)
+        guard let lessonReply = lessonConversation?.messages.first(where: { $0.keptLesson?.id == lessonUse.lessonIdentifier }),
+              let keptLesson = lessonReply.keptLesson else { return nil }
         switch lessonUse.mode {
-        case .replay: return .replaying(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier)
-        case .buildOn: return .playTheOriginal(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier)
+        case .replay:
+            return .replaying(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier, lessonReplyIdentifier: lessonReply.id)
+        case .buildOn:
+            return .playTheOriginal(keptLesson, conversationIdentifier: lessonUse.conversationIdentifier, lessonReplyIdentifier: lessonReply.id)
         }
     }
 
@@ -491,9 +520,7 @@ extension TextChatViewModel {
         ) else { return }
         if let lessonReplayWindowPresenter, !lessonReplayWindowPresenter.isShowingConversation(withIdentifier: conversationIdentifier) {
             guard !followedOutsideContent else { return }
-            let elfIdentifier = (activeConversation.id == conversationIdentifier
-                ? activeConversation
-                : chatConversationStore.conversation(withIdentifier: conversationIdentifier))?.elfIdentifier
+            let elfIdentifier = loadedWindow(forConversationIdentifier: conversationIdentifier)?.elfIdentifier
             lessonReplayWindowPresenter.bringMainWindowForward(onConversationWithIdentifier: conversationIdentifier, elfIdentifier: elfIdentifier)
         }
         lessonCardsWaitingToStartReplay.insert(lessonCardKey)
@@ -547,10 +574,7 @@ extension TextChatViewModel {
     /// The user's own words that led to the reply (a Services quote's lines
     /// left out), as the lesson's title.
     private func lessonTitle(forQuestionWithIdentifier questionIdentifier: UUID, in conversationIdentifier: UUID) -> String? {
-        let conversation = activeConversation.id == conversationIdentifier
-            ? activeConversation
-            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
-        guard let question = conversation?.messages.first(where: { $0.id == questionIdentifier }) else { return nil }
+        guard let question = loadedWindow(forConversationIdentifier: conversationIdentifier)?.messages.first(where: { $0.id == questionIdentifier }) else { return nil }
         let usersOwnWords = question.quotesOutsideText ? ServicesQuote.usersOwnWords(in: question.text) : question.text
         return SavedLessonIndex.title(fromUsersOwnWords: usersOwnWords)
     }
@@ -564,10 +588,14 @@ extension TextChatViewModel {
         }
     }
 
-    /// Every chat was deleted: nothing held is kept for any of them.
-    func dropAllLessonMaterial() {
-        lessonMaterialByReplyIdentifier = [:]
-        replyIdentifiersHoldingLessonMaterial = []
+    /// A reply was deleted: what it could have been kept with goes too.
+    func dropLessonMaterial(ofReplyWithIdentifier replyIdentifier: UUID) {
+        forgetLessonMaterial(ofReplyWithIdentifier: replyIdentifier)
+    }
+
+    /// A stream's loaded window by its conversation identifier.
+    private func loadedWindow(forConversationIdentifier conversationIdentifier: UUID) -> ChatConversation? {
+        streamIdentifier(forConversationIdentifier: conversationIdentifier).flatMap(loadedStreamWindow(forStreamIdentifier:))
     }
 
     private func forgetLessonMaterial(ofReplyWithIdentifier replyIdentifier: UUID) {
@@ -576,18 +604,20 @@ extension TextChatViewModel {
     }
 }
 
-/// A kept lesson's files in its chat's lesson folder (or in memory while
-/// "Save chats" is off), through the chat store.
+/// A kept lesson's files beside its reply in its stream's folder (or in
+/// memory while "Save chats" is off), through the chat store.
 struct ChatLessonFileReader: LessonFileReading {
     let chatConversationStore: ChatConversationStore
     let lessonIdentifier: UUID
-    let conversationIdentifier: UUID
+    let replyIdentifier: UUID
+    let streamIdentifier: String
 
     func lessonFileData(named fileName: String) -> Data? {
         chatConversationStore.lessonFileData(
             named: fileName,
             lessonIdentifier: lessonIdentifier,
-            conversationIdentifier: conversationIdentifier
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
         )
     }
 }

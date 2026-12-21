@@ -8,21 +8,24 @@
 //  reply streamed as text instead of spoken. Speaking still happens if the
 //  voice-output mode isn't Off.
 //
-//  Conversations are saved only on this Mac (ChatConversationStore) and hold
-//  push-to-talk turns too, so everything the user asked shows up here. The
-//  main window lists them in its sidebar (ChatConversationSidebarList); the
-//  compact chat window uses a recent-chats menu in its header.
+//  Every Elf has one stream of messages, saved only on this Mac
+//  (`ElfStreamLibrary`, one store per Elf) and holding push-to-talk turns
+//  too, so everything the user asked shows up here. The chat shows the loaded
+//  part of the selected Elf's stream (`ChatConversation`) and writes each
+//  question and reply into the stream of the Elf that answers.
 //
 
 import Combine
 import SwiftUI
+import os
 
 // MARK: - View Model
 
 @MainActor
 final class TextChatViewModel: ObservableObject {
-    /// The conversation on screen. Starts empty; it's saved once it has a message.
-    @Published private(set) var activeConversation = ChatConversation()
+    /// The loaded part of the stream on screen: the selected Elf's (or the tour's). Filled in as its newest page is read.
+    @Published private(set) var activeConversation = ChatConversation.stream(ofElf: ElfManager.mainElfIdentifier)
+    private var streamNoticeCancellable: AnyCancellable?
     @Published private(set) var isResponding = false
     /// The chat the reply now streaming (or the last one) answers in.
     private(set) var respondingConversationIdentifier: UUID?
@@ -166,18 +169,10 @@ final class TextChatViewModel: ObservableObject {
     @Published private(set) var pendingAttachments: [PendingChatAttachment] = []
     /// What the composer couldn't take, and why ("“x.mov” can't be read here…").
     @Published private(set) var attachmentIntakeNotice: String?
-    /// Files left waiting in the composer of chats not on screen: each chat
-    /// keeps its own, so a file meant for one never goes with another's
-    /// message. Memory only, like the composer's.
-    private var pendingAttachmentsWaitingByChat: [ComposerChatKey: [PendingChatAttachment]] = [:]
-
-    /// Which chat a composer's waiting files belong to: a side Elf's one chat,
-    /// the new (empty) main chat, or a saved chat.
-    private enum ComposerChatKey: Hashable {
-        case elfThread(String)
-        case newMainChat
-        case conversation(UUID)
-    }
+    /// Files left waiting in the composer of streams not on screen: each
+    /// stream keeps its own, so a file meant for one Elf never goes with
+    /// another's message. Memory only, like the composer's.
+    private var pendingAttachmentsWaitingByStreamIdentifier: [String: [PendingChatAttachment]] = [:]
     /// The elf picked for the next message, if any (else: by name, or main).
     @Published var composerElfSelection = ChatComposerElfSelection()
     /// Shown above the chat whose turn moved to a fallback model (or back),
@@ -193,45 +188,6 @@ final class TextChatViewModel: ObservableObject {
     /// Set when a message typed in the main elf's chat went to a side elf:
     /// the main window opens that elf's page, where the reply is.
     @Published var elfThreadToShowForTypedMessage: String?
-    /// The main elf's chat that was open before an elf's chat was shown, so
-    /// going back to the chat (or talking to main) continues it.
-    private var lastMainConversationIdentifier: UUID?
-    /// A saved chat the user opened themselves from the list: typing in it
-    /// continues it, however long it was quiet.
-    private var conversationReopenedByUserIdentifier: UUID?
-
-    /// Said at the top of a chat that started by itself because the last
-    /// one had been quiet for a while, with a way back to it.
-    struct QuietChatRestartNotice: Equatable {
-        let conversationIdentifier: UUID
-        let previousConversationIdentifier: UUID
-        let quietDuration: TimeInterval
-
-        var message: String {
-            let quietText = Duration.seconds(quietDuration).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1))
-            return String(
-                localized: "New chat — the last one had been quiet for \(quietText).",
-                comment: "Top of a chat that started after a quiet spell; how long."
-            )
-        }
-    }
-    @Published private(set) var quietChatRestartNotice: QuietChatRestartNotice?
-
-    var visibleQuietChatRestartNotice: QuietChatRestartNotice? {
-        guard let quietChatRestartNotice, quietChatRestartNotice.conversationIdentifier == activeConversation.id else { return nil }
-        return quietChatRestartNotice
-    }
-
-    func dismissQuietChatRestartNotice() {
-        quietChatRestartNotice = nil
-    }
-
-    /// Back to the chat that went quiet, to carry on there.
-    func returnToChatBeforeQuietRestart() {
-        guard let quietChatRestartNotice else { return }
-        self.quietChatRestartNotice = nil
-        openConversation(withIdentifier: quietChatRestartNotice.previousConversationIdentifier)
-    }
 
     /// Whether the chat on screen is a side elf's own ongoing chat.
     var isShowingElfThread: Bool {
@@ -302,6 +258,10 @@ final class TextChatViewModel: ObservableObject {
                 )
                 self?.waitingEffectApprovalCards = parkedTasks.compactMap(ElfEffectApprovalCard.parkedCard(for:)) + foregroundCards
             }
+        // A stream's notice (its file set aside, or kept in memory) shows above the chat.
+        streamNoticeCancellable = chatConversationStore.streamLibrary.$noticeByElfIdentifier
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+        loadNewestPage(ofStreamWithIdentifier: activeConversation.streamIdentifier)
     }
 
     var messages: [StoredChatMessage] {
@@ -338,9 +298,9 @@ final class TextChatViewModel: ObservableObject {
         return String(localized: "What can \(elfName) help with?", comment: "Heading of an empty chat; the Elf's name.")
     }
 
-    /// The chat's title: "Chat with Tom" for an elf's own chat.
+    /// The chat's title: "Chat with Tom" for a side Elf's stream, the main Elf's name for its own.
     var chatTitle: String {
-        guard let elfIdentifier = activeConversation.elfIdentifier else { return activeConversation.displayTitle }
+        guard let elfIdentifier = activeConversation.elfIdentifier else { return elfName(forIdentifier: ElfManager.mainElfIdentifier) }
         let elfName = elfName(forIdentifier: elfIdentifier)
         return String(localized: "Chat with \(elfName)", comment: "Title of a side Elf's own chat; the Elf's name.")
     }
@@ -351,75 +311,140 @@ final class TextChatViewModel: ObservableObject {
         return String(localized: "Message \(elfName)…", comment: "Chat composer placeholder; the Elf's name.")
     }
 
-    /// The main elf's chats (and those of elfs since deleted) — the
-    /// sidebar's list and the compact window's menu.
-    var mainConversations: [ChatConversation] {
-        chatConversationStore.mainConversations(existingElfIdentifiers: Set(companionManager.elfManager.elfs.map(\.id)))
+    // MARK: Streams
+
+    /// The Elf whose stream is on screen (the main Elf's until another is chosen; the tour's stream doesn't change it).
+    @Published private(set) var selectedElfIdentifier: String = ElfManager.mainElfIdentifier
+    /// The streams loaded this launch other than the one on screen, by stream identifier (an Elf's, or the tour's).
+    private var streamWindowsByStreamIdentifier: [String: ChatConversation] = [:]
+    /// The question and replies of the turn under way in each stream (more than one after a restart on the fallback
+    /// model), so the turn's safety mark lands on all of them.
+    private var turnExchangesByConversationIdentifier: [UUID: [RecordedExchange]] = [:]
+    /// Messages changed in memory only (a reply streaming, a screen step) and not yet written to their stream.
+    private var unsavedMessageIdentifiers: Set<UUID> = []
+    /// Marks asked of each stream and not written yet: until they are, a session read from the store can't lower the
+    /// window's mark.
+    private var unwrittenMarkCountByStreamIdentifier: [String: Int] = [:]
+    /// An earlier page is on its way, so a second scroll to the top doesn't ask for the same one.
+    private var isLoadingEarlierPage = false
+    /// A message the user asked to see (a search result): the chat scrolls to it.
+    @Published private(set) var revealedMessageIdentifier: UUID?
+
+    var streamLibrary: ElfStreamLibrary { chatConversationStore.streamLibrary }
+
+    /// The loaded part of the stream on screen, as the store has it.
+    var loadedRecords: [ElfStreamMessageRecord] { activeConversation.loadedRecords }
+
+    /// The one-line notice about the stream on screen (its file was set aside, or a newer elfhub made it), if any.
+    var streamNotice: String? {
+        streamLibrary.noticeByElfIdentifier[activeConversation.streamIdentifier]?.message
     }
 
-    // MARK: Conversations
-
-    /// Starts a fresh conversation; the model forgets the previous one.
-    func startNewConversation() {
-        guard !isResponding else { return }
-        let previousConversation = activeConversation
-        activeConversation = ChatConversation()
-        movePendingAttachments(from: previousConversation, to: activeConversation)
-        lastMainConversationIdentifier = nil
-        conversationReopenedByUserIdentifier = nil
-        companionManager.companionTurnPipeline.clearConversationHistory()
+    /// A turn is under way in some stream (typed or spoken).
+    var isAnyTurnUnderWay: Bool {
+        isResponding || !turnExchangesByConversationIdentifier.isEmpty
     }
 
-    /// Shows a side elf's one ongoing chat (empty until the first message).
-    /// The main elf's history stays as it is: its chat is still where
-    /// talking to main goes.
-    func openElfThread(forElfIdentifier elfIdentifier: String) {
-        guard activeConversation.elfIdentifier != elfIdentifier else { return }
-        if activeConversation.elfIdentifier == nil, !activeConversation.messages.isEmpty {
-            lastMainConversationIdentifier = activeConversation.id
+    /// The stream a conversation identifier stands for: a loaded one, an Elf's on the roster, or the tour's; nil when
+    /// none matches.
+    func streamIdentifier(forConversationIdentifier conversationIdentifier: UUID) -> String? {
+        if activeConversation.id == conversationIdentifier { return activeConversation.streamIdentifier }
+        if let loadedWindow = streamWindowsByStreamIdentifier.values.first(where: { $0.id == conversationIdentifier }) {
+            return loadedWindow.streamIdentifier
         }
-        let previousConversation = activeConversation
-        activeConversation = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
-            ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
-        movePendingAttachments(from: previousConversation, to: activeConversation)
-        composerElfSelection = ChatComposerElfSelection()
+        let knownStreamIdentifiers = [ElfManager.mainElfIdentifier, ElfStreamLibrary.guidedTourStreamIdentifier]
+            + companionManager.elfManager.elfs.map(\.id)
+        return knownStreamIdentifiers.first { ElfStreamLibrary.conversationIdentifier(forElf: $0) == conversationIdentifier }
     }
 
-    /// An elf was deleted (or its folder removed): its chat becomes an
-    /// ordinary chat of the main elf's, also when it's on screen.
-    func detachChatsOfElfsThatAreGone(existingElfIdentifiers: Set<String>) {
-        chatConversationStore.detachElfThreads(ofElfsNotIn: existingElfIdentifiers)
-        if let activeElfIdentifier = activeConversation.elfIdentifier,
-           existingElfIdentifiers.contains(ElfManager.mainElfIdentifier),
-           !existingElfIdentifiers.contains(activeElfIdentifier) {
-            activeConversation.elfIdentifier = nil
+    /// Every stream loaded this launch, the one on screen first.
+    var loadedStreamWindows: [ChatConversation] {
+        [activeConversation] + Array(streamWindowsByStreamIdentifier.values)
+    }
+
+    /// A stream's window when it is loaded (on screen or earlier this launch).
+    func loadedStreamWindow(forStreamIdentifier streamIdentifier: String) -> ChatConversation? {
+        activeConversation.streamIdentifier == streamIdentifier ? activeConversation : streamWindowsByStreamIdentifier[streamIdentifier]
+    }
+
+    /// A stream's window: loaded already, or new (and its newest page asked for).
+    private func streamWindow(forStreamIdentifier streamIdentifier: String) -> ChatConversation {
+        if let loadedWindow = loadedStreamWindow(forStreamIdentifier: streamIdentifier) { return loadedWindow }
+        let newWindow = streamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier
+            ? ChatConversation(streamIdentifier: streamIdentifier, elfIdentifier: nil)
+            : ChatConversation.stream(ofElf: streamIdentifier)
+        streamWindowsByStreamIdentifier[streamIdentifier] = newWindow
+        loadNewestPage(ofStreamWithIdentifier: streamIdentifier)
+        return streamWindowsByStreamIdentifier[streamIdentifier] ?? newWindow
+    }
+
+    /// Changes a loaded window without writing anything to its stream (what the store just said about it).
+    private func changeWindow(ofStreamWithIdentifier streamIdentifier: String, change: (inout ChatConversation) -> Void) {
+        if activeConversation.streamIdentifier == streamIdentifier {
+            change(&activeConversation)
+        } else if var loadedWindow = streamWindowsByStreamIdentifier[streamIdentifier] {
+            change(&loadedWindow)
+            streamWindowsByStreamIdentifier[streamIdentifier] = loadedWindow
         }
     }
 
-    /// Back to the main elf's chat after an elf's page: the one that was
-    /// open, else a new one.
+    /// Shows an Elf's stream; what the user types then goes to that Elf.
+    func selectElf(withIdentifier elfIdentifier: String) {
+        showStream(withIdentifier: elfIdentifier)
+        if elfIdentifier != ElfManager.mainElfIdentifier {
+            composerElfSelection = ChatComposerElfSelection()
+        }
+    }
+
+    /// Back to the main Elf's stream.
     func showMainChat() {
-        guard isShowingElfThread else { return }
-        // The main elf's history wasn't touched while the elf's chat was
-        // on screen, so it still matches this chat.
-        let previousConversation = activeConversation
-        activeConversation = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
-            ?? ChatConversation()
-        movePendingAttachments(from: previousConversation, to: activeConversation)
+        selectElf(withIdentifier: ElfManager.mainElfIdentifier)
     }
 
-    /// Clicking the main Elf: the chat you had with it most recently. The
-    /// chat already open stays if it's one of main's with messages; else the
-    /// newest saved one; else a new chat.
-    func showMostRecentMainChat() {
-        guard !isResponding else { return }
-        if activeConversation.elfIdentifier == nil, !activeConversation.messages.isEmpty { return }
-        if let mostRecentMainConversation = mainConversations.max(by: { $0.updatedAt < $1.updatedAt }) {
-            // Not picked from the list: after a quiet spell, the next
-            // question still starts a new chat.
-            openConversation(withIdentifier: mostRecentMainConversation.id, isChosenByUser: false)
-        } else {
-            showMainChat()
+    private func showStream(withIdentifier streamIdentifier: String) {
+        guard activeConversation.streamIdentifier != streamIdentifier else { return }
+        let previousConversation = activeConversation
+        let nextConversation = streamWindow(forStreamIdentifier: streamIdentifier)
+        streamWindowsByStreamIdentifier[previousConversation.streamIdentifier] = previousConversation
+        streamWindowsByStreamIdentifier[streamIdentifier] = nil
+        activeConversation = nextConversation
+        if streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier {
+            selectedElfIdentifier = streamIdentifier
+        }
+        movePendingAttachments(from: previousConversation, to: nextConversation)
+        revealedMessageIdentifier = nil
+    }
+
+    /// Elfs deleted or removed in Finder: their loaded streams are let go (their files stay until the Elf is deleted
+    /// in elfhub, `removeStream(ofDeletedElfWithIdentifier:)`), and the main Elf's comes on screen in place of theirs.
+    func forgetStreamsOfElfsThatAreGone(existingElfIdentifiers: Set<String>) {
+        // A roster read while the folder is unreadable lists nobody: nothing is let go then.
+        guard existingElfIdentifiers.contains(ElfManager.mainElfIdentifier) else { return }
+        let streamStillHasItsElf: (String) -> Bool = { streamIdentifier in
+            existingElfIdentifiers.contains(streamIdentifier) || streamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier
+        }
+        streamWindowsByStreamIdentifier = streamWindowsByStreamIdentifier.filter { streamStillHasItsElf($0.key) }
+        pendingAttachmentsWaitingByStreamIdentifier = pendingAttachmentsWaitingByStreamIdentifier.filter { streamStillHasItsElf($0.key) }
+        guard !streamStillHasItsElf(activeConversation.streamIdentifier) else { return }
+        activeConversation = streamWindow(forStreamIdentifier: ElfManager.mainElfIdentifier)
+        streamWindowsByStreamIdentifier[ElfManager.mainElfIdentifier] = nil
+        selectedElfIdentifier = ElfManager.mainElfIdentifier
+        pendingAttachments = pendingAttachmentsWaitingByStreamIdentifier.removeValue(forKey: ElfManager.mainElfIdentifier) ?? []
+        attachmentIntakeNotice = nil
+    }
+
+    /// An Elf was deleted in elfhub: its stream and the files beside its messages go too.
+    func removeStream(ofDeletedElfWithIdentifier elfIdentifier: String) async {
+        guard elfIdentifier != ElfManager.mainElfIdentifier else { return }
+        streamWindowsByStreamIdentifier[elfIdentifier] = nil
+        pendingAttachmentsWaitingByStreamIdentifier[elfIdentifier] = nil
+        dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: elfIdentifier))
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: nil, inStream: elfIdentifier)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: nil, inStream: elfIdentifier)
+        do {
+            try await streamLibrary.removeStream(forElf: elfIdentifier)
+        } catch {
+            companionLogger.error("A deleted Elf's stream couldn't be removed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -427,56 +452,103 @@ final class TextChatViewModel: ObservableObject {
         companionManager.elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name ?? elfIdentifier
     }
 
-    /// Reopens a saved conversation and gives the model its recent exchanges.
-    /// `isChosenByUser`: picked from the chat list, so typing there
-    /// continues it even after a long quiet spell.
-    func openConversation(withIdentifier conversationIdentifier: UUID, isChosenByUser: Bool = true) {
-        guard !isResponding,
-              let savedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) else { return }
-        // An elf's chat opens on its page instead.
-        if let elfIdentifier = savedConversation.elfIdentifier, companionManager.elfManager.elf(withIdentifier: elfIdentifier) != nil {
-            openElfThread(forElfIdentifier: elfIdentifier)
-            return
-        }
-        let previousConversation = activeConversation
-        activeConversation = savedConversation
-        movePendingAttachments(from: previousConversation, to: activeConversation)
-        lastMainConversationIdentifier = savedConversation.id
-        conversationReopenedByUserIdentifier = isChosenByUser ? savedConversation.id : nil
-        companionManager.companionTurnPipeline.replaceConversationHistory(
-            with: savedConversation.historyTurns(
-                maximumTurnCount: CompanionTurnPipeline.maximumHistoryTurns,
-                elfNameForIdentifier: { [companionManager] elfIdentifier in
-                    companionManager.elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name
-                }
-            )
-        )
-    }
+    // MARK: Loading
 
-    /// The tour's own chat on screen: the saved one while it still exists,
-    /// else a new, empty chat. Nil while a reply streams (a chat can't be
-    /// switched then), or when the chat on screen afterwards isn't a new,
-    /// empty one — so the tour never takes the user's chat for its own.
-    func openTourConversation(savedTourConversationIdentifier: UUID?) -> UUID? {
-        guard !isResponding else { return nil }
-        if let savedTourConversationIdentifier,
-           chatConversationStore.conversation(withIdentifier: savedTourConversationIdentifier) != nil {
-            openConversation(withIdentifier: savedTourConversationIdentifier, isChosenByUser: true)
-            if activeConversation.id == savedTourConversationIdentifier {
-                return savedTourConversationIdentifier
+    private func loadNewestPage(ofStreamWithIdentifier streamIdentifier: String) {
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in window.hasAskedForNewestPage = true }
+        let pageSize = ElfStreamLibrary.pageSize
+        guard let pageReading = try? streamLibrary.schedule(onStreamOf: streamIdentifier, { store in
+            (try await store.newestMessages(limit: pageSize), try await store.currentSession())
+        }) else { return }
+        Task { [weak self] in
+            do {
+                let (pageRecords, currentSession) = try await pageReading.value
+                self?.changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+                    window.mergeNewestPage(pageRecords, pageSize: pageSize)
+                }
+                self?.applyCurrentSession(currentSession, toStreamWithIdentifier: streamIdentifier)
+            } catch {
+                companionLogger.error("An Elf's stream couldn't be read: \(error.localizedDescription, privacy: .public)")
             }
         }
-        let conversationIdentifierBeforeOpening = activeConversation.id
-        startNewConversation()
-        guard activeConversation.id != conversationIdentifierBeforeOpening,
-              activeConversation.messages.isEmpty else { return nil }
+    }
+
+    /// The page before the first loaded message of the stream on screen (the user scrolled to the top).
+    func loadOlderPage() async {
+        let streamIdentifier = activeConversation.streamIdentifier
+        guard !isLoadingEarlierPage,
+              activeConversation.hasEarlierMessages,
+              let firstLoadedSequence = activeConversation.firstLoadedSequence else { return }
+        isLoadingEarlierPage = true
+        defer { isLoadingEarlierPage = false }
+        let pageSize = ElfStreamLibrary.pageSize
+        guard let pageRecords = try? await streamLibrary.perform(onStreamOf: streamIdentifier, { store in
+            try await store.messages(beforeSequence: firstLoadedSequence, limit: pageSize)
+        }) else { return }
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+            window.mergeEarlierPage(pageRecords, pageSize: pageSize)
+        }
+    }
+
+    /// Shows a message of an Elf's stream (a search result): that Elf's stream comes on screen, loaded back to the
+    /// message so the window stays one unbroken stretch, and the chat scrolls to it.
+    func reveal(messageIdentifier: UUID, inElf elfIdentifier: String) async {
+        selectElf(withIdentifier: elfIdentifier)
+        await streamLibrary.waitForQueuedSteps(ofElf: elfIdentifier)
+        if loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.messages.contains(where: { $0.id == messageIdentifier }) == true {
+            revealedMessageIdentifier = messageIdentifier
+            return
+        }
+        let neighbourCount = 10
+        guard let surroundingRecords = try? await streamLibrary.perform(onStreamOf: elfIdentifier, { store in
+            try await store.messages(around: messageIdentifier, radius: neighbourCount)
+        }), let firstSurroundingSequence = surroundingRecords.first?.sequence else { return }
+        let firstLoadedSequence = loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.firstLoadedSequence
+        var recordsToLoad = surroundingRecords
+        if let firstLoadedSequence, firstLoadedSequence > firstSurroundingSequence {
+            // Sequences are never reused, so at most this many rows lie between: one read fills the gap.
+            let rowCountBetween = Int(firstLoadedSequence - firstSurroundingSequence)
+            recordsToLoad = (try? await streamLibrary.perform(onStreamOf: elfIdentifier, { store in
+                try await store.messages(beforeSequence: firstLoadedSequence, limit: rowCountBetween)
+            })) ?? surroundingRecords
+        }
+        changeWindow(ofStreamWithIdentifier: elfIdentifier) { window in
+            window.mergeEarlierPage(recordsToLoad, pageSize: recordsToLoad.count)
+            // Whether anything lies before is asked of the store again at the top.
+            window.hasEarlierMessages = true
+        }
+        revealedMessageIdentifier = messageIdentifier
+    }
+
+    /// The store's current session as just read: its mark replaces the window's, unless a mark asked for since hasn't
+    /// been written yet (then the window keeps it).
+    private func applyCurrentSession(_ currentSession: ElfStreamSession, toStreamWithIdentifier streamIdentifier: String) {
+        let marksStillUnwritten = (unwrittenMarkCountByStreamIdentifier[streamIdentifier] ?? 0) > 0
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+            window.currentSessionIdentifier = currentSession.identifier
+            if marksStillUnwritten {
+                window.hasReadOutsideContent = window.hasReadOutsideContent || currentSession.hasReadOutsideContent
+                window.outsideContentKindsRead.formUnion(currentSession.outsideContentKindsRead)
+            } else {
+                window.hasReadOutsideContent = currentSession.hasReadOutsideContent
+                window.outsideContentKindsRead = currentSession.outsideContentKindsRead
+            }
+        }
+    }
+
+    // MARK: The guided tour's stream
+
+    /// The tour's own stream on screen (in memory only, never an Elf's). Nil while a reply streams (the chat can't be
+    /// switched then).
+    func openTourConversation() -> UUID? {
+        guard !isResponding else { return nil }
+        showStream(withIdentifier: ElfStreamLibrary.guidedTourStreamIdentifier)
         return activeConversation.id
     }
 
-    /// After the tour: back to the chat from before (a new one when it was
-    /// never saved or is gone), once a reply still streaming has saved
-    /// itself — and only while the tour's chat is still the one on screen,
-    /// so a chat the user moved to meanwhile stays.
+    /// After the tour: back to the stream from before (the selected Elf's when that one is unknown), once a reply still
+    /// streaming has saved itself — and only while the tour's stream is still the one on screen, so a stream the user
+    /// moved to meanwhile stays.
     func returnFromTheTourConversation(_ tourConversationIdentifier: UUID?, to earlierConversationIdentifier: UUID?) async {
         for await isStillResponding in $isResponding.values where !isStillResponding {
             break
@@ -484,58 +556,99 @@ final class TextChatViewModel: ObservableObject {
         guard !Task.isCancelled,
               let tourConversationIdentifier,
               activeConversation.id == tourConversationIdentifier else { return }
-        if let earlierConversationIdentifier,
-           chatConversationStore.conversation(withIdentifier: earlierConversationIdentifier) != nil {
-            openConversation(withIdentifier: earlierConversationIdentifier, isChosenByUser: false)
-        } else {
-            startNewConversation()
-        }
+        let earlierStreamIdentifier = earlierConversationIdentifier
+            .flatMap(streamIdentifier(forConversationIdentifier:))
+            .flatMap { $0 == ElfStreamLibrary.guidedTourStreamIdentifier ? nil : $0 }
+        showStream(withIdentifier: earlierStreamIdentifier ?? selectedElfIdentifier)
     }
 
-    func deleteConversation(withIdentifier conversationIdentifier: UUID) {
-        guard !(isResponding && activeConversation.id == conversationIdentifier) else { return }
-        chatConversationStore.deleteConversation(withIdentifier: conversationIdentifier)
-        dropLessonMaterial(ofConversationWithIdentifier: conversationIdentifier)
-        pendingAttachmentsWaitingByChat[.conversation(conversationIdentifier)] = nil
-        if activeConversation.id == conversationIdentifier {
-            startNewConversation()
+    // MARK: Deleting and clearing
+
+    /// Deletes one message of the stream on screen, with its files. Never one of a turn still under way. False when
+    /// nothing was deleted.
+    @discardableResult
+    func deleteMessage(identifier messageIdentifier: UUID) async -> Bool {
+        let streamIdentifier = activeConversation.streamIdentifier
+        let messagesOfTurnsUnderWay = turnExchangesByConversationIdentifier.values.flatMap { turnExchanges in
+            turnExchanges.flatMap { [$0.userMessageIdentifier, $0.assistantMessageIdentifier] }
         }
+        guard !messagesOfTurnsUnderWay.contains(messageIdentifier) else { return false }
+        do {
+            try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
+                try await store.deleteMessage(identifier: messageIdentifier)
+            }
+        } catch {
+            companionLogger.error("A message couldn't be deleted: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+            window.messages.removeAll { $0.id == messageIdentifier }
+            window.placeByMessageIdentifier[messageIdentifier] = nil
+        }
+        unsavedMessageIdentifiers.remove(messageIdentifier)
+        dropLessonMaterial(ofReplyWithIdentifier: messageIdentifier)
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: [messageIdentifier], inStream: streamIdentifier)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: [messageIdentifier], inStream: streamIdentifier)
+        chatConversationStore.forgetScreenshotFileChecks()
+        return true
     }
 
-    /// Settings › Delete all chats: every chat goes, the held lesson
-    /// material with them, and the chat on screen starts afresh, so nothing
-    /// from a deleted chat can save it back.
-    func deleteAllConversations() {
-        chatConversationStore.deleteAllConversations()
-        dropAllLessonMaterial()
-        // Files waiting in the composers of deleted chats go with them.
-        pendingAttachmentsWaitingByChat = pendingAttachmentsWaitingByChat.filter { composerChatKey, _ in
-            if case .conversation = composerChatKey { return false }
-            return true
+    /// Clears an Elf's history: all of it, or what's older than a date. Refused while a turn is under way, which could
+    /// still be writing files into the folders a clear empties. False when nothing was cleared.
+    @discardableResult
+    func clearHistory(ofElf elfIdentifier: String, olderThan cutoffDate: Date?) async -> Bool {
+        guard !isAnyTurnUnderWay else { return false }
+        do {
+            try await streamLibrary.perform(onStreamOf: elfIdentifier) { store in
+                try await store.clearHistory(olderThan: cutoffDate)
+            }
+        } catch {
+            companionLogger.error("An Elf's history couldn't be cleared: \(error.localizedDescription, privacy: .public)")
+            return false
         }
-        // Also while a reply is streaming: its writes then go to a chat that
-        // no longer exists, and are dropped (`updateConversation`).
-        if let elfIdentifier = activeConversation.elfIdentifier {
-            activeConversation = ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
+        let clearedMessageIdentifiers: Set<UUID>? = cutoffDate.map { cutoffDate in
+            Set((loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.messages ?? []).filter { $0.createdAt < cutoffDate }.map(\.id))
+        }
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: elfIdentifier)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: clearedMessageIdentifiers, inStream: elfIdentifier)
+        chatConversationStore.forgetScreenshotFileChecks()
+        if let clearedMessageIdentifiers {
+            for clearedMessageIdentifier in clearedMessageIdentifiers {
+                dropLessonMaterial(ofReplyWithIdentifier: clearedMessageIdentifier)
+            }
         } else {
-            activeConversation = ChatConversation()
+            dropLessonMaterial(ofConversationWithIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: elfIdentifier))
         }
-        lastMainConversationIdentifier = nil
-        conversationReopenedByUserIdentifier = nil
-        quietChatRestartNotice = nil
-        companionManager.companionTurnPipeline.clearConversationHistory()
+        // What's left is read again from the store.
+        changeWindow(ofStreamWithIdentifier: elfIdentifier) { window in
+            window.messages = []
+            window.placeByMessageIdentifier = [:]
+            window.hasEarlierMessages = false
+        }
+        loadNewestPage(ofStreamWithIdentifier: elfIdentifier)
+        return true
+    }
+
+    /// Settings › Delete all chats: every Elf's history is cleared (refused while a turn is under way).
+    @discardableResult
+    func clearEveryElfsHistory() async -> Bool {
+        guard !isAnyTurnUnderWay else { return false }
+        var everyHistoryWasCleared = true
+        for elfIdentifier in companionManager.elfManager.elfs.map(\.id) {
+            let historyWasCleared = await clearHistory(ofElf: elfIdentifier, olderThan: nil)
+            everyHistoryWasCleared = everyHistoryWasCleared && historyWasCleared
+        }
+        return everyHistoryWasCleared
     }
 
     // MARK: Services › Ask elfhub
 
     /// Puts text selected in another app into the composer as a quote,
-    /// unsent. With nothing typed yet it starts a new chat with the main Elf
-    /// (an empty main chat already open is used as it is); while a reply is
-    /// on its way, or when the user had started typing, it stays in the chat
-    /// that's open and goes under what they typed — the quoted text the
-    /// composer holds never passes the cap, however often Services is used.
-    /// Returns where the main window shows the composer: the chat, or the
-    /// open side Elf's page when the quote stayed in that Elf's chat.
+    /// unsent, in the composer of the stream on screen (the selected Elf's),
+    /// under anything the user had typed — the quoted text the composer
+    /// holds never passes the cap, however often Services is used. Returns
+    /// where the main window shows the composer: the chat, or the open side
+    /// Elf's page.
     @discardableResult
     func placeServicesQuoteInComposer(selectedText: String) -> MainAppSection {
         let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -544,9 +657,6 @@ final class TextChatViewModel: ObservableObject {
             quotedCharactersAlreadyInComposer: ServicesQuote.quotedCharacterCount(in: typedDraft)
         ) else { return sectionShowingTheComposer }
         if typedDraft.isEmpty {
-            if !isResponding, isShowingElfThread || !activeConversation.messages.isEmpty {
-                startNewConversation()
-            }
             draft = composerText.text
         } else {
             draft = typedDraft + "\n\n" + composerText.text
@@ -561,20 +671,15 @@ final class TextChatViewModel: ObservableObject {
 
     /// Puts a What's new example into the composer, unsent, as plain words
     /// the user may edit, send or delete (not a quote: sent, they are the
-    /// user's own). Placed like a Services quote: with nothing typed it
-    /// starts a new chat with the main Elf (an empty main chat already open
-    /// is used as it is); while a reply is on its way, or when the user had
-    /// started typing, it goes under what they typed in the chat that's
-    /// open. Returns where the main window shows the composer.
+    /// user's own). Placed like a Services quote: in the composer of the
+    /// stream on screen, under anything the user had typed. Returns where
+    /// the main window shows the composer.
     @discardableResult
     func placeExampleInComposer(exampleWords: String) -> MainAppSection {
         let trimmedExampleWords = exampleWords.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedExampleWords.isEmpty else { return sectionShowingTheComposer }
         let typedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if typedDraft.isEmpty {
-            if !isResponding, isShowingElfThread || !activeConversation.messages.isEmpty {
-                startNewConversation()
-            }
             draft = trimmedExampleWords
         } else {
             draft = typedDraft + "\n\n" + trimmedExampleWords
@@ -649,20 +754,13 @@ final class TextChatViewModel: ObservableObject {
         attachmentIntakeNotice = ChatAttachmentIntake.noticeText(for: intakeResult.rejections)
     }
 
-    /// The user moved to another chat: the composer's files wait with the
-    /// chat they were added in, and that chat's own come back.
+    /// The user moved to another stream: the composer's files wait with the
+    /// stream they were added in, and that stream's own come back.
     private func movePendingAttachments(from previousConversation: ChatConversation, to nextConversation: ChatConversation) {
-        let previousChatKey = Self.composerChatKey(for: previousConversation)
-        let nextChatKey = Self.composerChatKey(for: nextConversation)
-        guard previousChatKey != nextChatKey else { return }
-        pendingAttachmentsWaitingByChat[previousChatKey] = pendingAttachments.isEmpty ? nil : pendingAttachments
-        pendingAttachments = pendingAttachmentsWaitingByChat.removeValue(forKey: nextChatKey) ?? []
+        guard previousConversation.streamIdentifier != nextConversation.streamIdentifier else { return }
+        pendingAttachmentsWaitingByStreamIdentifier[previousConversation.streamIdentifier] = pendingAttachments.isEmpty ? nil : pendingAttachments
+        pendingAttachments = pendingAttachmentsWaitingByStreamIdentifier.removeValue(forKey: nextConversation.streamIdentifier) ?? []
         attachmentIntakeNotice = nil
-    }
-
-    private static func composerChatKey(for conversation: ChatConversation) -> ComposerChatKey {
-        if let elfIdentifier = conversation.elfIdentifier { return .elfThread(elfIdentifier) }
-        return conversation.messages.isEmpty ? .newMainChat : .conversation(conversation.id)
     }
 
     func removePendingAttachment(withIdentifier attachmentIdentifier: UUID) {
@@ -743,23 +841,25 @@ final class TextChatViewModel: ObservableObject {
         )
         if outgoingChatMessage.quotesOutsideText {
             // Marked now, not only when the turn ends: the quote is in the
-            // chat's history even if the turn never reaches the model (a
-            // spend limit, no model), so every later turn counts it.
-            chatConversationStore.markReadOutsideContent(conversationIdentifier: recordedExchange.conversationIdentifier, kinds: [.sharedText])
+            // stream even if the turn never reaches the model (a spend limit,
+            // no model), so every later turn of the session counts it.
+            markTurnReadOutsideContent(inConversationWithIdentifier: recordedExchange.conversationIdentifier, kinds: [.sharedText])
         }
-        // Kept beside the chat the question landed in (saved, or in memory
-        // while chats aren't).
+        // Kept beside the question (saved, or in memory while chats aren't).
         for pendingAttachment in attachmentsToSend {
-            chatConversationStore.attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+            chatConversationStore.attachmentStore.keep(
+                pendingAttachment,
+                ownedBy: ChatAttachmentOwner(streamIdentifier: recordedExchange.streamIdentifier, messageIdentifier: recordedExchange.userMessageIdentifier)
+            )
         }
         let attachmentPayloads = attachmentsToSend.map { ChatAttachmentPayload(attachment: $0.attachment, data: $0.data) }
         isResponding = true
         respondingConversationIdentifier = recordedExchange.conversationIdentifier
-        // Typed in main's chat to a side elf: show its chat, where the
+        // Typed in main's chat to a side elf: show its stream, where the
         // question and the reply now are.
         if recordedExchange.conversationIdentifier != activeConversation.id, let sideElfIdentifier = recordedExchange.speakingElfIdentifier {
             elfThreadToShowForTypedMessage = sideElfIdentifier
-            openElfThread(forElfIdentifier: sideElfIdentifier)
+            selectElf(withIdentifier: sideElfIdentifier)
         }
 
         currentTask = Task { [weak self] in
@@ -852,26 +952,24 @@ final class TextChatViewModel: ObservableObject {
     // MARK: Recording exchanges (typed and spoken)
 
     /// Where one question and its reply live, so the reply can be filled in
-    /// even if the user switches to another chat while it streams.
+    /// even if the user switches to another stream while it streams.
     struct RecordedExchange {
         let conversationIdentifier: UUID
+        /// The stream it's in: an Elf's, or the tour's.
+        let streamIdentifier: String
         let userMessageIdentifier: UUID
         let assistantMessageIdentifier: UUID
         /// The side elf answering (nil: the main elf).
         var speakingElfIdentifier: String? = nil
     }
 
-    /// Adds the question and an empty reply bubble and saves it — in the
-    /// side elf's own chat when one answers, else in the main elf's chat
-    /// (see ChatThreadRouting). A question to main after a long quiet
-    /// spell starts a new chat instead, spoken or typed — unless it's typed
-    /// in a chat the user reopened themselves
-    /// (see `ChatConversation.startsNewConversation(forQuestionAt:…)`).
+    /// Adds the question and an empty reply bubble to the stream of the Elf
+    /// that answers — the stream on screen when its Elf answers (the tour's
+    /// too), else that Elf's own — and writes them there.
     func beginExchange(
         userText: String,
         inputSource: StoredChatMessage.InputSource,
         speakingElfIdentifier: String? = nil,
-        questionDate: Date = Date(),
         quotesOutsideText: Bool = false,
         attachments: [ChatAttachment] = [],
         wasHeardHandsFree: Bool = false
@@ -880,90 +978,135 @@ final class TextChatViewModel: ObservableObject {
         // question, nor does one whose reply is still being said.
         lessonCardsWaitingToStartReplay.removeAll()
         lessonReplayExchangeGeneration += 1
-        switch ChatThreadRouting.destination(speakingElfIdentifier: speakingElfIdentifier, activeConversation: activeConversation) {
-        case .activeConversation:
-            if !isResponding, activeConversation.startsNewConversation(
-                forQuestionAt: questionDate,
-                inputSource: inputSource,
-                wasReopenedByUser: conversationReopenedByUserIdentifier == activeConversation.id
-            ) {
-                let quietConversation = activeConversation
-                startNewConversation()
-                quietChatRestartNotice = QuietChatRestartNotice(
-                    conversationIdentifier: activeConversation.id,
-                    previousConversationIdentifier: quietConversation.id,
-                    quietDuration: quietConversation.quietDuration(at: questionDate) ?? 0
-                )
-            }
-            return appendExchange(
+        let streamIdentifier = streamIdentifierForTurn(answeredBy: speakingElfIdentifier)
+        var exchangeIdentifiers: (userMessageIdentifier: UUID, assistantMessageIdentifier: UUID)?
+        updateStream(withIdentifier: streamIdentifier, savingToDisk: true) { conversation in
+            exchangeIdentifiers = conversation.appendExchange(
                 userText: userText,
                 inputSource: inputSource,
                 speakingElfIdentifier: speakingElfIdentifier,
                 quotesOutsideText: quotesOutsideText,
                 attachments: attachments,
-                wasHeardHandsFree: wasHeardHandsFree,
-                to: &activeConversation
+                wasHeardHandsFree: wasHeardHandsFree
             )
-        case let .elfThread(elfIdentifier):
-            var elfThread = chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)
-                ?? ChatConversation.elfThread(elfIdentifier: elfIdentifier, title: elfName(forIdentifier: elfIdentifier))
-            return appendExchange(
-                userText: userText,
-                inputSource: inputSource,
-                speakingElfIdentifier: speakingElfIdentifier,
-                quotesOutsideText: quotesOutsideText,
-                attachments: attachments,
-                wasHeardHandsFree: wasHeardHandsFree,
-                to: &elfThread
-            )
-        case .mainChat:
-            var mainChat = lastMainConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
-                ?? ChatConversation()
-            // Talking to main from an elf's page: main's last chat, or a new
-            // one after a quiet spell (it wasn't reopened on purpose).
-            if mainChat.startsNewConversation(forQuestionAt: questionDate, inputSource: inputSource, wasReopenedByUser: false) {
-                mainChat = ChatConversation()
-                companionManager.companionTurnPipeline.clearConversationHistory()
+        }
+        let recordedExchange = RecordedExchange(
+            conversationIdentifier: ElfStreamLibrary.conversationIdentifier(forElf: streamIdentifier),
+            streamIdentifier: streamIdentifier,
+            userMessageIdentifier: exchangeIdentifiers?.userMessageIdentifier ?? UUID(),
+            assistantMessageIdentifier: exchangeIdentifiers?.assistantMessageIdentifier ?? UUID(),
+            speakingElfIdentifier: speakingElfIdentifier
+        )
+        turnExchangesByConversationIdentifier[recordedExchange.conversationIdentifier] = [recordedExchange]
+        return recordedExchange
+    }
+
+    /// The stream a turn answered by this Elf goes in: the one on screen when its Elf is the one answering, else the
+    /// answering Elf's own.
+    private func streamIdentifierForTurn(answeredBy speakingElfIdentifier: String?) -> String {
+        let answeringElfIdentifier = speakingElfIdentifier ?? ElfManager.mainElfIdentifier
+        let elfOfTheStreamOnScreen = activeConversation.elfIdentifier ?? ElfManager.mainElfIdentifier
+        return answeringElfIdentifier == elfOfTheStreamOnScreen ? activeConversation.streamIdentifier : answeringElfIdentifier
+    }
+
+    /// The turn ended (answered, failed or stopped): its messages are no longer under way.
+    private func endTurn(of recordedExchange: RecordedExchange) {
+        guard let turnExchanges = turnExchangesByConversationIdentifier[recordedExchange.conversationIdentifier],
+              turnExchanges.contains(where: { $0.assistantMessageIdentifier == recordedExchange.assistantMessageIdentifier }) else { return }
+        turnExchangesByConversationIdentifier[recordedExchange.conversationIdentifier] = nil
+    }
+
+    // MARK: The safety mark
+
+    /// The turn under way in this stream read outside content (a page, a file, the screen, an attachment, shared
+    /// text): its question and replies are marked, and the session with them, so every later turn of the session
+    /// counts it and a later session gets only the question (`ElfStreamHistoryBuilder`).
+    func markTurnReadOutsideContent(inConversationWithIdentifier conversationIdentifier: UUID, kinds: Set<ElfChangeLogEntry.Influence>) {
+        guard !kinds.isEmpty, let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return }
+        let markedMessageIdentifiers = (turnExchangesByConversationIdentifier[conversationIdentifier] ?? []).flatMap { turnExchange in
+            [turnExchange.userMessageIdentifier, turnExchange.assistantMessageIdentifier]
+        }
+        markStream(withIdentifier: streamIdentifier, messageIdentifiers: markedMessageIdentifiers, kinds: kinds)
+    }
+
+    private func markStream(withIdentifier streamIdentifier: String, messageIdentifiers: [UUID], kinds: Set<ElfChangeLogEntry.Influence>) {
+        changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+            window.hasReadOutsideContent = true
+            window.outsideContentKindsRead.formUnion(kinds)
+            window.messageIdentifiersMarkedThisLaunch.formUnion(messageIdentifiers)
+            for markedMessageIdentifier in messageIdentifiers {
+                window.placeByMessageIdentifier[markedMessageIdentifier]?.turnReadOutsideContent = true
             }
-            let recordedExchange = appendExchange(
-                userText: userText,
-                inputSource: inputSource,
-                speakingElfIdentifier: nil,
-                quotesOutsideText: quotesOutsideText,
-                attachments: attachments,
-                wasHeardHandsFree: wasHeardHandsFree,
-                to: &mainChat
-            )
-            lastMainConversationIdentifier = mainChat.id
-            return recordedExchange
+        }
+        unwrittenMarkCountByStreamIdentifier[streamIdentifier, default: 0] += 1
+        let markWriting = try? streamLibrary.schedule(onStreamOf: streamIdentifier) { store in
+            try await store.markTurnReadOutsideContent(messageIdentifiers: messageIdentifiers, kinds: kinds)
+            return try await store.currentSession()
+        }
+        Task { [weak self] in
+            let currentSession: ElfStreamSession?
+            do {
+                currentSession = try await markWriting?.value
+            } catch {
+                currentSession = nil
+                companionLogger.error("A turn's safety mark couldn't be written: \(error.localizedDescription, privacy: .public)")
+            }
+            guard let self else { return }
+            self.unwrittenMarkCountByStreamIdentifier[streamIdentifier, default: 1] -= 1
+            if let currentSession {
+                self.applyCurrentSession(currentSession, toStreamWithIdentifier: streamIdentifier)
+            }
         }
     }
 
-    private func appendExchange(
-        userText: String,
-        inputSource: StoredChatMessage.InputSource,
-        speakingElfIdentifier: String?,
-        quotesOutsideText: Bool,
-        attachments: [ChatAttachment],
-        wasHeardHandsFree: Bool,
-        to conversation: inout ChatConversation
-    ) -> RecordedExchange {
-        let exchangeIdentifiers = conversation.appendExchange(
-            userText: userText,
-            inputSource: inputSource,
-            speakingElfIdentifier: speakingElfIdentifier,
-            quotesOutsideText: quotesOutsideText,
-            attachments: attachments,
-            wasHeardHandsFree: wasHeardHandsFree
-        )
-        chatConversationStore.save(conversation)
-        return RecordedExchange(
-            conversationIdentifier: conversation.id,
-            userMessageIdentifier: exchangeIdentifiers.userMessageIdentifier,
-            assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier,
-            speakingElfIdentifier: speakingElfIdentifier
+    /// Whether the current session of this stream has read outside content, as its store says (with any mark asked
+    /// for and not written yet). A store that can't be read counts as marked.
+    func currentSessionHasReadOutsideContent(inConversationWithIdentifier conversationIdentifier: UUID) async -> Bool {
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return false }
+        do {
+            let currentSession = try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
+                try await store.currentSession()
+            }
+            let marksStillUnwritten = (unwrittenMarkCountByStreamIdentifier[streamIdentifier] ?? 0) > 0
+            let windowIsMarked = loadedStreamWindow(forStreamIdentifier: streamIdentifier)?.hasReadOutsideContent ?? false
+            return currentSession.hasReadOutsideContent || (marksStillUnwritten && windowIsMarked)
+        } catch {
+            return true
+        }
+    }
+
+    /// What the model is given of this stream before a turn: read from the store, so the safety marks are the ones
+    /// written (`ElfStreamHistoryBuilder`). Only the reply still being written is left out (it has no text yet).
+    func historyTurns(forConversationWithIdentifier conversationIdentifier: UUID, taskTitles: [UUID: String]) async -> [LanguageModelHistoryTurn] {
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return [] }
+        let recordCountRead = Self.historyRecordCountRead
+        guard let streamReading = try? await streamLibrary.perform(onStreamOf: streamIdentifier, { store in
+            (try await store.newestMessages(limit: recordCountRead), try await store.currentSession(), try await store.summary())
+        }) else { return [] }
+        let (newestRecords, currentSession, summary) = streamReading
+        return ElfStreamHistoryBuilder.historyTurns(
+            records: newestRecords,
+            currentSessionIdentifier: currentSession.identifier,
+            summary: summary,
+            taskTitles: taskTitles
         )
     }
+
+    /// How many of the newest messages a turn's history is built from: more than the budget can hold, so the budget
+    /// (`ConversationHistoryBudget`), not this, decides what's carried.
+    static let historyRecordCountRead = 200
+
+    /// The main Elf's stream as its memory keeper reads it: one chat per session, from the newest messages.
+    func mainElfSessionChats() async -> [MainElfMemoryChat] {
+        let recordCountRead = Self.memoryRecordCountRead
+        guard let newestRecords = try? await streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier, { store in
+            try await store.newestMessages(limit: recordCountRead)
+        }) else { return [] }
+        return MainElfMemoryChat.chats(bySessionFrom: newestRecords)
+    }
+
+    /// How far back the memory keeper looks: it folds only sessions of the last two weeks anyway.
+    static let memoryRecordCountRead = 400
 
     /// Streams the reply into its bubble with guidance tags hidden (even
     /// half-written ones). Not saved until the turn ends.
@@ -985,7 +1128,7 @@ final class TextChatViewModel: ObservableObject {
             chatConversationStore.saveScreenshot(
                 originalScreenshotJPEGData,
                 forMessageWithIdentifier: recordedExchange.userMessageIdentifier,
-                inConversationWithIdentifier: recordedExchange.conversationIdentifier
+                inStream: recordedExchange.streamIdentifier
             )
         }
         // Marks placed on a later screenshot (a later look, or the screen
@@ -995,7 +1138,7 @@ final class TextChatViewModel: ObservableObject {
             chatConversationStore.saveScreenshot(
                 guidanceScreenshotJPEGData,
                 forMessageWithIdentifier: recordedExchange.assistantMessageIdentifier,
-                inConversationWithIdentifier: recordedExchange.conversationIdentifier
+                inStream: recordedExchange.streamIdentifier
             )
         }
         let marksAreOnTheirOwnScreenshot = turnResult.guidanceScreenshotJPEGData != nil
@@ -1053,68 +1196,11 @@ final class TextChatViewModel: ObservableObject {
             )
         }
         endLiveScreenWork(for: recordedExchange)
+        endTurn(of: recordedExchange)
         holdLessonMaterial(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
         openReplayedLesson(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
-        generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
     }
 
-    // MARK: Titles
-
-    /// The user's own title for a saved chat, from the chat list. A
-    /// generated title never replaces it.
-    func renameConversation(withIdentifier conversationIdentifier: UUID, to newTitle: String) {
-        applyTitle(newTitle, source: .userRenamed, toConversationWithIdentifier: conversationIdentifier)
-    }
-
-    /// After a main chat's first reply, one small request to the user's
-    /// model for a short title (see ChatTitleGenerator). Never in the
-    /// unit-test host, never blocks the turn; a failure keeps the
-    /// first-message title.
-    private func generateTitleIfNeeded(forConversationWithIdentifier conversationIdentifier: UUID) {
-        guard !CompanionManager.isRunningUnitTests else { return }
-        let conversation = activeConversation.id == conversationIdentifier
-            ? activeConversation
-            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
-        guard let conversation,
-              ChatTitleGenerator.shouldGenerateTitle(for: conversation, isEnabled: ChatTitleSettings.isEnabled()),
-              // A question that was only files is named by them (never their content).
-              let firstUserText = conversation.messages.first.map({ ChatAttachment.historyText(userText: $0.text, attachments: $0.attachments) }),
-              let firstReplyText = conversation.messages.last?.text else { return }
-        let providerConfigurationStore = companionManager.providerConfigurationStore
-        guard let titleConfiguration = providerConfigurationStore.configurationForNextTurn(),
-              let titleLanguageModelProvider = try? providerConfigurationStore.makeProvider(for: titleConfiguration) else { return }
-        Task { [weak self] in
-            guard let generatedTitle = await ChatTitleGenerator.generateTitle(
-                firstUserText: firstUserText,
-                firstReplyText: firstReplyText,
-                languageModelProvider: titleLanguageModelProvider
-            ) else { return }
-            self?.applyGeneratedTitle(generatedTitle, toConversationWithIdentifier: conversationIdentifier)
-        }
-    }
-
-    /// Only while the chat still carries its first-message title: the user
-    /// may have renamed it while the request was out.
-    private func applyGeneratedTitle(_ generatedTitle: String, toConversationWithIdentifier conversationIdentifier: UUID) {
-        let currentTitleSource = activeConversation.id == conversationIdentifier
-            ? activeConversation.titleSource
-            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.titleSource
-        guard (currentTitleSource ?? .firstMessage) == .firstMessage else { return }
-        applyTitle(generatedTitle, source: .generated, toConversationWithIdentifier: conversationIdentifier)
-    }
-
-    /// Sets the title on the saved chat and, when it's on screen, on the
-    /// copy shown here — the next save of the open chat writes this copy,
-    /// so both must agree.
-    private func applyTitle(_ newTitle: String, source: ChatTitleSource, toConversationWithIdentifier conversationIdentifier: UUID) {
-        let trimmedTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty else { return }
-        chatConversationStore.renameConversation(withIdentifier: conversationIdentifier, to: trimmedTitle, source: source)
-        if activeConversation.id == conversationIdentifier {
-            activeConversation.title = trimmedTitle
-            activeConversation.titleSource = source
-        }
-    }
 
     /// "Juniper" above a reply a side Elf gave; nil for the main Elf's.
     func speakerLabel(for message: StoredChatMessage) -> String? {
@@ -1153,25 +1239,28 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// Where a reply's files card may open files: the folder of the Elf
-    /// that wrote it, and the attachments of the reply's own chat (named
+    /// that wrote it, and the attachments of the reply's own session (named
     /// `attachment:<name>`).
     func replyCardFileLocator(for message: StoredChatMessage) -> ReplyCardFileLocator {
         let speakingElfIdentifier = message.speakingElfIdentifier ?? ElfManager.mainElfIdentifier
-        let messagesConversation = activeConversation.messages.contains { $0.id == message.id }
-            ? activeConversation
-            : chatConversationStore.conversations.first { $0.messages.contains { $0.id == message.id } }
+        let messagesWindow = ([activeConversation] + Array(streamWindowsByStreamIdentifier.values))
+            .first { window in window.messages.contains { $0.id == message.id } }
         return ReplyCardFileLocator(
             elf: companionManager.elfManager.elf(withIdentifier: speakingElfIdentifier),
-            chatAttachments: messagesConversation.map { chatConversationStore.attachmentStore.replyCardAttachments(of: $0) } ?? []
+            chatAttachments: messagesWindow.map { window in
+                chatConversationStore.attachmentStore.replyCardAttachments(
+                    of: window.messagesInSession(ofMessageWithIdentifier: message.id),
+                    inStream: window.streamIdentifier
+                )
+            } ?? []
         )
     }
 
-    /// The attachments a reply card in this chat may name.
+    /// The attachments a reply card of this stream's current session may name.
     func replyCardChatAttachments(inConversationWithIdentifier conversationIdentifier: UUID) -> [ReplyCardChatAttachment] {
-        let conversation = activeConversation.id == conversationIdentifier
-            ? activeConversation
-            : chatConversationStore.conversation(withIdentifier: conversationIdentifier)
-        return conversation.map { chatConversationStore.attachmentStore.replyCardAttachments(of: $0) } ?? []
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier),
+              let window = loadedStreamWindow(forStreamIdentifier: streamIdentifier) else { return [] }
+        return chatConversationStore.attachmentStore.replyCardAttachments(of: window.messagesInCurrentSession, inStream: streamIdentifier)
     }
 
     /// Every elf, main first, for the composer's picker.
@@ -1279,6 +1368,10 @@ final class TextChatViewModel: ObservableObject {
             )
         }
         endLiveScreenWork(for: recordedExchange)
+        // A reply cut short for a restart on the fallback model belongs to a turn that goes on.
+        if wasStoppedByUser {
+            endTurn(of: recordedExchange)
+        }
     }
 
     /// A step a screen run just took, listed under the reply as it happens.
@@ -1333,7 +1426,7 @@ final class TextChatViewModel: ObservableObject {
     /// The ChatGPT plan stopped partway and the fallback model answers the
     /// same question from the start. A reply that had already begun is kept
     /// as interrupted and the new answer gets its own exchange in the same
-    /// chat (even if the user has opened another one since); if nothing had
+    /// stream (even if the user has opened another one since); if nothing had
     /// streamed yet, the same reply bubble is reused.
     func restartExchangeAfterLanguageModelSwitch(
         _ recordedExchange: RecordedExchange,
@@ -1366,11 +1459,13 @@ final class TextChatViewModel: ObservableObject {
             )
             restartedExchange = RecordedExchange(
                 conversationIdentifier: recordedExchange.conversationIdentifier,
+                streamIdentifier: recordedExchange.streamIdentifier,
                 userMessageIdentifier: exchangeIdentifiers.userMessageIdentifier,
                 assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier,
                 speakingElfIdentifier: recordedExchange.speakingElfIdentifier
             )
         }
+        turnExchangesByConversationIdentifier[recordedExchange.conversationIdentifier, default: []].append(restartedExchange)
         return restartedExchange
     }
 
@@ -1457,8 +1552,9 @@ final class TextChatViewModel: ObservableObject {
         let attachmentStore = chatConversationStore.attachmentStore
         var keptAttachments: [PendingChatAttachment] = []
         var namesOfAttachmentsNoLongerKept: [String] = []
+        let questionsAttachmentOwner = ChatAttachmentOwner(streamIdentifier: activeConversation.streamIdentifier, messageIdentifier: questionMessage.id)
         for attachment in questionMessage.attachments {
-            guard let attachmentData = attachmentStore.data(for: attachment, inConversationWithIdentifier: activeConversation.id) else {
+            guard let attachmentData = attachmentStore.data(for: attachment, ownedBy: questionsAttachmentOwner) else {
                 namesOfAttachmentsNoLongerKept.append(attachment.displayName)
                 continue
             }
@@ -1471,7 +1567,7 @@ final class TextChatViewModel: ObservableObject {
                 ),
                 data: attachmentData,
                 originalFileURL: nil,
-                thumbnail: attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: activeConversation.id)
+                thumbnail: attachmentStore.cachedThumbnail(for: attachment, ownedBy: questionsAttachmentOwner)
             ))
         }
         guard namesOfAttachmentsNoLongerKept.isEmpty else {
@@ -1550,131 +1646,150 @@ final class TextChatViewModel: ObservableObject {
             )
         }
         endLiveScreenWork(for: recordedExchange)
+        endTurn(of: recordedExchange)
     }
 
-    /// A background task's report, in the chat it came from (or the open
-    /// one when that chat is gone or wasn't saved). A Shortcut task's report
-    /// never falls back to the open chat, which would then carry text the
-    /// user didn't write unmarked: its chat is made again, and marked.
+    /// A background task's report, in the stream it came from (the main Elf's for work it handed out), else in its own
+    /// Elf's stream. A report from work that read outside content, or from a Shortcut's run, marks the session with
+    /// it: its words then never pass for the user's, and never cross a quiet break.
     func appendTaskReport(_ reportText: String, for reportedTask: ElfTask) {
-        let originChatStillExists = reportedTask.originConversationIdentifier.map { originConversationIdentifier in
-            originConversationIdentifier == activeConversation.id
-                || chatConversationStore.conversation(withIdentifier: originConversationIdentifier) != nil
-        } ?? false
-        guard reportedTask.instructionCameFromAShortcut else {
-            let reportConversationIdentifier = originChatStillExists
-                ? (reportedTask.originConversationIdentifier ?? activeConversation.id)
-                : activeConversation.id
-            updateConversation(withIdentifier: reportConversationIdentifier, savingToDisk: true) { conversation in
-                conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
-            }
-            return
+        let originStreamIdentifier = reportedTask.originConversationIdentifier.flatMap(streamIdentifier(forConversationIdentifier:))
+        let reportStreamIdentifier = originStreamIdentifier ?? reportedTask.elfIdentifier
+        var reportMessageIdentifier: UUID?
+        updateStream(withIdentifier: reportStreamIdentifier, savingToDisk: true) { conversation in
+            conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
+            reportMessageIdentifier = conversation.messages.last?.id
         }
-        // A side Elf that has started a new ongoing chat since keeps that one.
-        let sideElfCurrentThreadIdentifier = reportedTask.elfIdentifier == ElfManager.mainElfIdentifier || originChatStillExists
-            ? nil
-            : chatConversationStore.elfThread(forElfIdentifier: reportedTask.elfIdentifier)?.id
-        let shortcutConversationIdentifier = sideElfCurrentThreadIdentifier ?? reportedTask.originConversationIdentifier ?? UUID()
-        if originChatStillExists || sideElfCurrentThreadIdentifier != nil {
-            updateConversation(withIdentifier: shortcutConversationIdentifier, savingToDisk: true) { conversation in
-                conversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
-            }
-        } else {
-            var recreatedConversation = newShortcutRunConversation(
-                identifier: shortcutConversationIdentifier,
-                elfIdentifier: reportedTask.elfIdentifier,
-                title: reportedTask.displayTitle
-            )
-            recreatedConversation.appendTaskReport(reportText, elfIdentifier: reportedTask.elfIdentifier, taskIdentifier: reportedTask.id)
-            chatConversationStore.save(recreatedConversation)
+        var reportInfluence = reportedTask.influencedBy
+        if reportedTask.instructionCameFromAShortcut {
+            reportInfluence.insert(.sharedText)
         }
-        markShortcutRunConversationAsHavingReadOutsideContent(shortcutConversationIdentifier)
+        guard !reportInfluence.isEmpty else { return }
+        markStream(withIdentifier: reportStreamIdentifier, messageIdentifiers: reportMessageIdentifier.map { [$0] } ?? [], kinds: reportInfluence)
     }
 
-    /// The chat a Shortcut's run reports in: a side Elf's ongoing chat (its
-    /// one chat, even when it is the one on screen), else a new chat of the
-    /// main Elf's — never the main Elf chat the user is in, which would then
-    /// carry the Shortcut's text.
+    /// The stream a Shortcut's run reports in: the Elf's own.
     func conversationIdentifierForShortcutRun(elfIdentifier: String) -> UUID {
-        guard elfIdentifier != ElfManager.mainElfIdentifier else { return UUID() }
-        if activeConversation.elfIdentifier == elfIdentifier { return activeConversation.id }
-        return chatConversationStore.elfThread(forElfIdentifier: elfIdentifier)?.id ?? UUID()
+        ElfStreamLibrary.conversationIdentifier(forElf: elfIdentifier)
     }
 
-    /// Shows that a Shortcut's run started, in its chat (made when new), and
-    /// marks that chat as having read outside content, so a later turn in it
-    /// can't take the Shortcut's text as the user's.
+    /// Shows that a Shortcut's run started, in its Elf's stream, and marks the session as having read outside content,
+    /// so a later turn of it can't take the Shortcut's text as the user's.
     func recordShortcutRunStarted(_ startedBubble: ElfhubShortcutActions.ShortcutRunStartedBubble) {
-        let conversationIdentifier = startedBubble.conversationIdentifier
-        if activeConversation.id == conversationIdentifier
-            || chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
-            updateConversation(withIdentifier: conversationIdentifier, savingToDisk: true) { conversation in
-                conversation.appendTaskReport(
-                    startedBubble.reportText, elfIdentifier: startedBubble.elfIdentifier, taskIdentifier: startedBubble.taskIdentifier
-                )
-            }
-        } else {
-            var newConversation = newShortcutRunConversation(
-                identifier: conversationIdentifier,
-                elfIdentifier: startedBubble.elfIdentifier,
-                title: startedBubble.conversationTitle
-            )
-            newConversation.appendTaskReport(
+        let streamIdentifier = streamIdentifier(forConversationIdentifier: startedBubble.conversationIdentifier) ?? startedBubble.elfIdentifier
+        var bubbleMessageIdentifier: UUID?
+        updateStream(withIdentifier: streamIdentifier, savingToDisk: true) { conversation in
+            conversation.appendTaskReport(
                 startedBubble.reportText, elfIdentifier: startedBubble.elfIdentifier, taskIdentifier: startedBubble.taskIdentifier
             )
-            chatConversationStore.save(newConversation)
+            bubbleMessageIdentifier = conversation.messages.last?.id
         }
-        markShortcutRunConversationAsHavingReadOutsideContent(conversationIdentifier)
+        markStream(withIdentifier: streamIdentifier, messageIdentifiers: bubbleMessageIdentifier.map { [$0] } ?? [], kinds: [.sharedText])
     }
 
-    /// A Shortcut run's chat, before its first bubble: a new main Elf chat
-    /// titled after the run, or a side Elf's ongoing chat.
-    private func newShortcutRunConversation(identifier: UUID, elfIdentifier: String, title: String) -> ChatConversation {
-        guard elfIdentifier != ElfManager.mainElfIdentifier else {
-            return ChatConversation(id: identifier, title: title)
-        }
-        var sideElfConversation = ChatConversation(id: identifier, title: elfName(forIdentifier: elfIdentifier))
-        sideElfConversation.elfIdentifier = elfIdentifier
-        return sideElfConversation
-    }
+    // MARK: Writing to streams
 
-    private func markShortcutRunConversationAsHavingReadOutsideContent(_ conversationIdentifier: UUID) {
-        chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: [.sharedText])
-        if activeConversation.id == conversationIdentifier {
-            activeConversation.hasReadOutsideContent = true
-        }
-    }
-
-    /// Like `updateConversation`, but the chat keeps its place in the list
-    /// and its "updated" time: for a lesson pinned, unpinned or dropped.
-    func changeConversationInPlace(withIdentifier conversationIdentifier: UUID, change: (inout ChatConversation) -> Void) {
-        if activeConversation.id == conversationIdentifier {
-            change(&activeConversation)
-            chatConversationStore.replaceConversationInPlace(activeConversation)
-        } else if var savedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) {
-            change(&savedConversation)
-            chatConversationStore.replaceConversationInPlace(savedConversation)
-        }
-    }
-
-    /// Applies a change to the conversation on screen, or — if the user has
-    /// since opened another chat — to its saved copy.
+    /// Applies a change to a stream's loaded messages (on screen or not; a stream not loaded yet is loaded) and writes
+    /// it to the stream: new messages are added at once, changed ones only with `savingToDisk` (a reply streaming is
+    /// written when it ends, never word by word).
     func updateConversation(
         withIdentifier conversationIdentifier: UUID,
         savingToDisk: Bool,
         change: (inout ChatConversation) -> Void
     ) {
-        if activeConversation.id == conversationIdentifier {
-            change(&activeConversation)
-            if savingToDisk {
-                chatConversationStore.save(activeConversation)
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return }
+        updateStream(withIdentifier: streamIdentifier, savingToDisk: savingToDisk, change: change)
+    }
+
+    private func updateStream(withIdentifier streamIdentifier: String, savingToDisk: Bool, change: (inout ChatConversation) -> Void) {
+        let windowBefore = streamWindow(forStreamIdentifier: streamIdentifier)
+        var windowAfter = windowBefore
+        change(&windowAfter)
+        if activeConversation.streamIdentifier == streamIdentifier {
+            activeConversation = windowAfter
+        } else {
+            streamWindowsByStreamIdentifier[streamIdentifier] = windowAfter
+        }
+        writeChanges(
+            toStreamWithIdentifier: streamIdentifier,
+            messagesBefore: windowBefore.messages,
+            messagesAfter: windowAfter.messages,
+            savingToDisk: savingToDisk
+        )
+    }
+
+    private func writeChanges(
+        toStreamWithIdentifier streamIdentifier: String,
+        messagesBefore: [StoredChatMessage],
+        messagesAfter: [StoredChatMessage],
+        savingToDisk: Bool
+    ) {
+        let messageBeforeByIdentifier = Dictionary(messagesBefore.map { ($0.id, $0) }, uniquingKeysWith: { firstMessage, _ in firstMessage })
+        var appendedMessages: [StoredChatMessage] = []
+        var updatedMessages: [StoredChatMessage] = []
+        for messageAfter in messagesAfter {
+            guard let messageBefore = messageBeforeByIdentifier[messageAfter.id] else {
+                appendedMessages.append(messageAfter)
+                continue
             }
-        } else if var savedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) {
-            change(&savedConversation)
-            if savingToDisk {
-                chatConversationStore.save(savedConversation)
+            if messageBefore != messageAfter {
+                unsavedMessageIdentifiers.insert(messageAfter.id)
+            }
+            if savingToDisk, unsavedMessageIdentifiers.contains(messageAfter.id) {
+                updatedMessages.append(messageAfter)
+                unsavedMessageIdentifiers.remove(messageAfter.id)
             }
         }
+        guard !appendedMessages.isEmpty || !updatedMessages.isEmpty else { return }
+        let writing = try? streamLibrary.schedule(onStreamOf: streamIdentifier) { store in
+            var appendedRecords: [ElfStreamMessageRecord] = []
+            var writeFailures: [String] = []
+            for appendedMessage in appendedMessages {
+                do {
+                    appendedRecords.append(try await store.append(appendedMessage))
+                } catch {
+                    writeFailures.append(error.localizedDescription)
+                }
+            }
+            for updatedMessage in updatedMessages {
+                do {
+                    try await store.update(updatedMessage)
+                } catch {
+                    writeFailures.append(error.localizedDescription)
+                }
+            }
+            return (appendedRecords, try await store.currentSession(), writeFailures)
+        }
+        Task { [weak self] in
+            do {
+                guard let writeResult = try await writing?.value else { return }
+                let (appendedRecords, currentSession, writeFailures) = writeResult
+                for writeFailure in writeFailures {
+                    companionLogger.error("A message couldn't be written to its stream: \(writeFailure, privacy: .public)")
+                }
+                self?.changeWindow(ofStreamWithIdentifier: streamIdentifier) { window in
+                    for appendedRecord in appendedRecords {
+                        window.placeByMessageIdentifier[appendedRecord.message.id] = ElfStreamMessagePlace(
+                            sequence: appendedRecord.sequence,
+                            sessionIdentifier: appendedRecord.sessionIdentifier,
+                            turnReadOutsideContent: appendedRecord.turnReadOutsideContent
+                                || window.messageIdentifiersMarkedThisLaunch.contains(appendedRecord.message.id)
+                        )
+                    }
+                }
+                self?.applyCurrentSession(currentSession, toStreamWithIdentifier: streamIdentifier)
+            } catch {
+                companionLogger.error("An Elf's stream couldn't be written: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Waits until everything asked of this stream so far is written (tests, and a stream about to be cleared).
+    func waitForStreamWrites(inConversationWithIdentifier conversationIdentifier: UUID) async {
+        guard let streamIdentifier = streamIdentifier(forConversationIdentifier: conversationIdentifier) else { return }
+        await streamLibrary.waitForQueuedSteps(ofElf: streamIdentifier)
+        // The windows learn what was written on the main actor, after the steps.
+        await Task.yield()
     }
 }
 
@@ -1683,9 +1798,6 @@ final class TextChatViewModel: ObservableObject {
 struct TextChatView: View {
     @ObservedObject var viewModel: TextChatViewModel
     @ObservedObject var chatConversationStore: ChatConversationStore
-    /// The compact chat window switches chats from a menu in its header; the
-    /// main window lists every chat in its sidebar instead.
-    var showsRecentChatsMenu: Bool
     /// Set (main window only) while the language model still needs setup:
     /// shows a banner that opens Settings › Models.
     var onOpenModelSettings: (() -> Void)?
@@ -1706,13 +1818,11 @@ struct TextChatView: View {
 
     init(
         viewModel: TextChatViewModel,
-        showsRecentChatsMenu: Bool,
         onOpenModelSettings: (() -> Void)? = nil,
         headerIsInTitleBar: Bool = false
     ) {
         self.viewModel = viewModel
         self.chatConversationStore = viewModel.chatConversationStore
-        self.showsRecentChatsMenu = showsRecentChatsMenu
         self.onOpenModelSettings = onOpenModelSettings
         self.headerIsInTitleBar = headerIsInTitleBar
     }
@@ -1726,12 +1836,8 @@ struct TextChatView: View {
             if let onOpenModelSettings {
                 ModelSetupBanner(onOpenModelSettings: onOpenModelSettings)
             }
-            if let visibleQuietChatRestartNotice = viewModel.visibleQuietChatRestartNotice {
-                QuietChatRestartNoticeBanner(
-                    notice: visibleQuietChatRestartNotice,
-                    onReturnToPreviousChat: viewModel.returnToChatBeforeQuietRestart,
-                    onDismiss: viewModel.dismissQuietChatRestartNotice
-                )
+            if let streamNotice = viewModel.streamNotice {
+                StreamNoticeBanner(message: streamNotice)
             }
             if let visibleLanguageModelSwitchNotice = viewModel.visibleLanguageModelSwitchNotice {
                 LanguageModelSwitchNoticeBanner(
@@ -1789,38 +1895,6 @@ struct TextChatView: View {
 
             Spacer()
 
-            if showsRecentChatsMenu {
-                Menu {
-                    if viewModel.mainConversations.isEmpty {
-                        Text("No saved chats yet. Chats you type or speak are saved here.")
-                    }
-                    ForEach(viewModel.mainConversations.prefix(20)) { conversation in
-                        Button(conversation.displayTitle) {
-                            viewModel.openConversation(withIdentifier: conversation.id)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(DS.Colors.textTertiary)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Recent chats")
-                .accessibilityLabel("Recent chats")
-                .pointerCursor()
-
-                Button(action: { viewModel.startNewConversation() }) {
-                    Image(systemName: "square.and.pencil")
-                        .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(DS.Colors.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .help("New chat")
-                .accessibilityLabel("New chat")
-                .pointerCursor(isEnabled: !viewModel.isResponding)
-                .disabled(viewModel.isResponding)
-            }
         }
         .padding(.horizontal, headerIsInTitleBar ? 20 : 16)
         .padding(.vertical, headerIsInTitleBar ? 0 : 10)
@@ -1855,6 +1929,12 @@ struct TextChatView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 72)
                     }
+                    // Seen when the user scrolls up to the first loaded message: the page before it is read.
+                    if viewModel.activeConversation.hasEarlierMessages {
+                        Color.clear
+                            .frame(height: 1)
+                            .onAppear { Task { await viewModel.loadOlderPage() } }
+                    }
                     ForEach(viewModel.messages) { message in
                         messageBubble(message)
                             .id(message.id)
@@ -1872,7 +1952,8 @@ struct TextChatView: View {
                 .frame(maxWidth: .infinity)
                 .padding(16)
             }
-            .onChange(of: viewModel.messages.count) { _ in
+            // A new message at the end (never an earlier page put before the first).
+            .onChange(of: viewModel.messages.last?.id) { _ in
                 if let lastID = viewModel.messages.last?.id {
                     withAnimation(DS.Motion.animation(DS.Motion.base, reduceMotion: reduceMotion)) { proxy.scrollTo(lastID, anchor: .bottom) }
                 }
@@ -1880,6 +1961,11 @@ struct TextChatView: View {
             .onChange(of: viewModel.activeConversation.id) { _ in
                 if let lastID = viewModel.messages.last?.id {
                     proxy.scrollTo(lastID, anchor: .bottom)
+                }
+            }
+            .onChange(of: viewModel.revealedMessageIdentifier) { revealedMessageIdentifier in
+                if let revealedMessageIdentifier {
+                    proxy.scrollTo(revealedMessageIdentifier, anchor: .center)
                 }
             }
             // A long reply grows below the fold; keep it in view while the
@@ -1907,14 +1993,14 @@ struct TextChatView: View {
             let questionWithScreenshot = viewModel.activeConversation
                 .screenshotExchange(containingMessageWithIdentifier: message.id)?.questionMessage
             screenshotFileURLForThisRow = questionWithScreenshot.flatMap { questionMessage in
-                chatConversationStore.screenshotFileURL(for: questionMessage, inConversationWithIdentifier: viewModel.activeConversation.id)
+                chatConversationStore.screenshotFileURL(for: questionMessage, inStream: viewModel.activeConversation.streamIdentifier)
             }
             userInkForThisRow = questionWithScreenshot?.userInk
             screenGuidanceForThisRow = nil
         } else {
             let markedScreenshot = viewModel.activeConversation.markedScreenshot(forReplyWithIdentifier: message.id)
             screenshotFileURLForThisRow = markedScreenshot.flatMap { markedScreenshot in
-                chatConversationStore.screenshotFileURL(for: markedScreenshot.imageMessage, inConversationWithIdentifier: viewModel.activeConversation.id)
+                chatConversationStore.screenshotFileURL(for: markedScreenshot.imageMessage, inStream: viewModel.activeConversation.streamIdentifier)
             }
             userInkForThisRow = markedScreenshot?.userInk
             screenGuidanceForThisRow = markedScreenshot?.screenGuidance
@@ -1990,7 +2076,10 @@ struct TextChatView: View {
                 if isFromUser, !message.attachments.isEmpty {
                     ChatMessageAttachmentList(
                         attachments: message.attachments,
-                        conversationIdentifier: viewModel.activeConversation.id,
+                        attachmentOwner: ChatAttachmentOwner(
+                            streamIdentifier: viewModel.activeConversation.streamIdentifier,
+                            messageIdentifier: message.id
+                        ),
                         attachmentStore: chatConversationStore.attachmentStore,
                         onOpenPreview: { attachmentPreviewRequest = $0 }
                     )
@@ -2119,7 +2208,7 @@ struct TextChatView: View {
             if isReplayShown {
                 SavedLessonReplayCard(
                     keptLesson: keptLesson,
-                    lessonFileReader: viewModel.lessonFileReader(for: keptLesson),
+                    lessonFileReader: viewModel.lessonFileReader(for: keptLesson, replyIdentifier: message.id),
                     shouldStartPlaying: viewModel.isLessonReplayWaitingToStart(forReplyWithIdentifier: message.id, card: .ownLesson),
                     onStartedPlayingOnRequest: {
                         _ = viewModel.takeLessonReplayStartRequest(forReplyWithIdentifier: message.id, card: .ownLesson)
@@ -2160,6 +2249,7 @@ struct TextChatView: View {
                     keptLesson: lessonLink.lesson,
                     lessonFileReader: viewModel.lessonFileReader(
                         for: lessonLink.lesson,
+                        replyIdentifier: lessonLink.lessonReplyIdentifier,
                         inConversationWithIdentifier: lessonLink.conversationIdentifier
                     ),
                     shouldStartPlaying: viewModel.isLessonReplayWaitingToStart(forReplyWithIdentifier: message.id, card: .linkedLesson),
@@ -2340,349 +2430,8 @@ struct TextChatView: View {
 
 // MARK: - Sidebar Chat List
 
-/// The main Elf's chats in the main window's sidebar. Two sizes:
-/// - Recents (the default, every launch): the newest few chats, one line
-///   each, and "All chats" when there are more — so the sidebar stays calm.
-/// - All chats: every chat with a search field, grouped Today / Yesterday /
-///   Previous 7 days / Earlier, and a Close button (or Esc) to go back.
-/// The "Chats" header folds the whole list away, like the Elfs section;
-/// folding is remembered. Right-click a chat to rename or delete it
-/// (delete asks first).
-struct ChatConversationSidebarList: View {
-    @ObservedObject var viewModel: TextChatViewModel
-    @ObservedObject var chatConversationStore: ChatConversationStore
-    /// Called after a chat is opened or started, so the window shows it.
-    var onShowChat: () -> Void
-    /// False when the "Chats" header is folded: only the header shows.
-    @Binding var isExpanded: Bool
-    /// Whether the chat is the page showing; the open chat is only marked
-    /// selected then, so an Elf's page or Settings has one selection.
-    var isChatShowing: Bool
-    /// False: only the newest `recentChatCount` chats. True: every chat,
-    /// searchable and grouped by day.
-    var isShowingAllChats: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The search field takes the keyboard when the full list opens from
-    /// the sidebar's "Search chats" row.
-    var focusesSearchField: Bool
-    var onShowAllChats: () -> Void
-    var onShowFewerChats: () -> Void
 
-    /// Filters the full list by title and message text.
-    @State private var searchQuery = ""
-    /// The chat whose title is being edited in place.
-    @State private var conversationBeingRenamedIdentifier: UUID?
-    /// The chat waiting for "Delete chat?" to be answered.
-    @State private var conversationPendingDeletion: ChatConversation?
-    @State private var isSectionHeaderHovered = false
-    @State private var isCloseAllChatsButtonHovered = false
 
-    /// How many chats Recents shows.
-    static let recentChatCount = 5
-
-    init(
-        viewModel: TextChatViewModel,
-        isExpanded: Binding<Bool>,
-        isChatShowing: Bool = true,
-        isShowingAllChats: Bool,
-        focusesSearchField: Bool = false,
-        onShowAllChats: @escaping () -> Void,
-        onShowFewerChats: @escaping () -> Void,
-        onShowChat: @escaping () -> Void
-    ) {
-        self.viewModel = viewModel
-        self.chatConversationStore = viewModel.chatConversationStore
-        self._isExpanded = isExpanded
-        self.isChatShowing = isChatShowing
-        self.isShowingAllChats = isShowingAllChats
-        self.focusesSearchField = focusesSearchField
-        self.onShowAllChats = onShowAllChats
-        self.onShowFewerChats = onShowFewerChats
-        self.onShowChat = onShowChat
-    }
-
-    /// The chats Recents lists: the newest few.
-    static func recentConversations(_ mainConversations: [ChatConversation]) -> [ChatConversation] {
-        Array(mainConversations.prefix(recentChatCount))
-    }
-
-    /// The chats that have a row in the sidebar right now: none while the
-    /// section is folded, the newest few in Recents, every chat in All chats.
-    static func listedConversations(
-        _ mainConversations: [ChatConversation],
-        isExpanded: Bool,
-        isShowingAllChats: Bool
-    ) -> [ChatConversation] {
-        guard isExpanded else { return [] }
-        return isShowingAllChats ? mainConversations : recentConversations(mainConversations)
-    }
-
-    /// Back to Recents, with the search emptied.
-    private func closeAllChats() {
-        searchQuery = ""
-        onShowFewerChats()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader
-                .padding(.horizontal, 20)
-                .padding(.bottom, 4)
-
-            if isExpanded {
-                chatList
-            }
-        }
-        .confirmationDialog(
-            "Delete this chat?",
-            isPresented: Binding(
-                get: { conversationPendingDeletion != nil },
-                set: { isPresented in if !isPresented { conversationPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: conversationPendingDeletion
-        ) { conversationToDelete in
-            Button("Delete chat", role: .destructive) {
-                viewModel.deleteConversation(withIdentifier: conversationToDelete.id)
-                conversationPendingDeletion = nil
-            }
-        } message: { conversationToDelete in
-            Text("“\(conversationToDelete.displayTitle)”, its saved screenshots and its lessons are removed from this Mac. It can't be undone.")
-        }
-    }
-
-    /// "› Chats" folds the list away (and leaves All chats, so it opens on
-    /// Recents again); while All chats is open, a Close button sits beside it.
-    private var sectionHeader: some View {
-        HStack(spacing: 6) {
-            Button {
-                withAnimation(DS.Motion.animation(DS.Motion.fast, reduceMotion: reduceMotion)) {
-                    if isExpanded && isShowingAllChats {
-                        closeAllChats()
-                    }
-                    isExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(DS.Typography.interface(size: 10, weight: .semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .frame(width: 10)
-                    Text(isExpanded && isShowingAllChats
-                         ? String(localized: "All chats", comment: "Sidebar section header while every chat is shown.")
-                         : String(localized: "Chats", comment: "Sidebar section header."))
-                        .dsLabelStyle()
-                    Spacer()
-                }
-                .foregroundColor(isSectionHeaderHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isSectionHeaderHovered = $0 }
-            .pointerCursor()
-            .help(isExpanded
-                  ? String(localized: "Hide your chats", comment: "Sidebar Chats header tooltip while open.")
-                  : String(localized: "Show your chats", comment: "Sidebar Chats header tooltip while closed."))
-
-            if isExpanded && isShowingAllChats {
-                // Styled like the sidebar's other text buttons ("All chats (N)"):
-                // muted text, ink and the rows' hover highlight on hover.
-                Button(action: closeAllChats) {
-                    Text("Close")
-                        .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(isCloseAllChatsButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                                .fill(isCloseAllChatsButtonHovered ? DS.Colors.sidebarHover : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                // The hover highlight reaches past the text, so the text
-                // itself lines up with the header's edge.
-                .padding(.trailing, -6)
-                .onHover { isCloseAllChatsButtonHovered = $0 }
-                .pointerCursor()
-                .help("Back to recent chats (Esc)")
-            }
-        }
-    }
-
-    /// Recents, or every chat with the search field above it.
-    private var chatList: some View {
-        let mainConversations = viewModel.mainConversations
-        return VStack(alignment: .leading, spacing: 0) {
-            if isShowingAllChats {
-                ChatListSearchField(
-                    searchQuery: $searchQuery,
-                    focusesOnAppear: focusesSearchField,
-                    onEscapeWithEmptyQuery: closeAllChats
-                )
-                .padding(.horizontal, 10)
-                .padding(.bottom, 4)
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if mainConversations.isEmpty {
-                        Text(chatConversationStore.isSavingChatsEnabled
-                             ? String(
-                                 localized: "Your chats — typed or spoken — show up here.",
-                                 comment: "Sidebar while there are no chats yet."
-                             )
-                             : String(
-                                localized: "Saving chats is off (Settings › Privacy and permissions).",
-                                comment: "Sidebar while saving chats is switched off."
-                             ))
-                            .font(DS.Typography.interface(size: 11))
-                            .foregroundColor(DS.Colors.sidebarTextMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 10)
-                            .padding(.top, 2)
-                    }
-                    if isShowingAllChats {
-                        let matchingConversations = ChatListSearch.conversations(mainConversations, matching: searchQuery)
-                        if !mainConversations.isEmpty && matchingConversations.isEmpty {
-                            Text("No chats match “\(searchQuery.trimmingCharacters(in: .whitespaces))”.")
-                                .font(DS.Typography.interface(size: 11))
-                                .foregroundColor(DS.Colors.sidebarTextMuted)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 2)
-                        }
-                        ForEach(ChatListDateGroup.groupedConversations(matchingConversations), id: \.group) { dateGroupWithConversations in
-                            Text(dateGroupWithConversations.group.displayTitle)
-                                .font(DS.Typography.interface(size: 11, weight: .medium))
-                                .foregroundColor(DS.Colors.sidebarTextMuted.opacity(0.8))
-                                .padding(.horizontal, 10)
-                                .padding(.top, 8)
-                                .padding(.bottom, 2)
-                            ForEach(dateGroupWithConversations.conversations) { conversation in
-                                conversationRow(conversation)
-                            }
-                        }
-                    } else {
-                        ForEach(Self.recentConversations(mainConversations)) { conversation in
-                            conversationRow(conversation)
-                        }
-                        if mainConversations.count > Self.recentChatCount {
-                            SidebarTextButton(
-                                title: String(
-                                    localized: "All chats (\(mainConversations.count))",
-                                    comment: "Sidebar button that shows every chat; how many."
-                                ),
-                                action: onShowAllChats
-                            )
-                                .padding(.horizontal, 10)
-                                .padding(.top, 4)
-                        }
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 10)
-            }
-        }
-    }
-
-    private func conversationRow(_ conversation: ChatConversation) -> some View {
-        ConversationListRow(
-            conversation: conversation,
-            isSelected: isChatShowing && conversation.id == viewModel.activeConversation.id,
-            isStreaming: viewModel.isResponding && conversation.id == viewModel.activeConversation.id,
-            isRenaming: conversationBeingRenamedIdentifier == conversation.id,
-            onSelect: {
-                viewModel.openConversation(withIdentifier: conversation.id)
-                onShowChat()
-            },
-            onStartRenaming: { conversationBeingRenamedIdentifier = conversation.id },
-            onFinishRenaming: { newTitle in
-                if let newTitle {
-                    viewModel.renameConversation(withIdentifier: conversation.id, to: newTitle)
-                }
-                conversationBeingRenamedIdentifier = nil
-            },
-            onDelete: { conversationPendingDeletion = conversation }
-        )
-    }
-}
-
-/// A small text-only button in the sidebar ("All chats (N)"):
-/// muted, ink on hover.
-private struct SidebarTextButton: View {
-    let title: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(DS.Typography.interface(size: 12, weight: .medium))
-                .foregroundColor(isHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .pointerCursor()
-    }
-}
-
-/// The search field above the full chat list. Esc clears it; Esc on an
-/// empty field closes the full list.
-private struct ChatListSearchField: View {
-    @Binding var searchQuery: String
-    var focusesOnAppear: Bool = false
-    var onEscapeWithEmptyQuery: () -> Void = {}
-
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(DS.Typography.interface(size: 11, weight: .medium))
-                .foregroundColor(DS.Colors.sidebarTextMuted)
-            TextField("Search chats", text: $searchQuery, prompt: DS.noFieldPrompt)
-                .dsFieldExample(String(
-                    localized: "Search chats",
-                    comment: "Placeholder of the chat search field."
-                ), isShown: searchQuery.isEmpty)
-                .textFieldStyle(.plain)
-                .font(DS.Typography.interface(size: 12))
-                .foregroundColor(DS.Colors.sidebarText)
-                .focused($isFocused)
-                .onExitCommand {
-                    if searchQuery.isEmpty {
-                        onEscapeWithEmptyQuery()
-                    } else {
-                        searchQuery = ""
-                    }
-                }
-                .onAppear { if focusesOnAppear { isFocused = true } }
-            if !searchQuery.isEmpty {
-                Button(action: { searchQuery = "" }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.sidebarTextMuted)
-                }
-                .buttonStyle(.plain)
-                .help("Clear search")
-                .accessibilityLabel("Clear search")
-                .pointerCursor()
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(DS.Colors.surface1)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
-        )
-    }
-}
 
 // MARK: - Banner Edge
 
@@ -2952,53 +2701,20 @@ private struct SpendLimitNoticeBanner: View {
 }
 
 /// "New chat — the last one had been quiet for 2 hours", with a way back.
-private struct QuietChatRestartNoticeBanner: View {
-    let notice: TextChatViewModel.QuietChatRestartNotice
-    let onReturnToPreviousChat: () -> Void
-    let onDismiss: () -> Void
-
-    @State private var isReturnButtonHovered = false
-    @State private var isCloseButtonHovered = false
+/// One line above a stream that isn't kept as usual: its file was damaged and set aside, or a newer elfhub made it and
+/// it lives in memory until quit.
+private struct StreamNoticeBanner: View {
+    let message: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "text.bubble")
+            Image(systemName: "exclamationmark.bubble")
                 .font(DS.Typography.interface(size: 11, weight: .semibold))
                 .padding(.top, 1)
-            Text(notice.message)
+            Text(message)
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button(action: onReturnToPreviousChat) {
-                Text("Back to that chat")
-                    .font(DS.Typography.interface(size: 11, weight: .semibold))
-                    .foregroundColor(DS.Colors.textPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
-                            .fill(DS.Colors.textSecondary.opacity(isReturnButtonHovered ? 0.25 : 0.15))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Open the chat that went quiet, to carry on there")
-            .onHover { isReturnButtonHovered = $0 }
-            .pointerCursor()
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(DS.Typography.interface(size: 10, weight: .semibold))
-                    .padding(4)
-                    .background(
-                        RoundedRectangle(cornerRadius: DS.CornerRadius.small)
-                            .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Dismiss")
-            .accessibilityLabel("Dismiss")
-            .onHover { isCloseButtonHovered = $0 }
-            .pointerCursor()
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
@@ -3010,120 +2726,6 @@ private struct QuietChatRestartNoticeBanner: View {
 
 // MARK: - Conversation Row
 
-/// One saved chat in the list: its title (when it was last used is in the
-/// tooltip), in the same three looks as the other sidebar rows
-/// (`SidebarRowState`). The delete button appears on hover so the list stays calm.
-private struct ConversationListRow: View {
-    let conversation: ChatConversation
-    let isSelected: Bool
-    /// A reply is streaming into this chat right now.
-    let isStreaming: Bool
-    /// The title is an editable field (Rename… from the context menu).
-    let isRenaming: Bool
-    let onSelect: () -> Void
-    let onStartRenaming: () -> Void
-    /// The new title on Return or when the field loses focus; nil on Esc.
-    let onFinishRenaming: (String?) -> Void
-    /// Asks first (the list shows the confirmation).
-    let onDelete: () -> Void
-
-    @State private var isHovered = false
-    @State private var isDeleteButtonHovered = false
-    @State private var titleDraft = ""
-    @FocusState private var isTitleFieldFocused: Bool
-    /// Return, Esc and losing focus can all end one rename (Esc also takes
-    /// the focus away); only the first one counts.
-    @State private var hasFinishedRenaming = false
-
-    private var rowState: SidebarRowState {
-        SidebarRowState(isSelected: isSelected, isHovered: isHovered)
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                if isRenaming {
-                    TextField("Chat title", text: $titleDraft, prompt: DS.noFieldPrompt)
-                        .textFieldStyle(.plain)
-                        .font(DS.Typography.interface(size: 12, weight: .medium))
-                        .foregroundColor(DS.Colors.sidebarText)
-                        .focused($isTitleFieldFocused)
-                        .onSubmit { finishRenaming(withTitle: titleDraft) }
-                        .onExitCommand { finishRenaming(withTitle: nil) }
-                        .onAppear {
-                            titleDraft = conversation.displayTitle
-                            hasFinishedRenaming = false
-                            isTitleFieldFocused = true
-                        }
-                        .onChange(of: isTitleFieldFocused) { _, isFocused in
-                            // Clicking elsewhere saves, like Return.
-                            if !isFocused { finishRenaming(withTitle: titleDraft) }
-                        }
-                } else {
-                    Text(conversation.displayTitle)
-                        .font(DS.Typography.interface(size: 13))
-                        .foregroundColor(rowState.labelColor)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            Spacer(minLength: 0)
-            if isStreaming {
-                // Working is one of the things blue means, so the dot is blue in every state.
-                Circle()
-                    .fill(DS.Colors.accentText)
-                    .frame(width: 6, height: 6)
-                    .help("Replying…")
-            }
-            if isHovered && !isRenaming {
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(DS.Typography.interface(size: 10, weight: .medium))
-                        // A trailing action keeps its own text colors in every row state; a blue one would read as a link.
-                        .foregroundColor(isDeleteButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                }
-                .buttonStyle(.plain)
-                .help("Delete chat…")
-                .accessibilityLabel("Delete chat…")
-                .onHover { isDeleteButtonHovered = $0 }
-                .pointerCursor()
-            }
-        }
-        // One line per chat; when it was last used is in the tooltip.
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
-                .fill(rowState.fillColor)
-        )
-        .contentShape(Rectangle())
-        .help(conversation.updatedAt.formatted(.relative(presentation: .named)))
-        .onTapGesture { if !isRenaming { onSelect() } }
-        // A tap gesture isn't a button to VoiceOver: say what the row does.
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { if !isRenaming { onSelect() } }
-        .accessibilityAction(named: "Rename", onStartRenaming)
-        .accessibilityAction(named: "Delete chat", onDelete)
-        .onHover { isHoveringRow in
-            isHovered = isHoveringRow
-            // The delete button goes away with the pointer, which may not report leaving it first.
-            if !isHoveringRow { isDeleteButtonHovered = false }
-        }
-        .pointerCursor()
-        .contextMenu {
-            Button("Rename…", action: onStartRenaming)
-            Divider()
-            Button("Delete chat…", role: .destructive, action: onDelete)
-        }
-    }
-
-    private func finishRenaming(withTitle newTitle: String?) {
-        guard !hasFinishedRenaming else { return }
-        hasFinishedRenaming = true
-        onFinishRenaming(newTitle)
-    }
-}
 
 // MARK: - Screen steps and where a reply stopped
 

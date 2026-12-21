@@ -238,7 +238,7 @@ struct ElfMorningBriefTests {
         try ElfScheduleStore(home: mainHome).save(tickedBrief)
 
         let packageFiles = try ElfExporter.packageFiles(
-            home: mainHome, configuration: elfManager.mainElf.configuration, options: ElfExporter.Options(), chats: []
+            home: mainHome, configuration: elfManager.mainElf.configuration, options: ElfExporter.Options()
         )
         #expect(!packageFiles.contains { $0.path.contains("schedules") || $0.path.contains(".elfhub") })
         #expect(!packageFiles.contains { packageFile in

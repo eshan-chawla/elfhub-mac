@@ -153,7 +153,7 @@ struct ElfScheduleTests {
         try ElfScheduleStore(home: home).save(makeSchedule())
         let exportURL = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString).elf")
         defer { try? FileManager.default.removeItem(at: exportURL) }
-        try ElfExporter.export(home: home, configuration: home.readConfiguration(), options: ElfExporter.Options(), chats: [], to: exportURL)
+        try ElfExporter.export(home: home, configuration: home.readConfiguration(), options: ElfExporter.Options(), to: exportURL)
         let exportedText = String(decoding: try Data(contentsOf: exportURL), as: UTF8.self)
         #expect(!exportedText.contains("schedules/"))
         #expect(!exportedText.contains(".elfhub"))

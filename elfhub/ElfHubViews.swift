@@ -415,21 +415,18 @@ struct ElfHubPage: View {
     @Binding var selectedTab: ElfPageTab
     let onOpenElf: (String) -> Void
     let onOpenSettings: () -> Void
-    let onStartNewChat: () -> Void
 
     init(
         companionManager: CompanionManager,
         elfIdentifier: String,
         selectedTab: Binding<ElfPageTab>,
         onOpenElf: @escaping (String) -> Void,
-        onOpenSettings: @escaping () -> Void,
-        onStartNewChat: @escaping () -> Void
+        onOpenSettings: @escaping () -> Void
     ) {
         self.companionManager = companionManager
         self._selectedTab = selectedTab
         self.onOpenElf = onOpenElf
         self.onOpenSettings = onOpenSettings
-        self.onStartNewChat = onStartNewChat
         let elfManager = companionManager.elfManager
         _elfEditor = StateObject(wrappedValue: (try? ElfEditor(elfIdentifier: elfIdentifier, elfManager: elfManager))
             ?? ElfEditor(editingMainElfOf: elfManager))
@@ -452,8 +449,7 @@ struct ElfHubPage: View {
                 companionManager: companionManager,
                 elfEditor: elfEditor,
                 onOpenElf: onOpenElf,
-                onOpenSettings: onOpenSettings,
-                onStartNewChat: onStartNewChat
+                onOpenSettings: onOpenSettings
             )
         } else {
             sideElfPage
@@ -484,8 +480,8 @@ struct ElfHubPage: View {
 
             switch selectedTab {
             case .chat:
-                TextChatView(viewModel: companionManager.textChatViewModel, showsRecentChatsMenu: false)
-                    .onAppear { companionManager.textChatViewModel.openElfThread(forElfIdentifier: elfEditor.elf.id) }
+                TextChatView(viewModel: companionManager.textChatViewModel)
+                    .onAppear { companionManager.textChatViewModel.selectElf(withIdentifier: elfEditor.elf.id) }
             case .work:
                 MainAppPage {
                     Text("What \(elfEditor.elf.configuration.identity.name) worked on: tasks you or \(companionManager.elfManager.mainElf.configuration.identity.name) gave it, the files in its folder, and every change it made.")
@@ -2295,7 +2291,6 @@ private struct ElfHomeAndExportSection: View {
         savePanel.canCreateDirectories = true
         let accessoryHostingView = NSHostingView(rootView: ElfExportOptionsView(
             exportOptionsModel: exportOptionsModel,
-            elfName: elfEditor.elf.configuration.identity.name,
             isMainElf: elfEditor.isMainElf
         ))
         accessoryHostingView.frame.size = accessoryHostingView.fittingSize
@@ -2306,8 +2301,7 @@ private struct ElfHomeAndExportSection: View {
             try elfEditor.export(
                 to: destinationURL,
                 options: exportOptionsModel.options,
-                preferredModels: companionManager.preferredModelsForElfExport(),
-                chats: companionManager.chatConversationStore.conversations
+                preferredModels: companionManager.preferredModelsForElfExport()
             )
             let exportedFileName = destinationURL.lastPathComponent
             exportMessage = String(localized: "Exported to \(exportedFileName).", comment: "Elf page › Export: note after the .elf file was saved.")
@@ -2319,15 +2313,13 @@ private struct ElfHomeAndExportSection: View {
     }
 }
 
-/// The save panel's switches: notes about you (on; the main Elf only),
-/// chats (off).
+/// The save panel's switch: notes about you (on; the main Elf only).
 private final class ElfExportOptionsModel: ObservableObject {
     @Published var options = ElfExporter.Options()
 }
 
 private struct ElfExportOptionsView: View {
     @ObservedObject var exportOptionsModel: ElfExportOptionsModel
-    let elfName: String
     /// Only the main Elf's export can carry the notes about you.
     let isMainElf: Bool
 
@@ -2347,8 +2339,6 @@ private struct ElfExportOptionsView: View {
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
             }
-            Toggle("Include chats with \(elfName)", isOn: $exportOptionsModel.options.includesChats)
-                .toggleStyle(.checkbox)
         }
         .padding(12)
         .frame(width: 380, alignment: .leading)
@@ -2395,12 +2385,6 @@ struct ElfImportPreviewSheet: View {
                     previewLine(String(
                         localized: "Not its notes about the person who made it: your Elfs share your main Elf's notes about you",
                         comment: "Elf import preview: the .elf's user.md is left out."
-                    ))
-                }
-                if importPreview.chatCount > 0 {
-                    previewLine(String(
-                        localized: "\(importPreview.chatCount) chats, added to your chats",
-                        comment: "Elf import preview: how many chats the .elf brings."
                     ))
                 }
                 if !importPreview.configuration.identity.aliases.isEmpty {

@@ -59,41 +59,6 @@ struct ElfTaskReportingTests {
         #expect(ElfStatusBlock.text(unreportedFinishedTasks: [], runningTasks: [], tasksWaitingForAnswers: [], elfNameForIdentifier: { $0 }) == nil)
     }
 
-    // MARK: Searching chats
-
-    private func conversation(title: String, updatedAt: Date, messages: [(StoredChatMessage.Role, String)]) -> ChatConversation {
-        var conversation = ChatConversation(title: title, createdAt: updatedAt)
-        conversation.messages = messages.map { role, text in StoredChatMessage(role: role, text: text) }
-        conversation.updatedAt = updatedAt
-        return conversation
-    }
-
-    @Test func newestMatchesFirst() {
-        let olderConversation = conversation(title: "Trip", updatedAt: Date(timeIntervalSince1970: 100), messages: [(.user, "flights to Lisbon?")])
-        let newerConversation = conversation(title: "More trip", updatedAt: Date(timeIntervalSince1970: 200), messages: [(.assistant, "Lisbon in May is lovely")])
-        let unrelatedConversation = conversation(title: "Code", updatedAt: Date(timeIntervalSince1970: 300), messages: [(.user, "fix the build")])
-        let searchResults = ChatConversationSearch.search(query: "lisbon", in: [olderConversation, newerConversation, unrelatedConversation])
-        #expect(searchResults.map(\.conversationTitle) == ["More trip", "Trip"])
-    }
-
-    @Test func snippetsAreCappedAndResultsLimited() {
-        let longText = String(repeating: "word ", count: 200) + "lisbon " + String(repeating: "word ", count: 200)
-        let conversations = (1...8).map { conversationNumber in
-            conversation(title: "Chat \(conversationNumber)", updatedAt: Date(timeIntervalSince1970: Double(conversationNumber)), messages: [(.user, longText)])
-        }
-        let searchResults = ChatConversationSearch.search(query: "Lisbon", in: conversations)
-        #expect(searchResults.count == ChatConversationSearch.maximumResultCount)
-        #expect(searchResults.allSatisfy { $0.snippet.count <= ChatConversationSearch.maximumSnippetLength })
-        #expect(searchResults.first?.snippet.contains("lisbon") == true)
-    }
-
-    @Test func errorBubblesAreNotSearched() {
-        var errorConversation = conversation(title: "Oops", updatedAt: Date(), messages: [])
-        errorConversation.messages = [StoredChatMessage(role: .assistant, text: "Lisbon error", isError: true)]
-        #expect(ChatConversationSearch.search(query: "lisbon", in: [errorConversation]).isEmpty)
-        #expect(ChatConversationSearch.search(query: "  ", in: [errorConversation]).isEmpty)
-    }
-
     // MARK: Sorting requests
 
     @Test func shortcutsDecideWithoutAModel() {
@@ -488,11 +453,10 @@ struct ElfTaskReportingTests {
         var conversation = ChatConversation()
         let taskIdentifier = UUID()
         conversation.appendTaskReport("Juniper finished it.", elfIdentifier: "juniper", taskIdentifier: taskIdentifier)
-        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
-        #expect(decodedConversation.messages.last?.kind == .taskReport)
-        #expect(decodedConversation.messages.last?.taskIdentifier == taskIdentifier)
-        #expect(decodedConversation.messages.last?.speakingElfIdentifier == "juniper")
-        #expect(decodedConversation.historyTurns(maximumTurnCount: 10).isEmpty)
+        let decodedReport = try JSONDecoder().decode(StoredChatMessage.self, from: JSONEncoder().encode(try #require(conversation.messages.last)))
+        #expect(decodedReport.kind == .taskReport)
+        #expect(decodedReport.taskIdentifier == taskIdentifier)
+        #expect(decodedReport.speakingElfIdentifier == "juniper")
     }
 
     @Test func questionsAboutTheScreenAreNotSentToTheBackground() {

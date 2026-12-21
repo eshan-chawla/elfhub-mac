@@ -35,7 +35,7 @@ final class TextChatWindowManager: NSObject, NSWindowDelegate {
             return
         }
 
-        let hostingView = NSHostingView(rootView: TextChatView(viewModel: textChatViewModel, showsRecentChatsMenu: true))
+        let hostingView = NSHostingView(rootView: TextChatView(viewModel: textChatViewModel))
 
         let chatWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 560),

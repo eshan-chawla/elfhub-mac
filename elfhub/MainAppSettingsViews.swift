@@ -426,7 +426,7 @@ private struct PrivacySettingsContent: View {
         SettingsSection(title: String(localized: "Chats", comment: "Settings: section title.")) {
             ChatHistorySettingsSection(
                 chatConversationStore: companionManager.chatConversationStore,
-                onDeleteAllChats: { companionManager.textChatViewModel.deleteAllConversations() }
+                onDeleteAllChats: { Task { await companionManager.textChatViewModel.clearEveryElfsHistory() } }
             )
             SettingsRowDivider()
             MainElfMemorySettingsRow(chatConversationStore: companionManager.chatConversationStore)
@@ -553,10 +553,9 @@ private struct AppUpdatesSettingsSection: View {
 /// Where chats are kept and how to remove them.
 struct ChatHistorySettingsSection: View {
     @ObservedObject var chatConversationStore: ChatConversationStore
-    /// Goes through the chat, so the chat on screen and the lessons it holds
-    /// go too (`TextChatViewModel.deleteAllConversations`).
+    /// Goes through the chat, so every Elf's history and the lessons it holds
+    /// go (`TextChatViewModel.clearEveryElfsHistory`; refused while a turn is under way).
     let onDeleteAllChats: () -> Void
-    @AppStorage(ChatTitleSettings.isEnabledKey) private var namesChatsAutomatically = true
     @State private var isConfirmingDeleteAll = false
     @State private var isConfirmingDeleteScreenshots = false
     /// Measured on appear and a moment after the chats change, not in
@@ -618,25 +617,6 @@ struct ChatHistorySettingsSection: View {
                     set: { chatConversationStore.setKeepingDrawnAnswersAsLessonsEnabled($0) }
                 )
             )
-            SettingsRowDivider()
-            SettingsToggleRow(
-                iconName: "textformat",
-                title: String(localized: "Name chats automatically", comment: "Settings: row title."),
-                detail: namesChatsAutomatically
-                    ? String(
-                        localized: "After the first reply, sends that exchange to your language model for a title.",
-                        comment: "Settings: detail of “Name chats automatically” when on."
-                    )
-                    : String(
-                        localized: "Chats are named with the first thing you said.",
-                        comment: "Settings: detail of “Name chats automatically” when off."
-                    ),
-                info: String(
-                    localized: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
-                    comment: "Settings: info of “Name chats automatically”."
-                ),
-                isOn: $namesChatsAutomatically
-            )
 
             // Neutral actions and facts on the left; the destructive button
             // on its own at the right edge, red, so it's never clicked by
@@ -658,13 +638,9 @@ struct ChatHistorySettingsSection: View {
             HStack(spacing: 10) {
                 Button("Show in Finder") { chatConversationStore.revealStorageFolderInFinder() }
                     .pointerCursor()
-                Text("\(chatConversationStore.conversations.count) saved")
-                    .font(DS.Typography.interface(size: 12))
-                    .foregroundColor(DS.Colors.textSecondary)
                 Spacer()
                 Button("Delete all chats…") { isConfirmingDeleteAll = true }
                     .dsDestructiveSecondaryButtonStyle()
-                    .disabled(chatConversationStore.conversations.isEmpty)
             }
             .padding(.vertical, 10)
         }

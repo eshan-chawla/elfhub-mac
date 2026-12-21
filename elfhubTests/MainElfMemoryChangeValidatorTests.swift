@@ -165,11 +165,11 @@ struct MainElfMemoryChangeValidatorTests {
 
     /// Words heard hands-free may be the room's: the keeper never quotes them.
     @Test func theKeeperNeverQuotesAMessageHeardHandsFree() throws {
-        let conversation = ChatConversation(title: "trip", messages: [
+        let conversation = MainElfMemoryChat(id: UUID(), messages: [
             StoredChatMessage(role: .user, text: "we're going to Lisbon in May"),
             StoredChatMessage(role: .user, text: "I'm allergic to peanuts", inputSource: .spoken, wasHeardHandsFree: true),
             StoredChatMessage(role: .user, text: "I prefer aisle seats", inputSource: .spoken),
-        ])
+        ], updatedAt: Date())
         #expect(MainElfMemoryPlanner.usersOwnMessages(in: conversation) == ["we're going to Lisbon in May", "I prefer aisle seats"])
 
         // Kept across a save, and chats saved before it was marked read as not hands-free.
@@ -180,12 +180,12 @@ struct MainElfMemoryChangeValidatorTests {
     }
 
     @Test func theTranscriptMarksTheElfsLinesAsContextOnly() {
-        let conversation = ChatConversation(title: "trip", messages: [
+        let conversation = MainElfMemoryChat(id: UUID(), messages: [
             StoredChatMessage(role: .user, text: "we're going to Lisbon in May"),
             StoredChatMessage(role: .assistant, text: "you seem to love seafood"),
             StoredChatMessage(role: .assistant, text: "network problem", isError: true),
             StoredChatMessage(role: .user, text: ""),
-        ])
+        ], updatedAt: Date())
         let transcript = MainElfMemoryPlanner.proposalTranscript(of: conversation, elfName: "Juniper")
         #expect(transcript.contains("user: we're going to Lisbon in May"))
         #expect(transcript.contains("Juniper (context only, never a quote): you seem to love seafood"))

@@ -222,7 +222,6 @@ enum ElfToolsThatOnlyRead {
         "fetch_page",
         "list_tasks",
         "check_task",
-        "search_chats",
         InspectPageTool.toolName,
         MacDataTools.findEventsToolName,
         MacDataTools.findRemindersToolName,

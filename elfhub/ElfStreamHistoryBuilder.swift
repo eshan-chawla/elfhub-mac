@@ -90,8 +90,16 @@ enum ElfStreamHistoryBuilder {
                 if isInCurrentSession || !turnReadOutsideContent {
                     carriedTurns.append(answeredTurn)
                 } else {
+                    // Only the user's own words cross: lines a Services quote brought in were outside content too.
+                    let questionMessage = questionRecord.message
+                    let usersOwnQuestionText = questionMessage.quotesOutsideText
+                        ? ChatAttachment.historyText(
+                            userText: ServicesQuote.usersOwnWords(in: questionMessage.text),
+                            attachments: questionMessage.attachments
+                        )
+                        : answeredTurn.userText
                     carriedTurns.append(LanguageModelHistoryTurn(
-                        userText: answeredTurn.userText,
+                        userText: usersOwnQuestionText,
                         assistantText: replyLeftOutAfterOutsideContentText
                     ))
                 }

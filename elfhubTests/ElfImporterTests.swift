@@ -32,7 +32,6 @@ struct ElfImporterTests {
 
     /// An exported Juniper (made in its own temporary roster).
     private func exportedJuniper(
-        withChats: Bool = false,
         preferredModels: ElfConfiguration.PreferredModels? = nil,
         capabilities: ElfConfiguration.Capabilities = ElfConfiguration.Capabilities(webEnabled: true, allowsWebAndUserFoldersTogether: true)
     ) throws -> URL {
@@ -43,15 +42,11 @@ struct ElfImporterTests {
         var configuration = juniper.home.readConfiguration()
         configuration.preferredModels = preferredModels
         configuration.capabilities = capabilities
-        var conversation = ChatConversation(title: "Trip")
-        let exchange = conversation.appendExchange(userText: "Juniper, flights?", inputSource: .typed, speakingElfIdentifier: "juniper")
-        conversation.setText("TAP.", ofMessageWithIdentifier: exchange.assistantMessageIdentifier)
         let exportURL = sourceFixture.rootDirectory.appendingPathComponent("Juniper.elf")
         try ElfExporter.export(
             home: juniper.home,
             configuration: configuration,
-            options: ElfExporter.Options(includesChats: withChats),
-            chats: [conversation],
+            options: ElfExporter.Options(),
             exportedElfIdentifier: "juniper",
             to: exportURL
         )
@@ -66,7 +61,7 @@ struct ElfImporterTests {
         let importPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [])
         #expect(importPreview.elfName == "Juniper")
         #expect(importPreview.fileCount >= 1)
-        let importedElf = try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory, onImportedChat: { _ in })
+        let importedElf = try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory)
         #expect(importedElf.configuration.identity.emoji == "🧝")
         #expect(importedElf.home.readSoul() == "# soul\n\nbe brief")
         #expect(try String(contentsOf: importedElf.home.filesDirectory.appendingPathComponent("trip.md"), encoding: .utf8) == "lisbon notes")
@@ -81,7 +76,7 @@ struct ElfImporterTests {
         defer { try? FileManager.default.removeItem(at: packageURL.deletingLastPathComponent()) }
         let importPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [])
         #expect(importPreview.elfName == "Juniper 2")
-        let importedElf = try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory, onImportedChat: { _ in })
+        let importedElf = try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory)
         #expect(importedElf.configuration.identity.name == "Juniper 2")
         #expect(fixture.elfManager.elfs.count == 3)
     }
@@ -94,8 +89,7 @@ struct ElfImporterTests {
         let importedElf = try ElfImporter.install(
             try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: []),
             elfManager: fixture.elfManager,
-            importsDirectory: fixture.importsDirectory,
-            onImportedChat: { _ in }
+            importsDirectory: fixture.importsDirectory
         )
         // The web is on by default for every Elf, but an imported one arrives with it off.
         #expect(importedElf.configuration.capabilities.webEnabled == false)
@@ -113,30 +107,12 @@ struct ElfImporterTests {
         defer { try? FileManager.default.removeItem(at: packageURL.deletingLastPathComponent()) }
         let matchingPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [claudeConfiguration])
         #expect(matchingPreview.matchingConfigurationIdentifier == claudeConfiguration.id)
-        let importedElf = try ElfImporter.install(matchingPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory, onImportedChat: { _ in })
+        let importedElf = try ElfImporter.install(matchingPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory)
         #expect(importedElf.home.readLocalSettings().languageModelConfigurationIdentifier == claudeConfiguration.id)
 
         let unmatchedPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [])
         #expect(unmatchedPreview.matchingConfigurationIdentifier == nil)
         #expect(unmatchedPreview.modelHint != nil)
-    }
-
-    @Test func importedChatsGetNewIdentifiersAndTheNewElf() throws {
-        let fixture = makeFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }
-        let packageURL = try exportedJuniper(withChats: true)
-        defer { try? FileManager.default.removeItem(at: packageURL.deletingLastPathComponent()) }
-        let importPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [])
-        #expect(importPreview.chatCount == 1)
-        var importedChats: [ChatConversation] = []
-        let importedElf = try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory, onImportedChat: { importedChats.append($0) })
-        let importedChat = try #require(importedChats.first)
-        #expect(importedChat.messages.last?.speakingElfIdentifier == importedElf.id)
-        // It comes in as the imported elf's own ongoing chat.
-        #expect(importedChat.elfIdentifier == importedElf.id)
-        #expect(importedChat.wasImportedWithAnElf)
-        let exportedChat = try #require(importPreview.chats.first)
-        #expect(importedChat.id != exportedChat.id)
     }
 
     @Test func aPreviewWritesNothing() throws {
@@ -198,28 +174,14 @@ struct ElfImporterTests {
         configuration.behaviour.tone = String(repeating: "t", count: 5_000)
         configuration.identity.aliases = (1...12).map { "Alias\($0)" }
         let exportURL = sourceFixture.rootDirectory.appendingPathComponent("Juniper.elf")
-        try ElfExporter.export(home: juniper.home, configuration: configuration, options: ElfExporter.Options(), chats: [], exportedElfIdentifier: "juniper", to: exportURL)
+        try ElfExporter.export(home: juniper.home, configuration: configuration, options: ElfExporter.Options(), exportedElfIdentifier: "juniper", to: exportURL)
         let importedElf = try ElfImporter.install(
             try ElfImporter.preview(packageURL: exportURL, elfManager: fixture.elfManager, configurations: []),
             elfManager: fixture.elfManager,
-            importsDirectory: fixture.importsDirectory,
-            onImportedChat: { _ in }
+            importsDirectory: fixture.importsDirectory
         )
         #expect(importedElf.home.readSoul().count <= ElfHome.soulCharacterLimit)
         #expect(importedElf.configuration.behaviour.tone.count <= ElfImporter.maximumToneCharacters)
         #expect(importedElf.configuration.identity.aliases.count <= ElfNameRules.maximumAliasCount)
-    }
-
-    @Test func importedChatsAreOrdinaryExchangesWithNewMessageIds() throws {
-        let fixture = makeFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }
-        let packageURL = try exportedJuniper(withChats: true)
-        defer { try? FileManager.default.removeItem(at: packageURL.deletingLastPathComponent()) }
-        let importPreview = try ElfImporter.preview(packageURL: packageURL, elfManager: fixture.elfManager, configurations: [])
-        var importedChats: [ChatConversation] = []
-        try ElfImporter.install(importPreview, elfManager: fixture.elfManager, importsDirectory: fixture.importsDirectory, onImportedChat: { importedChats.append($0) })
-        let exportedMessageIdentifiers = Set(importPreview.chats.flatMap(\.messages).map(\.id))
-        let importedMessages = importedChats.flatMap(\.messages)
-        #expect(importedMessages.allSatisfy { !exportedMessageIdentifiers.contains($0.id) && $0.kind == .exchange && $0.taskIdentifier == nil })
     }
 }

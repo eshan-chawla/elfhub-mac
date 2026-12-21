@@ -591,8 +591,6 @@ One entry per test file, with what it covers.
   model that can act means no screen agent, the settings line says when acting is unavailable, the choice is remembered)
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
   is offered, never to a foreground turn, a search counts as web use, paused turns continued)
-- `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
-  deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, the web on by
   default for every Elf and a saved off kept, web tools offered only to background workers and refused in a foreground turn, a foreground
   turn's tools for the main and a side Elf without web_search or fetch_page (`elfToolsForTurn` with `CompanionManager.outsideTools`),
@@ -1167,18 +1165,18 @@ One entry per test file, with what it covers.
 - `ElfStreamLibraryTests` (an Elf's search never returns another's unless asked, a stable conversation identifier per Elf, removing a
   stream deletes its folder, "Save chats" off writes nothing and on writes again with the window kept in view, the safety mark carried
   into memory, a newer elfhub's file left alone with an in-memory stream, a relaunch starting one new session, an unusable identifier refused)
+- `ElfStreamTurnTests` (a typed turn writes its question and reply to the selected Elf's store, one session, unmarked, nothing in
+  another Elf's; a turn that read a page marks its own question and reply and the session in the store, an earlier turn and another Elf's
+  session left clean)
 - `ElfStreamHistoryBuilderTests` (a marked turn kept whole in the current session and only its question from an earlier one, an earlier
   unmarked turn kept, an earlier report one line with its title or without, several reports of a task one line, errors and unanswered
   questions left out, the summary first and fenced and cut to its limit, the budget keeping the newest)
 - `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
   move retried at the next launch, nothing else touched)
-- `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
-  who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
-  (updated in place, closed when the reply
-  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup and screen steps
-  in a reopened chat, including a stopped reply without text and keeping a stopped turn out of a newly loaded chat;
-  `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
-  older copy is saved again and across a relaunch, only on the chat marked; the kinds read kept the same way, an unknown kind as a file)
+- `ChatHistoryTests` (who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit
+  activities under replies (updated in place, closed when the reply ends, older and damaged lists), voice turns, screenshot storage and
+  clearing a stream's history deleting its screenshots, saved marks, exchange lookup and screen steps, a stream's history keeping what was
+  done on the screen, a reply's speaker round-tripping, the test host's streams folder being none)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `DeveloperModeTests` (availability: dev builds, the published app only with the hidden switch, never the test host; Back from its
   pages; a preview from any page never changes the seen version or progress; "Pretend I updated from…" sets the seen version back or
@@ -1190,8 +1188,6 @@ One entry per test file, with what it covers.
 - `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by an old name, the "&" spellings of four
   pages included, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most
   80 characters with their longer text behind `subtitleInfo`)
-- `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
-  rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history, the
   header drag, the window opening at the screen's top right and growing downward, the view asking for exactly its card, with no room
   around it)

@@ -380,7 +380,6 @@ struct MainElfCaptainPage: View {
     @ObservedObject private var mainElfMemoryKeeper: MainElfMemoryKeeper
     let onOpenElf: (String) -> Void
     let onOpenSettings: () -> Void
-    let onStartNewChat: () -> Void
 
     @AppStorage(MainElfMemorySettings.isEnabledKey) private var buildsMemoryFromChats = true
     @State private var isShowingNewElfSheet = false
@@ -389,8 +388,7 @@ struct MainElfCaptainPage: View {
         companionManager: CompanionManager,
         elfEditor: ElfEditor,
         onOpenElf: @escaping (String) -> Void,
-        onOpenSettings: @escaping () -> Void,
-        onStartNewChat: @escaping () -> Void
+        onOpenSettings: @escaping () -> Void
     ) {
         self.companionManager = companionManager
         self.elfEditor = elfEditor
@@ -399,7 +397,6 @@ struct MainElfCaptainPage: View {
         self.mainElfMemoryKeeper = companionManager.mainElfMemoryKeeper
         self.onOpenElf = onOpenElf
         self.onOpenSettings = onOpenSettings
-        self.onStartNewChat = onStartNewChat
     }
 
     private var sideElfs: [Elf] {
@@ -420,11 +417,7 @@ struct MainElfCaptainPage: View {
                 ),
                 avatarSize: 48
             ) {
-                HStack(spacing: 8) {
-                    ElfSettingsButton(action: onOpenSettings)
-                    Button("New chat", action: onStartNewChat)
-                        .dsPrimaryButtonStyle(size: .small)
-                }
+                ElfSettingsButton(action: onOpenSettings)
             }
             .padding(.bottom, 4)
 

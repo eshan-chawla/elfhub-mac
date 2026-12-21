@@ -22,31 +22,6 @@ struct SideElfTurnTests {
         )
     }
 
-    private func historyTurns(count: Int, speakingElfName: (Int) -> String?) -> [LanguageModelHistoryTurn] {
-        (1...count).map { turnNumber in
-            LanguageModelHistoryTurn(
-                userText: "question \(turnNumber)",
-                assistantText: "answer \(turnNumber)",
-                speakingElfName: speakingElfName(turnNumber)
-            )
-        }
-    }
-
-    @Test func aSideElfSeesOtherSpeakersPrefixed() {
-        let storedHistory = historyTurns(count: 3) { turnNumber in turnNumber == 2 ? "Juniper" : nil }
-        let juniperHistory = CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory)
-        #expect(juniperHistory.map(\.assistantText) == ["[Pip] answer 1", "answer 2", "[Pip] answer 3"])
-        let mainHistory = CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Pip", from: storedHistory)
-        #expect(mainHistory.map(\.assistantText) == ["answer 1", "[Juniper] answer 2", "answer 3"])
-    }
-
-    @Test func aSideElfGetsSixExchangesAndMainTen() {
-        let storedHistory = historyTurns(count: 12) { _ in nil }
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory).count == 6)
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Pip", from: storedHistory).count == 10)
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory).first?.userText == "question 7")
-    }
-
     @Test func aSideElfWorksInItsOwnFolderWithItsOwnRoleAndRounds() {
         let mainElf = elf("main", "Pip")
         let juniper = elf("juniper", "Juniper")

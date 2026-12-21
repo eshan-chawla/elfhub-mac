@@ -179,7 +179,6 @@ struct SharedUserNotesTests {
             home: mainElf.home,
             configuration: mainElf.home.readConfiguration(),
             options: ElfExporter.Options(),
-            chats: [],
             exportedElfIdentifier: mainElf.id
         ).map(\.path)
         #expect(mainElfPackagePaths.contains("elf/user.md"), "the main Elf's export includes the notes by default")
@@ -188,7 +187,6 @@ struct SharedUserNotesTests {
             home: mainElf.home,
             configuration: mainElf.home.readConfiguration(),
             options: ElfExporter.Options(includesProfile: false),
-            chats: [],
             exportedElfIdentifier: mainElf.id
         ).map(\.path)
         #expect(!mainElfPackagePathsWithoutNotes.contains("elf/user.md"))
@@ -197,7 +195,6 @@ struct SharedUserNotesTests {
             home: sideElf.home,
             configuration: sideElf.home.readConfiguration(),
             options: ElfExporter.Options(includesProfile: true),
-            chats: [],
             exportedElfIdentifier: sideElf.id
         ).map(\.path)
         #expect(!sideElfPackagePaths.contains("elf/user.md"), "a side Elf's export never has user.md")
@@ -214,7 +211,6 @@ struct SharedUserNotesTests {
             home: sourceMainElf.home,
             configuration: sourceMainElf.home.readConfiguration(),
             options: ElfExporter.Options(),
-            chats: [],
             exportedElfIdentifier: sourceMainElf.id,
             to: packageURL
         )
@@ -226,8 +222,7 @@ struct SharedUserNotesTests {
         let importedElf = try ElfImporter.install(
             importPreview,
             elfManager: fixture.elfManager,
-            importsDirectory: fixture.rootDirectory.appendingPathComponent("Imports", isDirectory: true),
-            onImportedChat: { _ in }
+            importsDirectory: fixture.rootDirectory.appendingPathComponent("Imports", isDirectory: true)
         )
         #expect(!importedElf.isMainElf)
         #expect(!FileManager.default.fileExists(atPath: importedElf.home.userNotesURL.path))

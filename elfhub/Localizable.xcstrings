@@ -417,23 +417,6 @@
         }
       }
     },
-    "“%@”, its saved screenshots and its lessons are removed from this Mac. It can't be undone." : {
-      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”, sus capturas de pantalla guardadas y sus lecciones se eliminan de este Mac. No se puede deshacer."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”, इसके सेव किए गए स्क्रीनशॉट और इसके सबक इस Mac से हटा दिए जाते हैं। इसे पूर्ववत नहीं किया जा सकता।"
-          }
-        }
-      }
-    },
     "“%@”: %@" : {
       "comment" : "Elf editor error: a rejected other name, then why it was rejected.",
       "localizations" : {
@@ -4376,65 +4359,6 @@
       },
       "shouldTranslate" : false
     },
-    "%lld chats, added to your chats" : {
-      "comment" : "Elf import preview: how many chats the .elf brings.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld chat, added to your chats"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld chats, added to your chats"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld chat, añadido a tus chats"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld chats, añadidos a tus chats"
-                }
-              }
-            }
-          }
-        },
-        "hi" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld चैट, आपकी चैट्स में जोड़ी गई"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld चैट्स, आपकी चैट्स में जोड़ी गईं"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld commands" : {
       "comment" : "Settings › Kits › Official kits: how many commands a kit has.",
       "localizations" : {
@@ -5374,65 +5298,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld सेकंड"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld saved" : {
-      "comment" : "Shown by ChatHistorySettingsSection in MainAppSettingsViews.swift.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld saved"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld saved"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld guardado"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld guardados"
-                }
-              }
-            }
-          }
-        },
-        "hi" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld सेव हैं"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld सेव हैं"
                 }
               }
             }
@@ -6491,6 +6356,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ के लिए एक नैचुरल, मददगार आवाज़। आपके बाकी हर Elf को अलग आवाज़ मिलती है"
+          }
+        }
+      }
+    },
+    "A newer elfhub saved this conversation, so it's left as it is and nothing new is saved until you update." : {
+      "comment" : "One-line notice in an Elf's conversation: its file is from a newer elfhub, so it isn't written.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una versión más nueva de elfhub guardó esta conversación, así que se deja como está y no se guarda nada nuevo hasta que actualices."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "elfhub के नए संस्करण ने यह बातचीत सहेजी है, इसलिए इसे जैसा है वैसा ही छोड़ा गया है और अपडेट करने तक कुछ नया नहीं सहेजा जाएगा।"
           }
         }
       }
@@ -7974,23 +7856,6 @@
         }
       }
     },
-    "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said." : {
-      "comment" : "Settings: info of “Name chats automatically”.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tras la primera respuesta de un chat, su pregunta y su respuesta se envían una vez más a tu modelo de lenguaje para obtener un título corto, corrigiendo errores al hablar. Desactivado: los chats se nombran con lo primero que dijiste."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "किसी चैट के पहले जवाब के बाद, उसका सवाल और जवाब एक बार और आपके लैंग्वेज मॉडल को भेजा जाता है ताकि एक छोटा टाइटल मिले — बोलने की गलतियाँ ठीक करते हुए। बंद: चैट्स का नाम आपकी कही पहली बात से रखा जाता है।"
-          }
-        }
-      }
-    },
     "After every check" : {
       "comment" : "Shown by ElfScheduleAddSheet in ElfScheduleAddSheet.swift.",
       "localizations" : {
@@ -8042,23 +7907,6 @@
         }
       }
     },
-    "After the first reply, sends that exchange to your language model for a title." : {
-      "comment" : "Settings: detail of “Name chats automatically” when on.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tras la primera respuesta, envía ese intercambio a tu modelo de lenguaje para titularlo."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "पहले जवाब के बाद, टाइटल के लिए बातचीत आपके लैंग्वेज मॉडल को भेजता है।"
-          }
-        }
-      }
-    },
     "All at once when the take ends. Works with every speech-to-text." : {
       "comment" : "Settings › Dictation: When to type, on let go.",
       "localizations" : {
@@ -8072,82 +7920,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "टेक खत्म होने पर सब एक साथ। हर स्पीच-टू-टेक्स्ट के साथ काम करता है।"
-          }
-        }
-      }
-    },
-    "All chats" : {
-      "comment" : "Sidebar section header while every chat is shown.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los chats"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "सभी चैट्स"
-          }
-        }
-      }
-    },
-    "All chats (%lld)" : {
-      "comment" : "Sidebar button that shows every chat; how many.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "All chats (%lld)"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "All chats (%lld)"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Todos los chats (%lld)"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Todos los chats (%lld)"
-                }
-              }
-            }
-          }
-        },
-        "hi" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "सभी चैट्स (%lld)"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "सभी चैट्स (%lld)"
-                }
-              }
-            }
           }
         }
       }
@@ -10525,40 +10297,6 @@
         }
       }
     },
-    "Back to recent chats (Esc)" : {
-      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Volver a los chats recientes (Esc)"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "हाल की चैट्स पर वापस (Esc)"
-          }
-        }
-      }
-    },
-    "Back to that chat" : {
-      "comment" : "Shown by QuietChatRestartNoticeBanner in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Volver a ese chat"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "उस चैट पर वापस"
-          }
-        }
-      }
-    },
     "Back to the tour" : {
       "comment" : "Settings: the Back row at the top, returning to the tour.",
       "localizations" : {
@@ -11698,23 +11436,6 @@
         }
       }
     },
-    "Chat title" : {
-      "comment" : "Shown by ConversationListRow in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Título del chat"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट का टाइटल"
-          }
-        }
-      }
-    },
     "Chat with %@" : {
       "comment" : "Title of a side Elf's own chat; the Elf's name.",
       "localizations" : {
@@ -11994,7 +11715,7 @@
       }
     },
     "Chats" : {
-      "comment" : "Settings › Usage and limits: usage category.\nSettings: section title.\nSidebar section header.",
+      "comment" : "Settings › Usage and limits: usage category.\nSettings: section title.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -12006,23 +11727,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "चैट्स"
-          }
-        }
-      }
-    },
-    "Chats are named with the first thing you said." : {
-      "comment" : "Settings: detail of “Name chats automatically” when off.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los chats se nombran con lo primero que dijiste."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट्स का नाम आपकी कही पहली बात से रखा जाता है।"
           }
         }
       }
@@ -12777,23 +12481,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "सफ़ाई नहीं हो पाई। जैसा सुना, वैसा टाइप किया।"
-          }
-        }
-      }
-    },
-    "Clear search" : {
-      "comment" : "Shown by ChatListSearchField in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar búsqueda"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "सर्च साफ़ करें"
           }
         }
       }
@@ -15137,40 +14824,6 @@
         }
       }
     },
-    "Delete chat" : {
-      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar chat"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट डिलीट करें"
-          }
-        }
-      }
-    },
-    "Delete chat…" : {
-      "comment" : "Shown by ConversationListRow in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar chat…"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट डिलीट करें…"
-          }
-        }
-      }
-    },
     "Delete event" : {
       "comment" : "Calendar card: first line for a deleted event.",
       "localizations" : {
@@ -15337,23 +14990,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ऐक्शन लॉग डिलीट करें?"
-          }
-        }
-      }
-    },
-    "Delete this chat?" : {
-      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar este chat?"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "यह चैट डिलीट करें?"
           }
         }
       }
@@ -16567,23 +16203,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हर सुबह आज के कैलेंडर, बाकी रिमाइंडर, खुले टास्क और सिर्फ़ पढ़ने वाले कनेक्टर से एक छोटा सार, उसके अपने पेज पर। यह न कुछ बदलता है, न कुछ भेजता है।"
-          }
-        }
-      }
-    },
-    "Earlier" : {
-      "comment" : "Sidebar: heading of older chats.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antes"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "पहले की"
           }
         }
       }
@@ -20484,23 +20103,6 @@
         }
       }
     },
-    "Hide your chats" : {
-      "comment" : "Sidebar Chats header tooltip while open.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar tus chats"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपनी चैट्स छिपाएँ"
-          }
-        }
-      }
-    },
     "Hide your other Elfs" : {
       "comment" : "Sidebar: tooltip of the open Elfs section header.",
       "localizations" : {
@@ -21579,23 +21181,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "फ़ोल्डर: %@"
-          }
-        }
-      }
-    },
-    "Include chats with %@" : {
-      "comment" : "Shown by ElfExportOptionsView in ElfHubViews.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incluir los chats con %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ के साथ की चैट्स शामिल करें"
           }
         }
       }
@@ -25735,23 +25320,6 @@
         }
       }
     },
-    "Name chats automatically" : {
-      "comment" : "Settings: row title.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Poner nombre a los chats automáticamente"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट्स को अपने-आप नाम दें"
-          }
-        }
-      }
-    },
     "Name your Elf" : {
       "comment" : "Onboarding: step heading.",
       "localizations" : {
@@ -26194,40 +25762,6 @@
         }
       }
     },
-    "New chat" : {
-      "comment" : "Sidebar: title of a chat with no messages yet.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuevo chat"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नई चैट"
-          }
-        }
-      }
-    },
-    "New chat — the last one had been quiet for %@." : {
-      "comment" : "Top of a chat that started after a quiet spell; how long.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuevo chat: el anterior llevaba %@ en silencio."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नई चैट — पिछली चैट %@ से शांत थी।"
-          }
-        }
-      }
-    },
     "New chats aren't added. Press Edit and remove notes you no longer need." : {
       "comment" : "Shown by MainElfCaptainPage in ElfPagesViews.swift.",
       "localizations" : {
@@ -26496,23 +26030,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "अभी तक कोई बदलाव नहीं। यह Elf जिन फ़ाइलों को बदलता है, वे यहाँ दिखती हैं, हर एक के साथ पूर्ववत करें।"
-          }
-        }
-      }
-    },
-    "No chats match “%@”." : {
-      "comment" : "Shown by ChatConversationSidebarList in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ningún chat coincide con “%@”."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” से कोई चैट मेल नहीं खाती।"
           }
         }
       }
@@ -26989,23 +26506,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कोई रन रिकॉर्ड नहीं हुआ। टूल और क्षमताएँ › और में स्क्रीन एजेंट के रन रिकॉर्ड करें चालू करें।"
-          }
-        }
-      }
-    },
-    "No saved chats yet. Chats you type or speak are saved here." : {
-      "comment" : "Shown by TextChatView in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no hay chats guardados. Aquí se guardan los chats que escribes o dices."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अभी तक कोई सेव की गई चैट नहीं। आप जो चैट टाइप करते या बोलते हैं, वे यहाँ सेव होती हैं।"
           }
         }
       }
@@ -29634,23 +29134,6 @@
         }
       }
     },
-    "Open the chat that went quiet, to carry on there" : {
-      "comment" : "Shown by QuietChatRestartNoticeBanner in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre el chat que quedó en silencio para seguir ahí"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "जो चैट शांत हो गई थी उसे खोलें, ताकि वहीं जारी रखें"
-          }
-        }
-      }
-    },
     "Open this address in your browser" : {
       "comment" : "Shown by ReplyCardSourceRow in ReplyCardViews.swift.",
       "localizations" : {
@@ -31278,23 +30761,6 @@
         }
       }
     },
-    "Previous 7 days" : {
-      "comment" : "Sidebar: heading of chats updated in the last week.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Últimos 7 días"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "पिछले 7 दिन"
-          }
-        }
-      }
-    },
     "Previous step (←)" : {
       "comment" : "Run replay: tooltip on the previous-step button.",
       "localizations" : {
@@ -32005,23 +31471,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "हाल के बदलाव"
-          }
-        }
-      }
-    },
-    "Recent chats" : {
-      "comment" : "Shown by TextChatView in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats recientes"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "हाल की चैट्स"
           }
         }
       }
@@ -32861,23 +32310,6 @@
         }
       }
     },
-    "Rename" : {
-      "comment" : "Shown by ConversationListRow in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renombrar"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नाम बदलें"
-          }
-        }
-      }
-    },
     "Rename, replace or check the key" : {
       "comment" : "Shown by ProvidersAndKeysSettingsContent in ProvidersAndKeysSettingsView.swift.",
       "localizations" : {
@@ -32891,23 +32323,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API की का नाम बदलें, उसे बदलें या जाँचें"
-          }
-        }
-      }
-    },
-    "Rename…" : {
-      "comment" : "Shown by ConversationListRow in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renombrar…"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "नाम बदलें…"
           }
         }
       }
@@ -33163,23 +32578,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "जवाब की लंबाई"
-          }
-        }
-      }
-    },
-    "Replying…" : {
-      "comment" : "Shown by ConversationListRow in TextChatView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Respondiendo…"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "जवाब दे रहा है…"
           }
         }
       }
@@ -34432,23 +33830,6 @@
         }
       }
     },
-    "Saving chats is off (Settings › Privacy and permissions)." : {
-      "comment" : "Sidebar while saving chats is switched off.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guardar chats está desactivado (Ajustes › Privacidad y permisos)."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट्स सेव करना बंद है (सेटिंग्स › गोपनीयता और अनुमतियाँ)।"
-          }
-        }
-      }
-    },
     "Say “%@” instead of pressing Esc. Heard and recognized on this Mac only." : {
       "comment" : "Settings: detail of the spoken-stop row. The argument is the English word the app listens for (“stop”): it is matched in English, so it is filled in by the app and never translated.",
       "localizations" : {
@@ -34914,40 +34295,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scribe स्पीच रिकग्निशन"
-          }
-        }
-      }
-    },
-    "Search chats" : {
-      "comment" : "Placeholder of the chat search field.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buscar chats"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट्स खोजें"
-          }
-        }
-      }
-    },
-    "Search every chat with your main Elf" : {
-      "comment" : "Shown by MainAppView in MainAppView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Busca en todos los chats con tu Elf principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपने मुख्य Elf के साथ की हर चैट खोजें"
           }
         }
       }
@@ -36173,23 +35520,6 @@
         }
       }
     },
-    "Show your chats" : {
-      "comment" : "Sidebar Chats header tooltip while closed.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar tus chats"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपनी चैट्स दिखाएँ"
-          }
-        }
-      }
-    },
     "Show your other Elfs" : {
       "comment" : "Sidebar: tooltip of the closed Elfs section header.",
       "localizations" : {
@@ -37229,23 +36559,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "बैकग्राउंड टास्क शुरू करें"
-          }
-        }
-      }
-    },
-    "Start a new chat with your main Elf" : {
-      "comment" : "Shown by MainAppView in MainAppView.swift.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empieza un chat nuevo con tu Elf principal"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अपने मुख्य Elf के साथ नई चैट शुरू करें"
           }
         }
       }
@@ -39482,23 +38795,6 @@
         }
       }
     },
-    "The chats can't go in a .elf file: together with the files they're too large. Export without chats." : {
-      "comment" : "Elf export error: chats and files together are too large.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los chats no pueden ir en un archivo .elf: junto con los archivos son demasiado grandes. Exporta sin los chats."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "चैट्स .elf फ़ाइल में नहीं जा सकतीं: फ़ाइलों के साथ मिलकर ये बहुत बड़ी हैं। चैट्स के बिना एक्सपोर्ट करें।"
-          }
-        }
-      }
-    },
     "The chosen speech model isn't downloaded. Download it again below, or choose another." : {
       "comment" : "Settings › Models: the chosen on-device speech model is missing.",
       "localizations" : {
@@ -41447,6 +40743,23 @@
         }
       }
     },
+    "This conversation's saved history couldn't be read, so it was set aside and a new one started." : {
+      "comment" : "One-line notice in an Elf's conversation: its history file was damaged and copied aside.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el historial guardado de esta conversación, así que se apartó y se empezó uno nuevo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस बातचीत का सहेजा गया इतिहास पढ़ा नहीं जा सका, इसलिए उसे अलग रख दिया गया और एक नया शुरू किया गया।"
+          }
+        }
+      }
+    },
     "This copy of elfhub doesn't read the registry." : {
       "comment" : "Settings › Kits › Official kits: note when this build has no registry client.",
       "localizations" : {
@@ -43352,7 +42665,7 @@
       }
     },
     "Today" : {
-      "comment" : "Settings › Usage and limits: period picker.\nSidebar: heading of chats updated today.\nUsage and limits: period name beside a figure.",
+      "comment" : "Settings › Usage and limits: period picker.\nUsage and limits: period name beside a figure.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -47672,23 +46985,6 @@
         }
       }
     },
-    "Yesterday" : {
-      "comment" : "Sidebar: heading of chats updated yesterday.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ayer"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "कल"
-          }
-        }
-      }
-    },
     "Yesterday's brief is waiting for your answer" : {
       "comment" : "Why a morning brief was skipped: yesterday's still waits on its card.",
       "localizations" : {
@@ -48616,23 +47912,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "सेटिंग्स में आपके ChatGPT साइन-इन पर ध्यान देना होगा"
-          }
-        }
-      }
-    },
-    "Your chats — typed or spoken — show up here." : {
-      "comment" : "Sidebar while there are no chats yet.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus chats, escritos o hablados, aparecen aquí."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपकी चैट्स — टाइप की हुई या बोली हुई — यहाँ दिखती हैं।"
           }
         }
       }

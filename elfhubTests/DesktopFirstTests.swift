@@ -14,64 +14,7 @@ import Testing
 @MainActor
 struct DesktopFirstTests {
 
-    // MARK: - Chat storage
-
-    private func makeTemporaryConversationDirectory() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("elfhub-tests-\(UUID().uuidString)", isDirectory: true)
-    }
-
-    @Test func savedConversationsReloadFromDiskNewestFirst() throws {
-        let storageDirectoryURL = makeTemporaryConversationDirectory()
-        defer { try? FileManager.default.removeItem(at: storageDirectoryURL) }
-
-        let firstStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL)
-        guard firstStore.isSavingChatsEnabled else { return } // the user turned saving off on this Mac
-
-        var olderConversation = ChatConversation(title: "older")
-        olderConversation.messages = [StoredChatMessage(role: .user, text: "hello")]
-        firstStore.save(olderConversation)
-
-        var newerConversation = ChatConversation(title: "newer")
-        newerConversation.messages = [StoredChatMessage(role: .user, text: "hi again")]
-        firstStore.save(newerConversation)
-
-        let reloadedStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL)
-        #expect(reloadedStore.conversations.map(\.title) == ["newer", "older"])
-        #expect(reloadedStore.conversations.first?.messages.first?.text == "hi again")
-
-        reloadedStore.deleteConversation(withIdentifier: newerConversation.id)
-        #expect(ChatConversationStore(storageDirectoryURL: storageDirectoryURL).conversations.map(\.title) == ["older"])
-
-        reloadedStore.deleteAllConversations()
-        #expect(ChatConversationStore(storageDirectoryURL: storageDirectoryURL).conversations.isEmpty)
-    }
-
-    @Test func savedConversationTimesKeepFractionsOfASecond() throws {
-        let storageDirectoryURL = makeTemporaryConversationDirectory()
-        defer { try? FileManager.default.removeItem(at: storageDirectoryURL) }
-
-        let firstStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL)
-        guard firstStore.isSavingChatsEnabled else { return } // the user turned saving off on this Mac
-
-        var conversation = ChatConversation(title: "timed")
-        conversation.messages = [StoredChatMessage(role: .user, text: "hello")]
-        firstStore.save(conversation)
-        let savedUpdatedAt = try #require(firstStore.conversations.first?.updatedAt)
-
-        // Two chats saved within the same second must still reload in order.
-        let reloadedUpdatedAt = try #require(ChatConversationStore(storageDirectoryURL: storageDirectoryURL).conversations.first?.updatedAt)
-        #expect(abs(reloadedUpdatedAt.timeIntervalSince(savedUpdatedAt)) < 0.01)
-    }
-
-    @Test func emptyConversationsAreNotSaved() {
-        let storageDirectoryURL = makeTemporaryConversationDirectory()
-        defer { try? FileManager.default.removeItem(at: storageDirectoryURL) }
-
-        let chatConversationStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL)
-        chatConversationStore.save(ChatConversation())
-        #expect(chatConversationStore.conversations.isEmpty)
-    }
+    // MARK: - Chat history
 
     @Test func historyTurnsSkipErrorsAndUnansweredMessages() {
         let conversation = ChatConversation(messages: [
@@ -83,42 +26,13 @@ struct DesktopFirstTests {
             StoredChatMessage(role: .assistant, text: "third answer"),
             StoredChatMessage(role: .user, text: "still waiting"),
         ])
-        let historyTurns = conversation.historyTurns(maximumTurnCount: 10)
+        let sessionIdentifier = UUID()
+        let records = conversation.messages.enumerated().map { messageIndex, message in
+            ElfStreamMessageRecord(sequence: Int64(messageIndex + 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false, message: message)
+        }
+        let historyTurns = ElfStreamHistoryBuilder.carriedTurns(records: records, currentSessionIdentifier: sessionIdentifier, taskTitles: [:])
         #expect(historyTurns.map(\.userText) == ["first question", "third question"])
         #expect(historyTurns.map(\.assistantText) == ["first answer", "third answer"])
-        #expect(conversation.historyTurns(maximumTurnCount: 1).map(\.userText) == ["third question"])
-    }
-
-    @Test func conversationTitleComesFromFirstMessage() {
-        #expect(ChatConversation.title(forFirstUserMessage: "  what's on\nmy screen? ") == "what's on my screen?")
-        let longTitle = ChatConversation.title(forFirstUserMessage: String(repeating: "a", count: 100))
-        #expect(longTitle.count == 49)
-        #expect(longTitle.hasSuffix("…"))
-        #expect(ChatConversation.title(forFirstUserMessage: "   ") == ChatConversation.untitledConversationTitle)
-    }
-
-    /// Untitled is a stored flag, not the title's text: a chat the user named "New chat" is titled, the untitled
-    /// title is saved in English whatever the app's language, and chats saved before the flag still read right.
-    @Test func anUntitledChatIsKnownByItsFlagNotItsTitle() throws {
-        var untitledChat = ChatConversation()
-        #expect(untitledChat.isUntitled)
-        #expect(untitledChat.title == "New chat")
-        #expect(untitledChat.displayTitle == ChatConversation.untitledConversationDisplayTitle)
-        untitledChat.appendExchange(userText: "   ", inputSource: .typed)
-        #expect(untitledChat.isUntitled, "a blank first message names nothing")
-
-        var namedNewChat = ChatConversation()
-        namedNewChat.appendExchange(userText: "New chat", inputSource: .typed)
-        #expect(!namedNewChat.isUntitled, "the user's own words, even these")
-        #expect(namedNewChat.displayTitle == "New chat")
-
-        let reloadedChat = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(namedNewChat))
-        #expect(!reloadedChat.isUntitled)
-
-        var savedBeforeTheFlag = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(ChatConversation())) as? [String: Any])
-        savedBeforeTheFlag.removeValue(forKey: "isUntitled")
-        let olderChat = try JSONDecoder().decode(ChatConversation.self, from: JSONSerialization.data(withJSONObject: savedBeforeTheFlag))
-        #expect(olderChat.isUntitled)
     }
 
     // MARK: - Provider catalog

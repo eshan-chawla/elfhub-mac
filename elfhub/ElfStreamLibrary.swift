@@ -71,6 +71,12 @@ final class ElfStreamLibrary: ObservableObject {
     /// Elfs whose file a newer elfhub made: their stream stays in memory, whatever "Save chats" says, until quit.
     private var elfIdentifiersKeptInMemory: Set<String> = []
 
+    /// The guided tour's own stream: in memory only, gone at quit. A space never appears in an Elf's identifier (a
+    /// slug of its name, `ElfNameRules.uniqueIdentifier`), so no Elf's stream can be taken for it.
+    nonisolated static let guidedTourStreamIdentifier = "guided tour"
+    /// Streams that never touch the disk.
+    private let temporaryStreamIdentifiers: Set<String> = [guidedTourStreamIdentifier]
+
     nonisolated static var defaultStreamsDirectoryURL: URL? {
         // The unit-test host never opens the real streams.
         if CompanionManager.isRunningUnitTests { return nil }
@@ -118,6 +124,7 @@ final class ElfStreamLibrary: ObservableObject {
     func streamDirectoryURL(forElf elfIdentifier: String) -> URL? {
         guard savesChats,
               !elfIdentifiersKeptInMemory.contains(elfIdentifier),
+              !temporaryStreamIdentifiers.contains(elfIdentifier),
               Self.isUsableElfIdentifier(elfIdentifier),
               let streamsDirectoryURL else { return nil }
         return streamsDirectoryURL.appendingPathComponent(elfIdentifier, isDirectory: true)
@@ -224,6 +231,15 @@ final class ElfStreamLibrary: ObservableObject {
         try await scheduleStep(onStreamOf: elfIdentifier, step).value
     }
 
+    /// As `perform`, handing back the step's task at once: it has its place in line before this returns, so a caller
+    /// can ask for several steps in order and await what they return later.
+    func schedule<StepResult: Sendable>(
+        onStreamOf elfIdentifier: String,
+        _ step: @escaping @Sendable (ElfStreamStore) async throws -> StepResult
+    ) throws -> Task<StepResult, Error> {
+        try scheduleStep(onStreamOf: elfIdentifier, step)
+    }
+
     /// As `perform`, without waiting: a failure is logged (a write the user can't fix from here). The step takes its
     /// place in line now, before this returns, so a `perform` asked for right after runs after it.
     func enqueue(onStreamOf elfIdentifier: String, _ step: @escaping @Sendable (ElfStreamStore) async throws -> Void) {
@@ -286,7 +302,8 @@ final class ElfStreamLibrary: ObservableObject {
     func setSavesChats(_ savesChats: Bool) {
         guard savesChats != self.savesChats else { return }
         self.savesChats = savesChats
-        for (elfIdentifier, previousStoreOpening) in storeOpeningByElfIdentifier where !elfIdentifiersKeptInMemory.contains(elfIdentifier) {
+        for (elfIdentifier, previousStoreOpening) in storeOpeningByElfIdentifier
+        where !elfIdentifiersKeptInMemory.contains(elfIdentifier) && !temporaryStreamIdentifiers.contains(elfIdentifier) {
             let previousStep = lastStepByElfIdentifier[elfIdentifier]
             let waitingPreviousStoreOpening = Task { () throws -> ElfStreamStore in
                 await previousStep?.value

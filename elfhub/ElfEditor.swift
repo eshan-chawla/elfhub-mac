@@ -283,8 +283,7 @@ final class ElfEditor: ObservableObject {
     func export(
         to destinationURL: URL,
         options: ElfExporter.Options,
-        preferredModels: ElfConfiguration.PreferredModels,
-        chats: [ChatConversation]
+        preferredModels: ElfConfiguration.PreferredModels
     ) throws {
         try requireElfFolder()
         var exportedConfiguration = home.readConfiguration()
@@ -293,7 +292,6 @@ final class ElfEditor: ObservableObject {
             home: home,
             configuration: exportedConfiguration,
             options: options,
-            chats: chats,
             exportedElfIdentifier: elf.id,
             to: destinationURL
         )

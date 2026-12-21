@@ -744,8 +744,7 @@ struct ElfEffectApprovalGateTests {
 
         let answerTaskTool = try #require(ElfTaskTools.tools(
             elfManager: fixture.elfManager,
-            scheduler: scheduler,
-            savedConversationsProvider: { [] }
+            scheduler: scheduler
         ).first { $0.definition.name == "answer_task" })
         let mainContext = ElfToolContext(
             elf: fixture.elfManager.mainElf,

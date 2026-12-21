@@ -231,8 +231,8 @@ struct SpendLimitEnforcementTests {
 
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
         #expect(textChatViewModel.spendLimitNotice == stoppedTurnNotice)
-        // Shown whichever chat is open (the main window and the compact chat share the model).
-        textChatViewModel.startNewConversation()
+        // Shown whichever Elf's stream is open (the main window and the compact chat share the model).
+        textChatViewModel.selectElf(withIdentifier: "juniper")
         #expect(textChatViewModel.spendLimitNotice == stoppedTurnNotice)
 
         textChatViewModel.dismissSpendLimitNotice()

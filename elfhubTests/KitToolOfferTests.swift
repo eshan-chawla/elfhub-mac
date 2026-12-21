@@ -139,7 +139,7 @@ struct KitToolOfferTests {
 
         /// The tools TP-1 is about, put together the way a turn does.
         func candidateTurnTools(kitsForTurn: KitsForTurn, offer: KitToolOffer) -> [ElfTool] {
-            MainElfMemoryTools.tools(conversationTitleProvider: { _ in nil })
+            MainElfMemoryTools.tools()
                 + [ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, isForMainElf: true)]
                 + [LookAtScreenTool(screenLook: ScreenLookForTurn(
                     heldCaptures: [],

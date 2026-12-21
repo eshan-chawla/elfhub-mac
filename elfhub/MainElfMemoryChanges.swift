@@ -393,7 +393,7 @@ nonisolated enum MainElfMemoryEditor {
         let dateText = dateFormatter.string(from: date)
 
         let safeTitle = lineSafeText(conversationTitle ?? "")
-        // An untitled chat passes no title (`ChatConversation.isUntitled`).
+        // A session of a stream has no title, and passes none.
         let hasRealTitle = !safeTitle.isEmpty
         if hasRealTitle {
             return "<!-- from \u{201C}\(safeTitle)\u{201D}, \(dateText) -->"

@@ -642,21 +642,6 @@ struct VisualSnapshotTests {
                 .background(DS.Colors.background),
                 named: "privacy-action-log-and-run-traces", size: NSSize(width: 712, height: 380), appearanceName: appearanceName
             )
-            // The sidebar's full chat list, which has the search field above it.
-            try await writeSnapshot(
-                of: ChatConversationSidebarList(
-                    viewModel: CompanionManager.shared.textChatViewModel,
-                    isExpanded: .constant(true),
-                    isChatShowing: true,
-                    isShowingAllChats: true,
-                    onShowAllChats: {},
-                    onShowFewerChats: {},
-                    onShowChat: {}
-                )
-                .frame(width: 240)
-                .background(DS.Colors.sidebar),
-                named: "sidebar-all-chats", size: NSSize(width: 240, height: 200), appearanceName: appearanceName
-            )
         }
     }
 
@@ -789,8 +774,7 @@ struct VisualSnapshotTests {
                     elfIdentifier: sideElf.id,
                     selectedTab: .constant(.work),
                     onOpenElf: { _ in },
-                    onOpenSettings: {},
-                    onStartNewChat: {}
+                    onOpenSettings: {}
                 ),
                 named: "side-elf-work",
                 size: NSSize(width: 860, height: 760),

@@ -347,7 +347,7 @@ private struct QuickLookFilePreview: NSViewRepresentable {
 /// wasn't saved, and elfhub has quit since) still shows, without a preview.
 struct ChatMessageAttachmentList: View {
     let attachments: [ChatAttachment]
-    let conversationIdentifier: UUID
+    let attachmentOwner: ChatAttachmentOwner
     let attachmentStore: ChatAttachmentStore
     let onOpenPreview: (ChatAttachmentPreviewRequest) -> Void
 
@@ -356,7 +356,7 @@ struct ChatMessageAttachmentList: View {
             ForEach(attachments) { attachment in
                 ChatMessageAttachmentChip(
                     attachment: attachment,
-                    conversationIdentifier: conversationIdentifier,
+                    attachmentOwner: attachmentOwner,
                     attachmentStore: attachmentStore,
                     onOpenPreview: onOpenPreview
                 )
@@ -370,18 +370,18 @@ struct ChatMessageAttachmentList: View {
 /// still there is asked of the disk once.
 private struct ChatMessageAttachmentChip: View {
     let attachment: ChatAttachment
-    let conversationIdentifier: UUID
+    let attachmentOwner: ChatAttachmentOwner
     let attachmentStore: ChatAttachmentStore
     let onOpenPreview: (ChatAttachmentPreviewRequest) -> Void
 
     @State private var loadedThumbnail: CGImage?
 
     var body: some View {
-        let previewTarget = attachmentStore.previewTarget(for: attachment, inConversationWithIdentifier: conversationIdentifier)
-        let savedFileURL = attachmentStore.savedFileURL(for: attachment, inConversationWithIdentifier: conversationIdentifier)
+        let previewTarget = attachmentStore.previewTarget(for: attachment, ownedBy: attachmentOwner)
+        let savedFileURL = attachmentStore.savedFileURL(for: attachment, ownedBy: attachmentOwner)
         ChatAttachmentChip(
             attachment: attachment,
-            thumbnail: loadedThumbnail ?? attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier),
+            thumbnail: loadedThumbnail ?? attachmentStore.cachedThumbnail(for: attachment, ownedBy: attachmentOwner),
             detailText: previewTarget == nil && attachment.deliveryNote == nil
                 ? String(localized: "No longer kept on this Mac", comment: "Chat attachment chip detail when its file was removed.")
                 : ChatAttachmentChip.detailText(for: attachment),
@@ -394,8 +394,8 @@ private struct ChatMessageAttachmentChip: View {
         )
         .task(id: attachment.id) {
             guard attachment.kind.isImage,
-                  attachmentStore.cachedThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier) == nil else { return }
-            loadedThumbnail = await attachmentStore.loadThumbnail(for: attachment, inConversationWithIdentifier: conversationIdentifier)
+                  attachmentStore.cachedThumbnail(for: attachment, ownedBy: attachmentOwner) == nil else { return }
+            loadedThumbnail = await attachmentStore.loadThumbnail(for: attachment, ownedBy: attachmentOwner)
         }
     }
 }

@@ -79,8 +79,8 @@ struct EscapeStopTests {
         #expect(ReplyScreenStepsAndStopView.stopNote(stepCount: 0) == "You stopped it here")
 
         // Saved and read back.
-        let encodedConversation = try ChatConversationStore.makeJSONEncoder().encode(conversation)
-        let decodedReply = try #require(try ChatConversationStore.makeJSONDecoder().decode(ChatConversation.self, from: encodedConversation).messages.last)
+        let encodedReply = try ChatConversationStore.makeJSONEncoder().encode(reply)
+        let decodedReply = try ChatConversationStore.makeJSONDecoder().decode(StoredChatMessage.self, from: encodedReply)
         #expect(decodedReply.screenSteps == reply.screenSteps)
         #expect(decodedReply.wasStoppedByUser)
     }

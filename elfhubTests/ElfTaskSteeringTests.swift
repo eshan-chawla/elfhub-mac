@@ -37,7 +37,7 @@ struct ElfTaskSteeringTests {
         let provider = ScriptedLanguageModelProvider(scriptedResponses: workerResponses)
         provider.responseDelayInSeconds = responseDelayInSeconds
         let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
-        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         return Fixture(elfManager: elfManager, scheduler: scheduler, provider: provider, toolRegistry: toolRegistry, elfsDirectory: elfsDirectory)
     }
 

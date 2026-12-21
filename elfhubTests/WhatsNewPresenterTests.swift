@@ -210,7 +210,7 @@ struct WhatsNewPresenterTests {
         // Nothing was sent: no message, no reply on its way, no chat saved.
         #expect(textChatViewModel.messages.isEmpty)
         #expect(!textChatViewModel.isResponding)
-        #expect(chatConversationStore.conversations.isEmpty)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
     }
 
     @Test func anExampleGoesUnderWhatTheUserHadTyped() {
@@ -526,7 +526,7 @@ struct WhatsNewPresenterTests {
         #expect(textChatViewModel.draft == "Make me a packing checklist.")
         #expect(textChatViewModel.messages.isEmpty)
         #expect(!textChatViewModel.isResponding)
-        #expect(chatConversationStore.conversations.isEmpty)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
     }
 
     // MARK: - A walk that can be continued

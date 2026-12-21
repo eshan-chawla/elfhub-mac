@@ -153,7 +153,7 @@ final class CompanionManager: ObservableObject {
     /// Rebuilds speech recognition when a saved key changes (Settings › Providers and keys).
     private var serviceAccountStoreCancellable: AnyCancellable?
 
-    /// Text chats, saved only on this Mac.
+    /// Every Elf's stream and the files beside its messages, saved only on this Mac.
     let chatConversationStore = ChatConversationStore()
     /// The elf the user talks to: its home folder, soul, profile, skills and config.
     let elfManager = ElfManager(elfsDirectory: CompanionManager.elfsDirectoryForThisProcess)
@@ -493,8 +493,9 @@ final class CompanionManager: ObservableObject {
                 .eraseToAnyPublisher(),
             host: GuidedTourHost(
                 currentConversationIdentifier: { [weak self] in self?.textChatViewModel.activeConversation.id },
-                openTourConversation: { [weak self] savedTourConversationIdentifier in
-                    self?.textChatViewModel.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier)
+                openTourConversation: { [weak self] _ in
+                    // The tour's stream lives in memory only: whatever it was, it opens afresh.
+                    self?.textChatViewModel.openTourConversation()
                 },
                 stopTheToursWork: { [weak self] tourConversationIdentifier, tourTaskIdentifiers in
                     self?.stopTheToursWork(tourConversationIdentifier: tourConversationIdentifier, tourTaskIdentifiers: tourTaskIdentifiers)
@@ -542,7 +543,7 @@ final class CompanionManager: ObservableObject {
     /// MainElfMemoryKeeper). Waits while the user is talking to an Elf.
     lazy var mainElfMemoryKeeper = MainElfMemoryKeeper(
         elfManager: elfManager,
-        chatConversationStore: chatConversationStore,
+        mainElfChatsProvider: { [weak self] in await self?.textChatViewModel.mainElfSessionChats() ?? [] },
         languageModelProvider: { [weak self] in
             guard let self, let mainConfiguration = self.providerConfigurationStore.configurationForNextTurn() else { return nil }
             return try? self.providerConfigurationStore.makeProvider(for: mainConfiguration)
@@ -585,7 +586,7 @@ final class CompanionManager: ObservableObject {
             notificationPoster: notificationPoster,
             presentReminder: { [weak self] reminderAnnouncement in self?.presentReminder(reminderAnnouncement) },
             conversationStillExists: { [weak self] conversationIdentifier in
-                self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil
+                self?.textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier) != nil
             },
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
             watchReader: ElfScheduleWatchReader(
@@ -748,17 +749,11 @@ final class CompanionManager: ObservableObject {
             return ElfTaskTools.tools(
                 elfManager: self.elfManager,
                 scheduler: self.elfTaskScheduler,
-                savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] },
                 conversationHandOffProvider: { [weak self] originConversationIdentifier in
                     self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
                 },
                 backgroundWorkRefusal: { [weak self] assignedElf in self?.refusalForBackgroundWork(of: assignedElf) }
-            ) + MainElfMemoryTools.tools(
-                conversationTitleProvider: { [weak self] conversationIdentifier in
-                    self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }
-                        .flatMap { conversation in conversation.isUntitled ? nil : conversation.title }
-                }
-            )
+            ) + MainElfMemoryTools.tools()
         },
         outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
         sideElfHandOffToolsProvider: { [weak self] in
@@ -780,14 +775,12 @@ final class CompanionManager: ObservableObject {
                 companionEventBus: self.companionEventBus
             )]
         },
-        sideElfThreadHistoryProvider: { [weak self] sideElf in
-            // Its replies are named as its own, so none is marked as another elf's.
-            self?.chatConversationStore.elfThread(forElfIdentifier: sideElf.id)?.historyTurns(
-                maximumTurnCount: CompanionTurnPipeline.sideElfMaximumHistoryTurns,
-                elfNameForIdentifier: { [weak self] elfIdentifier in
-                    self?.elfManager.elf(withIdentifier: elfIdentifier)?.configuration.identity.name
-                }
-            ) ?? []
+        streamHistoryProvider: { [weak self] conversationIdentifier in
+            guard let self else { return [] }
+            return await self.textChatViewModel.historyTurns(
+                forConversationWithIdentifier: conversationIdentifier,
+                taskTitles: self.taskTitlesForStreamHistory()
+            )
         },
         mainElfStatusProvider: { [weak self] conversationIdentifier in self?.mainElfStatusUpdate(conversationIdentifier: conversationIdentifier) },
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
@@ -796,10 +789,11 @@ final class CompanionManager: ObservableObject {
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
         onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() },
         conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
-            self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
+            // Gone: counted as marked, never as clean.
+            await self?.textChatViewModel.currentSessionHasReadOutsideContent(inConversationWithIdentifier: conversationIdentifier) ?? true
         },
         onConversationReadOutsideContent: { [weak self] conversationIdentifier, outsideContentKinds in
-            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier, kinds: outsideContentKinds)
+            self?.textChatViewModel.markTurnReadOutsideContent(inConversationWithIdentifier: conversationIdentifier, kinds: outsideContentKinds)
         },
         onTurnAdmittedUnderSpendLimits: { [weak self] admittedConfiguration in
             self?.takeDownSpendLimitStopOutdatedByTurn(admittedOn: admittedConfiguration)
@@ -879,15 +873,14 @@ final class CompanionManager: ObservableObject {
         showNextElfImportIfReady()
     }
 
-    /// Adds the previewed elf (and its chats) and opens its page.
+    /// Adds the previewed elf and opens its page.
     func installPendingElfImport() {
         guard let pendingElfImport else { return }
         self.pendingElfImport = nil
         do {
             let importedElf = try ElfImporter.install(
                 pendingElfImport.preview,
-                elfManager: elfManager,
-                onImportedChat: { [chatConversationStore] importedChat in chatConversationStore.save(importedChat) }
+                elfManager: elfManager
             )
             if hasCompletedOnboarding {
                 requestedMainAppSection = .elf(importedElf.id)
@@ -1029,14 +1022,27 @@ final class CompanionManager: ObservableObject {
     /// outside-content mark. One place for every hand-off: a side elf's long
     /// request, assign_task and a side elf's start_background_task.
     func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
-        let originConversation = originConversationIdentifier.flatMap { chatConversationStore.conversation(withIdentifier: $0) }
+        let originConversation = originConversationIdentifier
+            .flatMap(textChatViewModel.streamIdentifier(forConversationIdentifier:))
+            .flatMap(textChatViewModel.loadedStreamWindow(forStreamIdentifier:))
             ?? textChatViewModel.activeConversation
-        return Self.conversationHandOff(from: originConversation)
+        return Self.conversationHandOff(from: originConversation, taskTitles: taskTitlesForStreamHistory())
     }
 
-    static func conversationHandOff(from originConversation: ChatConversation) -> ElfTaskConversationHandOff {
-        let recentExchanges = originConversation
-            .historyTurns(maximumTurnCount: ElfTaskConversationHandOff.maximumExchangeCount)
+    /// Each task's title, for the one line an earlier session's report becomes in a stream's history.
+    func taskTitlesForStreamHistory() -> [UUID: String] {
+        Dictionary(elfTaskScheduler.tasks.map { ($0.id, $0.displayTitle) }, uniquingKeysWith: { firstTitle, _ in firstTitle })
+    }
+
+    /// What a task handed off from a stream is told of it: its last exchanges as the model would see them (only clean
+    /// turns from earlier sessions), and the current session's safety mark.
+    static func conversationHandOff(from originConversation: ChatConversation, taskTitles: [UUID: String] = [:]) -> ElfTaskConversationHandOff {
+        let recentExchanges = ElfStreamHistoryBuilder.carriedTurns(
+            records: originConversation.recordsForHistory,
+            currentSessionIdentifier: originConversation.currentSessionIdentifierForHistory,
+            taskTitles: taskTitles
+        )
+            .suffix(ElfTaskConversationHandOff.maximumExchangeCount)
             .map { ElfTaskConversationTurn(userText: $0.userText, assistantText: $0.assistantText) }
         return ElfTaskConversationHandOff(
             excerpt: recentExchanges,
@@ -1213,15 +1219,22 @@ final class CompanionManager: ObservableObject {
         isRunningUnitTests ? SilentNotificationPoster() : UserNotificationCenterPoster()
     }
 
-    /// A click on a notification: a chat route opens that chat (the route
-    /// carries no Elf, so when the chat is gone the chat section opens as
-    /// it was); an Elf's result or question opens its Work tab (or, when the
-    /// Elf is gone, the chat section).
+    /// A click on a notification: a chat route opens that Elf's stream (a side Elf's on its page's Chat tab; when the
+    /// stream is unknown the chat section opens as it was); an Elf's result or question opens its Work tab (or, when
+    /// the Elf is gone, the chat section).
     func openNotificationRoute(_ route: ElfNotificationRoute) {
         switch route {
         case .chat(let conversationIdentifier):
-            if chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
-                textChatViewModel.openConversation(withIdentifier: conversationIdentifier)
+            let streamIdentifier = textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier)
+            if let streamIdentifier, streamIdentifier != ElfManager.mainElfIdentifier,
+               streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier,
+               elfManager.elf(withIdentifier: streamIdentifier) != nil {
+                requestedElfChatPage = streamIdentifier
+                MainWindowPresenter.showMainWindow()
+                return
+            }
+            if streamIdentifier == ElfManager.mainElfIdentifier {
+                textChatViewModel.showMainChat()
             }
             showMainWindow(section: .chat)
         case .elfWork(let elfIdentifier):
@@ -1256,15 +1269,8 @@ final class CompanionManager: ObservableObject {
         let linkOpening = ElfhubLinkRouter.opening(
             for: elfhubLinkDestination,
             hasCompletedOnboarding: hasCompletedOnboarding,
-            linkedChat: { [chatConversationStore, elfManager] conversationIdentifier in
-                guard let linkedConversation = chatConversationStore.conversation(withIdentifier: conversationIdentifier) else {
-                    return .missing
-                }
-                if let elfIdentifier = linkedConversation.elfIdentifier, elfManager.elf(withIdentifier: elfIdentifier) != nil {
-                    return .sideElfChat(elfIdentifier: elfIdentifier)
-                }
-                return .mainElfChat
-            },
+            // There are no saved chats to link to any more: a chat link only brings the window forward.
+            linkedChat: { _ in .missing },
             elfExists: { [elfManager] elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
         )
         switch linkOpening {
@@ -1273,15 +1279,11 @@ final class CompanionManager: ObservableObject {
         case .showSection(let mainAppSection):
             showMainWindow(section: mainAppSection)
         case .startNewChat:
-            // Like the sidebar's New chat: nothing is saved until a message is sent.
-            textChatViewModel.startNewConversation()
+            // Every Elf has one stream: a link for a new chat shows the chat that's there.
             showMainWindow(section: .chat)
-        case .openChat(let conversationIdentifier):
-            // Not the user's own pick from the list: after a quiet spell their
-            // next message still starts a new chat, so a page can't choose
-            // which old chat it continues.
-            textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
-            showMainWindow(section: .chat)
+        case .openChat:
+            // Never reached (no chat link resolves); a chat can't be chosen from a page.
+            showMainWindow()
         }
     }
 
@@ -2557,6 +2559,14 @@ final class CompanionManager: ObservableObject {
         // so elfhub doesn't open in setup.
         if !Self.isRunningUnitTests {
             undoOnboardingDeveloperPreviewLeftRunning(OnboardingDeveloperPreview(userDefaults: .standard))
+            // The chats from before streams go to the Trash once (never in the unit-test host).
+            if let applicationSupportDirectoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                LegacyChatReset.runOnce(
+                    applicationSupportDirectoryURL: applicationSupportDirectoryURL,
+                    defaults: .standard,
+                    moveToTrash: { legacyFolderURL in try FileManager.default.trashItem(at: legacyFolderURL, resultingItemURL: nil) }
+                )
+            }
         }
         // A downloaded model chosen for either layer loads in the background
         // now, so the first recording or sentence doesn't wait for it.
@@ -2599,10 +2609,8 @@ final class CompanionManager: ObservableObject {
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
-            // Likewise a lesson's audio work folder left by a quit mid-keep,
-            // and lesson folders whose chat or lesson is gone.
+            // Likewise a lesson's audio work folder left by a quit mid-keep.
             Task.detached(priority: .utility) { SavedLessonAudioCompressor.removeLeftoverWorkFolders() }
-            chatConversationStore.removeOrphanedLessonFolders()
             elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
                 self?.reportBackgroundTask(finishedTask)
                 self?.elfScheduleRunner.noteTaskFinished(finishedTask)
@@ -4217,8 +4225,8 @@ final class CompanionManager: ObservableObject {
             ) ? pendingHeldScreenCapture : nil
         }
         // Voice turns are part of the conversation history, next to typed
-        // ones. Recorded before the turn runs: after a quiet spell this starts
-        // a new conversation, which also clears what the model remembers.
+        // ones. Recorded before the turn runs, in the stream of the Elf that
+        // answers.
         // "Juniper, …" goes to Juniper: its model, voice, folder and history,
         // and it holds the screen for this turn.
         let speakingElf = addressedElf(for: transcript)
@@ -4582,8 +4590,10 @@ extension CompanionManager: LessonReplayWindowPresenting {
     /// then the main window in front on its page: the chat section, or a
     /// side Elf's page on its Chat tab.
     func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?) {
-        if textChatViewModel.activeConversation.id != conversationIdentifier {
-            textChatViewModel.openConversation(withIdentifier: conversationIdentifier, isChosenByUser: false)
+        if textChatViewModel.activeConversation.id != conversationIdentifier,
+           let streamIdentifier = textChatViewModel.streamIdentifier(forConversationIdentifier: conversationIdentifier),
+           streamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier {
+            textChatViewModel.selectElf(withIdentifier: streamIdentifier)
         }
         if let elfIdentifier, elfIdentifier != ElfManager.mainElfIdentifier {
             requestedElfChatPage = elfIdentifier

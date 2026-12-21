@@ -267,7 +267,7 @@ struct ElfSchedulePageTests {
         _ = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
         await scheduler.waitUntilIdle()
 
-        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         let continueTool = try #require(toolRegistry.tool(named: "continue_task"))
         let arguments: [String: Any] = ["id": ElfStatusBlock.shortTaskIdentifier(firstRun.id), "instruction": "add two sources"]
         let turnContext = ElfToolContext(
@@ -381,7 +381,7 @@ struct ElfSchedulePageTests {
             pagePath: ElfHome.schedulePagePath(scheduleIdentifier: schedule.id),
             influencedBy: []
         )
-        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init(), chats: [])
+        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init())
         #expect(!packageFiles.contains { $0.path.contains("page") || $0.path.contains("schedules") })
         #expect(!packageFiles.contains { String(decoding: $0.data, as: UTF8.self).contains("the schedule's own findings") })
     }

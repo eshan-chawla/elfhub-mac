@@ -30,7 +30,6 @@ import Testing
 
         func tools() -> [ElfTool] {
             MainElfMemoryTools.tools(
-                conversationTitleProvider: { _ in "Trip plans" },
                 now: { MainElfMemoryToolTests.noonOnTheTwelfth }
             )
         }
@@ -83,7 +82,7 @@ import Testing
         let outcome = try await fixture.run("remember", Self.aisleSeatsRemember, context)
         #expect(!outcome.isFailure)
         #expect(outcome.resultText == "remembered: prefers aisle seats")
-        #expect(fixture.mainHome.readUserNotes().contains("- prefers aisle seats <!-- from \u{201C}Trip plans\u{201D}, 2026-12-12 -->"))
+        #expect(fixture.mainHome.readUserNotes().contains("- prefers aisle seats <!-- from a chat, 2026-12-12 -->"))
         #expect(outcome.fileChanges.count == 1)
         #expect(outcome.fileChanges.first?.origin == .turn(conversationIdentifier: fixture.conversationIdentifier))
         #expect(ledger.recordedFileChanges.count == 1)

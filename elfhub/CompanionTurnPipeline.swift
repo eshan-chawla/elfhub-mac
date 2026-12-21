@@ -88,29 +88,6 @@ final class CompanionTurnPipeline {
     private let screenActionCoordinator: ScreenActionCoordinator
     private let companionEventBus: CompanionEventBus
 
-    static let maximumHistoryTurns = 10
-
-    /// A chat switch replaces the working history. A turn can still finish
-    /// or unwind afterward, so only its original chat may receive its reply.
-    struct MainConversationHistory {
-        private(set) var identifier = UUID()
-        private(set) var turns: [LanguageModelHistoryTurn] = []
-
-        mutating func replace(with replacementTurns: [LanguageModelHistoryTurn]) {
-            identifier = UUID()
-            turns = Array(replacementTurns.suffix(CompanionTurnPipeline.maximumHistoryTurns))
-        }
-
-        mutating func append(_ turn: LanguageModelHistoryTurn, matching historyIdentifier: UUID) {
-            guard historyIdentifier == identifier else { return }
-            turns.append(turn)
-            if turns.count > CompanionTurnPipeline.maximumHistoryTurns {
-                turns.removeFirst(turns.count - CompanionTurnPipeline.maximumHistoryTurns)
-            }
-        }
-    }
-
-    private var conversationHistory = MainConversationHistory()
     /// Screen sub-tasks paused in each chat, in memory, for "continue".
     let pausedScreenAgentRunStore = PausedScreenAgentRunStore()
 
@@ -119,8 +96,6 @@ final class CompanionTurnPipeline {
     static let mainElfMaximumModelRounds = 3
     /// A side elf called by name gets one more round.
     static let sideElfMaximumModelRounds = 4
-    /// A side elf called by name sees fewer past exchanges than main.
-    static let sideElfMaximumHistoryTurns = 6
 
     /// Which elf answers a turn, in which role, with how many model rounds.
     struct ElfTurnSetup {
@@ -136,51 +111,6 @@ final class CompanionTurnPipeline {
             return ElfTurnSetup(elf: speakingElf, role: .sideElfForeground, maximumModelRounds: sideElfMaximumModelRounds)
         }
         return ElfTurnSetup(elf: mainElf, role: .mainForeground, maximumModelRounds: mainElfMaximumModelRounds)
-    }
-
-    /// The past exchanges an elf sees: the last ten for main, the last six
-    /// for a side elf, with replies from other elfs marked "[Name] " so
-    /// each elf knows what it said itself — kept within a size budget
-    /// (`ConversationHistoryBudget`), so long replies don't make every later
-    /// turn costly.
-    static func historyTurns(
-        forSpeakingElfName speakingElfName: String?,
-        mainElfName: String,
-        from storedHistoryTurns: [LanguageModelHistoryTurn]
-    ) -> [LanguageModelHistoryTurn] {
-        let maximumTurnCount = speakingElfName == nil ? maximumHistoryTurns : sideElfMaximumHistoryTurns
-        let listenerName = speakingElfName ?? mainElfName
-        let markedHistoryTurns = storedHistoryTurns.suffix(maximumTurnCount).map { storedHistoryTurn in
-            let answeringElfName = storedHistoryTurn.speakingElfName ?? mainElfName
-            guard answeringElfName != listenerName else { return storedHistoryTurn }
-            return LanguageModelHistoryTurn(
-                userText: storedHistoryTurn.userText,
-                assistantText: "[\(answeringElfName)] " + storedHistoryTurn.assistantText,
-                speakingElfName: storedHistoryTurn.speakingElfName
-            )
-        }
-        return ConversationHistoryBudget.fitted(markedHistoryTurns)
-    }
-
-    /// The history for this turn: a side elf remembers its own ongoing chat
-    /// (its last six exchanges), the main elf the main chat.
-    static func historyTurnsForTurn(
-        speakingElfName: String?,
-        mainElfName: String,
-        mainConversationHistory: [LanguageModelHistoryTurn],
-        speakingElfThreadHistory: [LanguageModelHistoryTurn]
-    ) -> [LanguageModelHistoryTurn] {
-        historyTurns(
-            forSpeakingElfName: speakingElfName,
-            mainElfName: mainElfName,
-            from: speakingElfName == nil ? mainConversationHistory : speakingElfThreadHistory
-        )
-    }
-
-    /// Only the main elf's turns go into the main chat's history; a side
-    /// elf's are in its own chat.
-    static func recordsInMainConversationHistory(speakingElfName: String?) -> Bool {
-        speakingElfName == nil
     }
 
     /// The active elf's part of each prompt (soul, profile, skills…), read
@@ -201,9 +131,9 @@ final class CompanionTurnPipeline {
     /// Tools only the Elf answering the user gets (the schedule tool), never
     /// a background worker, which shares `outsideToolsProvider`.
     private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
-    /// A side elf's own ongoing chat, as history for its turns (read from
-    /// the saved chat, where its earlier replies are).
-    private let sideElfThreadHistoryProvider: (Elf) -> [LanguageModelHistoryTurn]
+    /// What the model is given of the stream a turn is in (its Elf's, or the tour's), read from the stream before each
+    /// turn (`ElfStreamHistoryBuilder`): the current session whole, only clean turns from earlier ones.
+    private let streamHistoryProvider: (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn]
     /// What the main elf should hear about background work before the
     /// user's newest message, if anything (see ElfStatusBlock).
     /// Given the chat the turn is in (nil for none).
@@ -222,10 +152,10 @@ final class CompanionTurnPipeline {
     /// The turn is over (answered, stopped or failed): kit repairs it asked
     /// for start now, after the user's request.
     private let onTurnEnded: () -> Void
-    /// Whether an earlier turn of the chat read outside content
-    /// (`ChatConversation.hasReadOutsideContent`).
-    private let conversationHasReadOutsideContent: (UUID) -> Bool
-    /// A turn of the chat read outside content, so later ones count it too.
+    /// Whether the current session of the stream the turn is in has read outside content (as its store says).
+    private let conversationHasReadOutsideContent: (UUID) async -> Bool
+    /// The turn read outside content: its question and reply are marked in its stream, and the session with them, so
+    /// later turns count it too.
     private let onConversationReadOutsideContent: (UUID, Set<ElfChangeLogEntry.Influence>) -> Void
     /// Checks the turn's model against the spend limits when it's chosen: at
     /// the turn's start, and before a restart on the next model.
@@ -256,14 +186,14 @@ final class CompanionTurnPipeline {
         outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
         sideElfHandOffToolsProvider: @escaping () -> [ElfTool] = { [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
-        sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
+        streamHistoryProvider: @escaping (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn] = { _ in [] },
         mainElfStatusProvider: @escaping (UUID?) -> ElfMainStatusUpdate? = { _ in nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
         onTurnEnded: @escaping () -> Void = {},
-        conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
+        conversationHasReadOutsideContent: @escaping (UUID) async -> Bool = { _ in false },
         onConversationReadOutsideContent: @escaping (UUID, Set<ElfChangeLogEntry.Influence>) -> Void = { _, _ in },
         /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
         spendLimitGate: SpendLimitGate? = nil,
@@ -292,7 +222,7 @@ final class CompanionTurnPipeline {
         self.outsideToolsProvider = outsideToolsProvider
         self.sideElfHandOffToolsProvider = sideElfHandOffToolsProvider
         self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
-        self.sideElfThreadHistoryProvider = sideElfThreadHistoryProvider
+        self.streamHistoryProvider = streamHistoryProvider
         self.mainElfStatusProvider = mainElfStatusProvider
         self.onMainElfStatusDelivered = onMainElfStatusDelivered
         self.showsMarksWhileActing = showsMarksWhileActing
@@ -409,16 +339,6 @@ final class CompanionTurnPipeline {
         return reportedTaskIdentifiers.count == 1 ? reportedTaskIdentifiers.first : nil
     }
 
-    func clearConversationHistory() {
-        conversationHistory.replace(with: [])
-    }
-
-    /// Continues from a saved chat: the model sees its recent exchanges as
-    /// the conversation so far.
-    func replaceConversationHistory(with historyTurns: [LanguageModelHistoryTurn]) {
-        conversationHistory.replace(with: historyTurns)
-    }
-
     /// Captures the display the cursor is on at the size the model that will
     /// answer wants: the main model, or the fallback the list picks while it
     /// can't answer. Called when push-to-talk is released — the end of the
@@ -518,7 +438,13 @@ final class CompanionTurnPipeline {
         }
         // Documents are read once, on this Mac, for every model the turn tries.
         let attachmentDocumentReadings = await ChatAttachmentTurnPreparation.documentReadings(for: attachments)
-        let mainConversationHistoryForTurn = conversationHistory
+        // Read after the question was written to the stream: its reply has no text yet, so it isn't part of it.
+        let historyForTurn: [LanguageModelHistoryTurn]
+        if let conversationIdentifier {
+            historyForTurn = await streamHistoryProvider(conversationIdentifier)
+        } else {
+            historyForTurn = []
+        }
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
         let elfForTools = elfTurnSetup.elf
@@ -656,7 +582,7 @@ final class CompanionTurnPipeline {
                     mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
                     turnEffectLedger: turnEffectLedger,
                     conversationIdentifier: conversationIdentifier,
-                    mainConversationHistoryForTurn: mainConversationHistoryForTurn,
+                    historyForTurn: historyForTurn,
                     onReplyTextDelta: onReplyTextDeltaNotingOutput,
                     onModelRoundEnded: onModelRoundEndedNotingOutput,
                     onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
@@ -885,7 +811,7 @@ final class CompanionTurnPipeline {
         mainElfName: String,
         turnEffectLedger: ElfTurnEffectLedger,
         conversationIdentifier: UUID?,
-        mainConversationHistoryForTurn: MainConversationHistory,
+        historyForTurn: [LanguageModelHistoryTurn],
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void,
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void,
@@ -1174,17 +1100,19 @@ final class CompanionTurnPipeline {
 
         let initialRequest = LanguageModelRequest(
             systemPrompt: systemPrompt,
-            history: Self.historyTurnsForTurn(
-                speakingElfName: speakingElfName,
-                mainElfName: mainElfName,
-                mainConversationHistory: mainConversationHistoryForTurn.turns,
-                speakingElfThreadHistory: speakingElfName == nil ? [] : (elfToolContextForTurn.map(sideElfThreadHistoryProvider) ?? [])
-            ),
+            history: historyForTurn,
             userText: userTextForModel,
             images: imagesForModel,
             tools: guidanceTools + elfToolDefinitions,
             reasoningEffort: Self.reasoningEffort(isActionModeEnabled: isActionModeEnabled, isSpokenTurn: isSpokenTurn)
         )
+        // Asked of the stream's store, so a mark written by an earlier turn of the session counts.
+        let chatHasReadOutsideContent: Bool
+        if let conversationIdentifier {
+            chatHasReadOutsideContent = await conversationHasReadOutsideContent(conversationIdentifier)
+        } else {
+            chatHasReadOutsideContent = false
+        }
         // The model may use its tools (its notes, files and skills) over a
         // few rounds; guidance calls from every round are drawn once below.
         let elfToolContext = elfToolContextForTurn.map { elfToolSetup in
@@ -1201,7 +1129,7 @@ final class CompanionTurnPipeline {
                     mainElfStatusUpdate: mainElfStatusUpdate
                 ),
                 turnCarriesAttachments: !attachments.isEmpty,
-                chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
+                chatHasReadOutsideContent: chatHasReadOutsideContent,
                 userMessageQuotesOutsideText: quotesOutsideText,
                 userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
                 kitSavesWereNotAskedFor: kitToolOffer?.savesWereNotAskedFor ?? false,
@@ -1272,19 +1200,6 @@ final class CompanionTurnPipeline {
             )
             try Task.checkCancellation()
         } catch {
-            if error is CancellationError || Task.isCancelled,
-               let screenWork,
-               let stoppedHistoryText = Self.assistantTextForHistoryOfStoppedTurn(
-                   screenStepDescriptions: screenWork.performedStepDescriptions,
-                   screenStepStoppedWhileFiring: screenWork.stepStoppedWhileFiring
-               ) {
-                recordConversationHistory(
-                    userText: ChatAttachment.historyText(userText: userText, attachments: attachments.map(\.attachment)),
-                    assistantTextForHistory: stoppedHistoryText,
-                    speakingElfName: speakingElfName,
-                    historyIdentifier: mainConversationHistoryForTurn.identifier
-                )
-            }
             throw error
         }
 
@@ -1352,7 +1267,6 @@ final class CompanionTurnPipeline {
 
         // An Elf never acts: any action it wrote anyway (a stray [CLICK] tag)
         // is dropped here, and only the pointer and marks are drawn.
-        let marksOnScreenBeforeThisReply = marksOnScreenProvider()
         let placedGuidance = await placeGuidance(
             from: screenshotPixelDecodeResult,
             screenCaptures: guidanceCaptures,
@@ -1376,40 +1290,14 @@ final class CompanionTurnPipeline {
             marksWerePlaced: shownScreenGuidance != nil
         )
 
-        // The notepad window isn't in screenshots, so the model remembers
-        // what it wrote there through its history.
         // Every change this turn made, including any an attempt before a
         // restart made.
         let turnFileChanges = turnEffectLedger.recordedFileChanges
-        let assistantTextForHistory = Self.assistantTextForHistory(
-            spokenText: spokenText,
-            notepad: shownNotepad,
-            fileChanges: turnFileChanges,
-            screenStepDescriptions: screenWork?.performedStepDescriptions ?? [],
-            screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval,
-            screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
-            screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork,
-            placedPointer: placedGuidance.pointer,
-            placedAnnotations: placedGuidance.annotations,
-            screenAgentFindings: screenWork?.savedRun?.subtasks.map(\.findings) ?? [],
-            screenAgentRunWasPaused: screenWork?.newestSubtaskWasPaused ?? false,
-            marksTakenDownToMakeRoom: ScreenMarkBoard.markIdentifiersTakenDownToMakeRoom(
-                marksOnScreen: marksOnScreenBeforeThisReply,
-                newMarks: placedGuidance.annotations,
-                edits: screenshotPixelDecodeResult.markEdits
-            )
-        )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
             // 20 MB of backups).
             try? ElfChangeLog(home: elfToolContextForTurn.home).prune(now: Date())
         }
-        recordConversationHistory(
-            userText: ChatAttachment.historyText(userText: userText, attachments: attachments.map(\.attachment)),
-            assistantTextForHistory: assistantTextForHistory,
-            speakingElfName: speakingElfName,
-            historyIdentifier: mainConversationHistoryForTurn.identifier
-        )
 
         if let mainElfStatusUpdate {
             onMainElfStatusDelivered(mainElfStatusUpdate.reportedTaskIdentifiers)
@@ -1737,22 +1625,6 @@ final class CompanionTurnPipeline {
             screenStepDescriptions: screenStepDescriptions,
             screenStepStoppedWhileFiring: screenStepStoppedWhileFiring
         )
-    }
-
-    private func recordConversationHistory(
-        userText: String,
-        assistantTextForHistory: String,
-        speakingElfName: String?,
-        historyIdentifier: UUID
-    ) {
-        if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName),
-           let historyTurnToRecord = Self.historyTurnToRecord(
-               userText: userText,
-               assistantTextForHistory: assistantTextForHistory,
-               speakingElfName: speakingElfName
-           ) {
-            conversationHistory.append(historyTurnToRecord, matching: historyIdentifier)
-        }
     }
 
     /// What the history keeps of a turn that pointed or drew without a word.

@@ -80,7 +80,6 @@ struct SettingsTextLengthTests {
         "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
         "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
         "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
-        "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
         "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
         // Widened when attached files were masked too: the switch covers them.
         "Before a screenshot or an attached file leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out (in a document, hidden in its text). The text is read on this Mac.",

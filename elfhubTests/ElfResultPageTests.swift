@@ -484,7 +484,7 @@ struct ElfResultPageTests {
         _ = try await runPageTool(["action": "add", "section": "plan", "markdown": "the plan"], in: makeSessionContext(home: home, taskIdentifier: taskIdentifier))
         #expect(home.readResultPage(taskIdentifier: taskIdentifier) != nil)
 
-        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init(), chats: [])
+        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init())
         #expect(!packageFiles.contains { $0.path.contains("page") || $0.path.contains(".elfhub") })
         #expect(!packageFiles.contains { String(decoding: $0.data, as: UTF8.self).contains("the plan") })
 
@@ -603,7 +603,7 @@ struct ElfResultPageTests {
 
     // MARK: The chat reply that started the task
 
-    @Test func aStoppedOrFailedReplyStillShowsThePagesOfTheWorkItHandedOff() throws {
+    @Test func aStoppedOrFailedReplyStillShowsThePagesOfTheWorkItHandedOff() async throws {
         // The ledger tells each hand-off as it happens, once, so the reply records it before the turn ends.
         let ledger = ElfTurnEffectLedger()
         var toldTaskIdentifiers: [UUID] = []
@@ -618,23 +618,26 @@ struct ElfResultPageTests {
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingChatsEnabled(true)
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
-        func savedReply(_ recordedExchange: TextChatViewModel.RecordedExchange) throws -> StoredChatMessage {
-            let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
-            return try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        func savedReply(_ recordedExchange: TextChatViewModel.RecordedExchange) async throws -> StoredChatMessage {
+            await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+            let storedRecords = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+                try await store.newestMessages(limit: 50)
+            }
+            return try #require(storedRecords.first { $0.message.id == recordedExchange.assistantMessageIdentifier }?.message)
         }
 
         // Stopped with Esc after handing work off.
         let stoppedExchange = textChatViewModel.beginExchange(userText: "research hotels in Porto", inputSource: .typed)
         textChatViewModel.recordStartedTask(handedOffTaskIdentifier, for: stoppedExchange)
         textChatViewModel.saveInterruptedExchange(stoppedExchange, rawReplyTextSoFar: "on it")
-        #expect(try savedReply(stoppedExchange).startedTaskIdentifiers == [handedOffTaskIdentifier])
+        #expect(try await savedReply(stoppedExchange).startedTaskIdentifiers == [handedOffTaskIdentifier])
 
         // Failed after handing work off.
         let failedTaskIdentifier = UUID()
         let failedExchange = textChatViewModel.beginExchange(userText: "research flights to Porto", inputSource: .typed)
         textChatViewModel.recordStartedTask(failedTaskIdentifier, for: failedExchange)
         textChatViewModel.failExchange(failedExchange, with: URLError(.badServerResponse))
-        #expect(try savedReply(failedExchange).startedTaskIdentifiers == [failedTaskIdentifier])
+        #expect(try await savedReply(failedExchange).startedTaskIdentifiers == [failedTaskIdentifier])
     }
 
     @Test func workThatJoinedThisTurnsQueuedTaskKeepsThatTaskOnTheReply() async throws {
@@ -698,7 +701,5 @@ struct ElfResultPageTests {
         let olderReplyJSON = #"{"id":"\#(UUID().uuidString)","role":"assistant","text":"hi","createdAt":0}"#
         #expect(try JSONDecoder().decode(StoredChatMessage.self, from: Data(olderReplyJSON.utf8)).startedTaskIdentifiers == [])
 
-        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
-        #expect(exportedConversation.messages.allSatisfy { $0.startedTaskIdentifiers.isEmpty })
     }
 }

@@ -164,22 +164,20 @@ nonisolated enum MainElfMemoryPlanner {
     static let aboutYouHeading = "## About you"
     static let talkedAboutHeading = "## What we've talked about"
 
-    /// Main's chats (not side Elfs' threads) with a real exchange that changed
+    /// The main Elf's chats (one per session of its stream) with a real exchange that changed
     /// since they were last folded in, oldest first. Quiet ones from the
     /// last two weeks only, and none that failed and is waiting or was given
     /// up, unless `requiresQuietPeriod` is false ("Update memory now").
     static func conversationsToFold(
-        conversations: [ChatConversation],
+        conversations: [MainElfMemoryChat],
         foldedDateByConversationIdentifier: [UUID: Date],
         now: Date,
         requiresQuietPeriod: Bool = true,
         failuresByConversationIdentifier: [UUID: MainElfMemoryState.ChatFailure] = [:]
-    ) -> [ChatConversation] {
+    ) -> [MainElfMemoryChat] {
         conversations
             .filter { conversation in
                 let lastExchangeDate = lastExchangeDate(of: conversation)
-                guard conversation.elfIdentifier == nil else { return false }
-                guard !conversation.wasImportedWithAnElf else { return false }
                 let hasQuestion = conversation.messages.contains { $0.role == .user && !$0.text.isEmpty }
                 let hasAnswer = conversation.messages.contains { $0.role == .assistant && !$0.isError && !$0.text.isEmpty }
                 guard hasQuestion, hasAnswer else { return false }
@@ -199,16 +197,16 @@ nonisolated enum MainElfMemoryPlanner {
     }
 
     /// When the chat last had a message other than a background task's report.
-    /// A scheduled run appends a report and so moves `updatedAt` (the sidebar
-    /// order) every time it fires; dating the chat by that would fold the same
-    /// words into memory again on every run and keep the chat from ever aging out.
-    static func lastExchangeDate(of conversation: ChatConversation) -> Date {
+    /// A scheduled run appends a report and so moves `updatedAt` every time it
+    /// fires; dating the chat by that would fold the same words into memory
+    /// again on every run and keep the chat from ever aging out.
+    static func lastExchangeDate(of conversation: MainElfMemoryChat) -> Date {
         conversation.messages.last(where: { $0.kind != .taskReport })?.createdAt ?? conversation.updatedAt
     }
 
     /// The chat as plain lines ("user: …" / "Juniper: …"), notepads included
     /// as text, error replies left out; the newest part when it's too long.
-    static func transcript(of conversation: ChatConversation, elfName: String) -> String {
+    static func transcript(of conversation: MainElfMemoryChat, elfName: String) -> String {
         var transcriptLines: [String] = []
         for message in conversation.messages where !message.isError {
             let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,7 +231,7 @@ nonisolated enum MainElfMemoryPlanner {
     /// Services › Ask elfhub (`StoredChatMessage.quotesOutsideText`): they
     /// aren't the user's words, and messages heard hands-free. Their own
     /// Markdown quotes elsewhere count.
-    static func usersOwnMessages(in conversation: ChatConversation) -> [String] {
+    static func usersOwnMessages(in conversation: MainElfMemoryChat) -> [String] {
         conversation.messages
             // Words heard hands-free may be the room's, never a quote.
             .filter { $0.role == .user && !$0.isError && !$0.wasHeardHandsFree }
@@ -247,7 +245,7 @@ nonisolated enum MainElfMemoryPlanner {
 
     /// Like `transcript(of:elfName:)`, but the Elf's lines say they are
     /// context only, so the model can't quote them.
-    static func proposalTranscript(of conversation: ChatConversation, elfName: String) -> String {
+    static func proposalTranscript(of conversation: MainElfMemoryChat, elfName: String) -> String {
         var transcriptLines: [String] = []
         for message in conversation.messages where !message.isError {
             let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -299,6 +297,32 @@ nonisolated enum MainElfMemoryPlanner {
     }
 }
 
+// MARK: - Chats
+
+/// One session of the main Elf's stream, as the memory keeper folds it: the session's identifier, its messages and
+/// when it last had one.
+struct MainElfMemoryChat: Equatable {
+    let id: UUID
+    var messages: [StoredChatMessage]
+    var updatedAt: Date
+
+    /// The records' sessions as chats, oldest first (a session with no message left has none).
+    static func chats(bySessionFrom records: [ElfStreamMessageRecord]) -> [MainElfMemoryChat] {
+        var chats: [MainElfMemoryChat] = []
+        var chatIndexBySessionIdentifier: [UUID: Int] = [:]
+        for record in records {
+            if let chatIndex = chatIndexBySessionIdentifier[record.sessionIdentifier] {
+                chats[chatIndex].messages.append(record.message)
+                chats[chatIndex].updatedAt = max(chats[chatIndex].updatedAt, record.message.createdAt)
+            } else {
+                chatIndexBySessionIdentifier[record.sessionIdentifier] = chats.count
+                chats.append(MainElfMemoryChat(id: record.sessionIdentifier, messages: [record.message], updatedAt: record.message.createdAt))
+            }
+        }
+        return chats
+    }
+}
+
 // MARK: - Keeper
 
 /// Runs the memory job for the main Elf (owned by CompanionManager).
@@ -311,7 +335,10 @@ final class MainElfMemoryKeeper: ObservableObject {
     @Published private(set) var updateNowStopReason: String?
 
     private let elfManager: ElfManager
-    private let chatConversationStore: ChatConversationStore
+    /// The main Elf's stream, one chat per session (`MainElfMemoryChat.chats(bySessionFrom:)`).
+    private let mainElfChatsProvider: @MainActor () async -> [MainElfMemoryChat]
+    /// The chats as last read, so records of sessions gone since are let go.
+    private var lastReadChatIdentifiers: Set<UUID> = []
     /// The main Elf's model right now, or nil when none is ready.
     private let languageModelProvider: @MainActor () -> LanguageModelProvider?
     /// True while the user is talking to an Elf (a turn, speech or actions):
@@ -323,14 +350,14 @@ final class MainElfMemoryKeeper: ObservableObject {
 
     init(
         elfManager: ElfManager,
-        chatConversationStore: ChatConversationStore,
+        mainElfChatsProvider: @escaping @MainActor () async -> [MainElfMemoryChat],
         languageModelProvider: @escaping @MainActor () -> LanguageModelProvider?,
         isUserBusy: @escaping @MainActor () -> Bool,
         now: @escaping () -> Date = Date.init,
         userDefaults: UserDefaults = .standard
     ) {
         self.elfManager = elfManager
-        self.chatConversationStore = chatConversationStore
+        self.mainElfChatsProvider = mainElfChatsProvider
         self.languageModelProvider = languageModelProvider
         self.isUserBusy = isUserBusy
         self.now = now
@@ -389,7 +416,7 @@ final class MainElfMemoryKeeper: ObservableObject {
         // The model couldn't be reached a moment ago: wait rather than call it every few minutes.
         if let serviceRetryDate = memoryState.serviceRetryDate, now() < serviceRetryDate { return false }
         let conversationsToFold = MainElfMemoryPlanner.conversationsToFold(
-            conversations: chatConversationStore.conversations,
+            conversations: await readMainElfChats(),
             foldedDateByConversationIdentifier: memoryState.foldedDateByConversationIdentifier,
             now: now(),
             failuresByConversationIdentifier: memoryState.failuresByConversationIdentifier
@@ -406,7 +433,7 @@ final class MainElfMemoryKeeper: ObservableObject {
         guard reasonNotToRun == nil else { return false }
         updateNowStopReason = nil
         let conversationsToFold = MainElfMemoryPlanner.conversationsToFold(
-            conversations: chatConversationStore.conversations,
+            conversations: await readMainElfChats(),
             foldedDateByConversationIdentifier: memoryState.foldedDateByConversationIdentifier,
             now: now(),
             requiresQuietPeriod: false
@@ -415,7 +442,13 @@ final class MainElfMemoryKeeper: ObservableObject {
     }
 
     /// `isAskedByUser`: the user pressed "Update memory now", so a stop they can do something about is shown to them.
-    private func fold(_ conversations: [ChatConversation], isAskedByUser: Bool = false) async -> Bool {
+    private func readMainElfChats() async -> [MainElfMemoryChat] {
+        let mainElfChats = await mainElfChatsProvider()
+        lastReadChatIdentifiers = Set(mainElfChats.map(\.id))
+        return mainElfChats
+    }
+
+    private func fold(_ conversations: [MainElfMemoryChat], isAskedByUser: Bool = false) async -> Bool {
         guard !conversations.isEmpty, let languageModelProvider = languageModelProvider() else { return false }
         isUpdating = true
         defer { isUpdating = false }
@@ -459,7 +492,7 @@ final class MainElfMemoryKeeper: ObservableObject {
                     editOutcome = MainElfMemoryEditor.applying(
                         checkedProposal,
                         to: currentUserNotes,
-                        conversationTitle: conversation.isUntitled ? nil : conversation.title,
+                        conversationTitle: nil,
                         date: conversation.updatedAt,
                         keeperWrittenLines: memoryState.keeperWrittenLines,
                         characterLimit: ElfHome.userNotesCharacterLimit
@@ -479,7 +512,7 @@ final class MainElfMemoryKeeper: ObservableObject {
                     memoryState.keeperWrittenLines = updatedKeeperWrittenLines
                     memoryState.lastUpdate = MainElfMemoryState.LastUpdate(
                         date: now(),
-                        conversationTitle: conversation.isUntitled ? nil : conversation.title
+                        conversationTitle: nil
                     )
                     didChangeMemory = true
                 }
@@ -527,7 +560,7 @@ final class MainElfMemoryKeeper: ObservableObject {
     }
 
     /// Counts one more failure for the chat, from 1 again when it has had a new exchange since it last failed.
-    private func recordChatFailure(of conversation: ChatConversation) {
+    private func recordChatFailure(of conversation: MainElfMemoryChat) {
         let lastExchangeDate = MainElfMemoryPlanner.lastExchangeDate(of: conversation)
         let previousFailure = memoryState.failuresByConversationIdentifier[conversation.id]
         let previousFailureCount: Int
@@ -549,8 +582,8 @@ final class MainElfMemoryKeeper: ObservableObject {
     }
 
     private func saveState(in home: ElfHome) {
-        // Chats deleted since don't need remembering.
-        let existingConversationIdentifiers = Set(chatConversationStore.conversations.map(\.id))
+        // Sessions gone since (cleared, or older than the part of the stream read) don't need remembering.
+        let existingConversationIdentifiers = lastReadChatIdentifiers
         memoryState.foldedDateByConversationIdentifier = memoryState.foldedDateByConversationIdentifier
             .filter { existingConversationIdentifiers.contains($0.key) }
         memoryState.failuresByConversationIdentifier = memoryState.failuresByConversationIdentifier

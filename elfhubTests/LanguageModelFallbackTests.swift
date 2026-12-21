@@ -557,7 +557,6 @@ struct LanguageModelFallbackSwitchTests {
             ("fetch_page", #"{"url":"https://example.com"}"#),
             ("list_tasks", "{}"),
             ("check_task", #"{"id":"a1b2"}"#),
-            ("search_chats", #"{"query":"lisbon"}"#),
             (InspectPageTool.toolName, "{}"),
             // Given a kit's name, the kit tool only lists its commands.
             (KitTool.toolName, #"{"command":"linkedin"}"#),

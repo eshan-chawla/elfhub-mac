@@ -345,32 +345,35 @@ struct ScreenAgentRunRecordTests {
 
     // MARK: - The reply keeps it
 
-    @Test func anOpenRecordIsClosedWhenTheExchangeIsInterrupted() throws {
+    @Test func anOpenRecordIsClosedWhenTheExchangeIsInterrupted() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingChatsEnabled(true)
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
 
-        func savedReply(_ recordedExchange: TextChatViewModel.RecordedExchange) throws -> StoredChatMessage {
-            let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
-            return try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        func savedReply(_ recordedExchange: TextChatViewModel.RecordedExchange) async throws -> StoredChatMessage {
+            await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+            let storedRecords = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+                try await store.newestMessages(limit: 50)
+            }
+            return try #require(storedRecords.first { $0.message.id == recordedExchange.assistantMessageIdentifier }?.message)
         }
 
         // Saved to disk as it changes, so quitting keeps it.
         let stoppedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
         textChatViewModel.recordScreenAgentRun(sampleRun(), for: stoppedExchange)
-        #expect(try savedReply(stoppedExchange).screenAgentRun == sampleRun())
-        #expect(try savedReply(stoppedExchange).screenAgentRun?.hasOpenSubtask == true)
+        #expect(try await savedReply(stoppedExchange).screenAgentRun == sampleRun())
+        #expect(try await savedReply(stoppedExchange).screenAgentRun?.hasOpenSubtask == true)
         // The same run again replaces it, not adds to it.
         var advancedRun = sampleRun()
         advancedRun.subtasks[1].steps.append("click “Dark”")
         textChatViewModel.recordScreenAgentRun(advancedRun, for: stoppedExchange)
-        #expect(try savedReply(stoppedExchange).screenAgentRun?.subtasks[1].steps.count == 2)
+        #expect(try await savedReply(stoppedExchange).screenAgentRun?.subtasks[1].steps.count == 2)
 
         // Esc: the open sub-task is closed as stopped.
         textChatViewModel.saveInterruptedExchange(stoppedExchange, rawReplyTextSoFar: "on it")
-        let stoppedRun = try #require(try savedReply(stoppedExchange).screenAgentRun)
+        let stoppedRun = try #require(try await savedReply(stoppedExchange).screenAgentRun)
         #expect(stoppedRun.subtasks.map(\.ending) == [.reported, .stoppedByUser])
         #expect(stoppedRun.subtasks[1].finishedAt != nil)
 
@@ -378,7 +381,7 @@ struct ScreenAgentRunRecordTests {
         let switchedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
         textChatViewModel.recordScreenAgentRun(sampleRun(), for: switchedExchange)
         textChatViewModel.saveInterruptedExchange(switchedExchange, rawReplyTextSoFar: "on it", wasStoppedByUser: false)
-        #expect(try savedReply(switchedExchange).screenAgentRun?.subtasks.map(\.ending) == [.reported, .interrupted])
+        #expect(try await savedReply(switchedExchange).screenAgentRun?.subtasks.map(\.ending) == [.reported, .interrupted])
 
         // A reply that finishes with something still open closes it too.
         let completedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
@@ -391,25 +394,28 @@ struct ScreenAgentRunRecordTests {
             shownScreenGuidance: nil,
             shownNotepad: nil
         ))
-        #expect(try savedReply(completedExchange).screenAgentRun?.subtasks.map(\.ending) == [.reported, .interrupted])
+        #expect(try await savedReply(completedExchange).screenAgentRun?.subtasks.map(\.ending) == [.reported, .interrupted])
 
         // And a reply that failed.
         let failedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
         textChatViewModel.recordScreenAgentRun(sampleRun(), for: failedExchange)
         textChatViewModel.failExchange(failedExchange, with: URLError(.badServerResponse))
-        #expect(try savedReply(failedExchange).screenAgentRun?.hasOpenSubtask == false)
+        #expect(try await savedReply(failedExchange).screenAgentRun?.hasOpenSubtask == false)
     }
 
-    @Test func aStepIsWrittenWithTheRecordChangeThatFollowsIt() throws {
+    @Test func aStepIsWrittenWithTheRecordChangeThatFollowsIt() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingChatsEnabled(true)
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         let recordedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
-        func savedReply() throws -> StoredChatMessage {
-            let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
-            return try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        func savedReply() async throws -> StoredChatMessage {
+            await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+            let storedRecords = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+                try await store.newestMessages(limit: 50)
+            }
+            return try #require(storedRecords.first { $0.message.id == recordedExchange.assistantMessageIdentifier }?.message)
         }
         func replyInTheOpenChat() throws -> StoredChatMessage {
             try #require(textChatViewModel.activeConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
@@ -418,31 +424,16 @@ struct ScreenAgentRunRecordTests {
         // The step shows at once, but isn't written on its own…
         textChatViewModel.recordScreenAgentProgress(.stepPerformed("click “Appearance”"), for: recordedExchange)
         #expect(try replyInTheOpenChat().screenSteps == ["click “Appearance”"])
-        #expect(try savedReply().screenSteps.isEmpty)
+        #expect(try await savedReply().screenSteps.isEmpty)
         // …the record's change that follows it writes both.
         textChatViewModel.recordScreenAgentProgress(.runChanged(sampleRun()), for: recordedExchange)
-        #expect(try savedReply().screenSteps == ["click “Appearance”"])
-        #expect(try savedReply().screenAgentRun == sampleRun())
+        #expect(try await savedReply().screenSteps == ["click “Appearance”"])
+        #expect(try await savedReply().screenAgentRun == sampleRun())
 
         // Esc right after a step: the interrupted reply keeps it.
         textChatViewModel.recordScreenAgentProgress(.stepPerformed("click “Dark”"), for: recordedExchange)
         textChatViewModel.saveInterruptedExchange(recordedExchange, rawReplyTextSoFar: "on it")
-        #expect(try savedReply().screenSteps == ["click “Appearance”", "click “Dark”"])
-    }
-
-    @Test func exportDropsTheRunRecord() throws {
-        var conversation = ChatConversation()
-        let exchangeIdentifiers = conversation.appendExchange(userText: "turn on dark mode", inputSource: .typed)
-        conversation.messages[1].text = "it's on."
-        conversation.recordScreenAgentRun(sampleRun(withOpenSubtask: false), assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
-        conversation.messages[1].screenSteps = ["click “Appearance”", "click “Dark”"]
-        #expect(conversation.messages[1].screenAgentRun != nil)
-        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
-        #expect(exportedConversation.messages.count == 2)
-        #expect(exportedConversation.messages.allSatisfy { $0.screenAgentRun == nil })
-        // The steps listed under the reply go with it.
-        #expect(exportedConversation.messages.allSatisfy { $0.screenSteps.isEmpty })
-        #expect(exportedConversation.messages[1].text == "it's on.")
+        #expect(try await savedReply().screenSteps == ["click “Appearance”", "click “Dark”"])
     }
 
     // MARK: - Background tasks keep theirs

@@ -446,7 +446,7 @@ struct ContactsAndMessagesToolsTests {
         })
         let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
         let taskTools = ElfToolRegistry(tools: ElfTaskTools.tools(
-            elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] },
+            elfManager: elfManager, scheduler: scheduler,
             conversationHandOffProvider: { _ in .none }, backgroundWorkRefusal: { _ in nil }
         ))
         for toolName in ["assign_task", "continue_task"] {
@@ -508,7 +508,7 @@ struct ContactsAndMessagesToolsTests {
         #expect(ElfScheduleStore(home: juniper.home).schedules().first?.includesMessages == true)
 
         let packageFiles = try ElfExporter.packageFiles(
-            home: juniper.home, configuration: juniper.configuration, options: ElfExporter.Options(), chats: [], exportedElfIdentifier: "juniper"
+            home: juniper.home, configuration: juniper.configuration, options: ElfExporter.Options(), exportedElfIdentifier: "juniper"
         )
         #expect(!packageFiles.contains { $0.path.contains("schedules") || $0.path.contains(".elfhub") })
         #expect(!packageFiles.contains { String(decoding: $0.data, as: UTF8.self).contains("includesMessages") })

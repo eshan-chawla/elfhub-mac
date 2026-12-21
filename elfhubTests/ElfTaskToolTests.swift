@@ -25,7 +25,6 @@ struct ElfTaskToolTests {
     /// `workerResponses`: what the workers answer, in order; by default they
     /// ask a question straight away, so tasks stay put for the test.
     private func makeFixture(
-        savedConversations: [ChatConversation] = [],
         conversationHandOff: ElfTaskConversationHandOff = .none,
         backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil },
         workerResponses: [LanguageModelResponse]? = nil,
@@ -42,7 +41,6 @@ struct ElfTaskToolTests {
         let toolRegistry = ElfToolRegistry(tools: ElfFileTools.allTools + ElfTaskTools.tools(
             elfManager: elfManager,
             scheduler: scheduler,
-            savedConversationsProvider: { savedConversations },
             conversationHandOffProvider: { _ in conversationHandOff },
             backgroundWorkRefusal: backgroundWorkRefusal
         ) + [ElfTaskTools.sideElfHandOffTool(
@@ -211,24 +209,13 @@ struct ElfTaskToolTests {
         #expect(TaskRequest.wordsMayAnswer(taskIsWaitingForTheScreen: true, taskHoldsAScreenGrant: true, userWordsMayAuthorizeScreenEffects: true))
     }
 
-    @Test func mainSearchesSavedChats() async throws {
-        var tripConversation = ChatConversation(title: "Trip")
-        tripConversation.messages = [StoredChatMessage(role: .user, text: "flights to Lisbon in May?")]
-        let fixture = try makeFixture(savedConversations: [tripConversation])
-        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
-        let searchOutcome = try await run("search_chats", ["query": "lisbon"], fixture)
-        #expect(searchOutcome.resultText.contains("Trip"))
-        #expect(searchOutcome.resultText.contains("Lisbon in May"))
-        #expect(try await run("search_chats", ["query": "tokyo"], fixture).resultText.contains("nothing"))
-    }
-
     @Test func onlyMainHasTaskTools() throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         let mainToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .mainForeground, configuration: ElfConfiguration()).map(\.name))
         let sideToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .sideElfForeground, configuration: ElfConfiguration()).map(\.name))
         let workerToolNames = Set(fixture.toolRegistry.toolDefinitions(for: .backgroundWorker(taskInstruction: "x"), configuration: ElfConfiguration()).map(\.name))
-        let taskToolNames: Set<String> = ["assign_task", "continue_task", "list_tasks", "check_task", "cancel_task", "answer_task", "search_chats"]
+        let taskToolNames: Set<String> = ["assign_task", "continue_task", "list_tasks", "check_task", "cancel_task", "answer_task"]
         #expect(mainToolNames.isSuperset(of: taskToolNames))
         #expect(sideToolNames.isDisjoint(with: taskToolNames))
         #expect(workerToolNames.isDisjoint(with: taskToolNames))
@@ -698,7 +685,7 @@ struct ElfTaskToolTests {
             role: role,
             elf: elf,
             mainElfManagerTools: {
-                ElfTaskTools.tools(elfManager: fixture.elfManager, scheduler: fixture.scheduler, savedConversationsProvider: { [] })
+                ElfTaskTools.tools(elfManager: fixture.elfManager, scheduler: fixture.scheduler)
             },
             sideElfHandOffTools: {
                 [ElfTaskTools.sideElfHandOffTool(scheduler: fixture.scheduler, conversationHandOffProvider: { _ in .none })]
@@ -1161,7 +1148,7 @@ struct ElfTaskToolTests {
         )
         // Its one task tool, and none of the main Elf's.
         #expect(offeredToolNames.contains("start_background_task"))
-        #expect(offeredToolNames.isDisjoint(with: ["assign_task", "list_tasks", "check_task", "cancel_task", "answer_task", "search_chats"]))
+        #expect(offeredToolNames.isDisjoint(with: ["assign_task", "list_tasks", "check_task", "cancel_task", "answer_task"]))
         #expect(provider.receivedRequests.count == 1)
         let startedTask = try #require(fixture.scheduler.tasks.first)
         #expect(startedTask.elfIdentifier == "juniper")

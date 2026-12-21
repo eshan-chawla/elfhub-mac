@@ -441,7 +441,7 @@ struct ChatAttachmentTurnContentTests {
             ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which part?"])])
         })
         let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
-        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         let toolContext = CompanionTurnPipeline.turnToolContext(
             elf: elfManager.mainElf,
             conversationIdentifier: UUID(),

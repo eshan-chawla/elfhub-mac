@@ -19,7 +19,6 @@ enum ElfTaskTools {
     static func tools(
         elfManager: ElfManager,
         scheduler: ElfTaskScheduler,
-        savedConversationsProvider: @escaping () -> [ChatConversation],
         conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff = { _ in .none },
         backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
     ) -> [ElfTool] {
@@ -45,7 +44,6 @@ enum ElfTaskTools {
             CheckTaskTool(elfManager: elfManager, scheduler: scheduler),
             CancelTaskTool(elfManager: elfManager, scheduler: scheduler),
             AnswerTaskTool(elfManager: elfManager, scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider),
-            SearchChatsTool(savedConversationsProvider: savedConversationsProvider),
         ]
     }
 
@@ -797,29 +795,6 @@ private struct AnswerTaskTool: MainElfOnlyTool {
         } catch {
             return .failure("that task isn't waiting for an answer.")
         }
-    }
-}
-
-private struct SearchChatsTool: MainElfOnlyTool {
-    let savedConversationsProvider: () -> [ChatConversation]
-    let group = ElfToolGroup.memory
-    let resultFeedsBackToModel = true
-    let definition = LanguageModelToolDefinition(
-        name: "search_chats",
-        description: "Search the user's earlier chats saved on this Mac, newest first, when they refer to something you talked about before.",
-        inputSchema: ["type": "object", "properties": ["query": ["type": "string", "description": "a few words to look for"]], "required": ["query"]]
-    )
-
-    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
-        guard let query = ElfToolArguments(argumentsJSON: argumentsJSON).string("query") else { return .failure("give a few words to look for.") }
-        let searchResults = ChatConversationSearch.search(query: query, in: savedConversationsProvider())
-        guard !searchResults.isEmpty else { return ElfToolOutcome(resultText: "nothing found for \"\(query)\".") }
-        let resultLines = searchResults.map { searchResult in
-            "- \"\(searchResult.conversationTitle)\" (\(searchResult.updatedAt.formatted(date: .abbreviated, time: .omitted))): \(searchResult.snippet)"
-        }
-        // What the elf reads from old chats may steer what it writes next.
-        context.influencedBy.insert(.file)
-        return ElfToolOutcome(resultText: resultLines.joined(separator: "\n"))
     }
 }
 
