@@ -3109,8 +3109,9 @@
     `#` line between, or anywhere after a `<<` in the script's bytes once each `\` at a line's end is taken out with that end, as a
     here-document's delimiter can end in `\`), from that line on. Markdown and
     JSON are scanned too unless they describe the kit — KIT.md, SKILL.md or a note beside them, a COMMAND.md, kit.json, or a command's
-    command.json, notes.md or brief.md — and no script names them (by name, `*.md` or `*.json`, any case; the other files are read
-    once for every name together, again while a description a script names is scanned as a script). A command's kind for the
+    command.json, notes.md or brief.md — and no scanned file names them (by name, `*.md` or `*.json`, any case; every file scanned
+    as a script, Markdown and JSON too, is read once for every name together, again while a description a scanned file names is
+    scanned as a script, so run.sh naming notes.md naming brief.md scans all three). A command's kind for the
     screen-steps rule comes from its command.json when it has one, else its COMMAND.md. A Kit Spec command declaring effects its
     kit.json doesn't list is blocked; an effect the spec doesn't define is flagged for the review, which is told both layouts and fails
     a kit whose declared effects understate what its code does (asking before an effect runs is for a later release).

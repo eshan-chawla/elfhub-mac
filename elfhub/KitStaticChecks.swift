@@ -843,15 +843,15 @@ nonisolated enum KitStaticChecks {
     /// Markdown file directly in the kit's folder (KIT.md, Kit Spec's
     /// SKILL.md, notes beside them), each command's COMMAND.md, and Kit
     /// Spec's kit.json and each command's command.json, notes.md and
-    /// brief.md — but only those that no script names, in any case (nor
-    /// every .md or .json file), which could mean a script runs one. The
-    /// other files' text (not Markdown, which never runs as a script here,
-    /// nor a description file still left to the review) is lowercased and
-    /// read once for the globs and every name together (namesOccurring), so
-    /// a kit of many notes doesn't search it again for each. A description
-    /// file a script names is scanned as a script, so its own text then
-    /// counts as naming the others; that is read again until nothing
-    /// changes.
+    /// brief.md — but only those that no scanned file names, in any case
+    /// (nor every .md or .json file), which could mean a script runs one.
+    /// The text of every file scanned as a script (each file not left to
+    /// the review, Markdown and JSON alike) is lowercased and read once for
+    /// the globs and every name together (namesOccurring), so a kit of many
+    /// notes doesn't search it again for each. A description file a scanned
+    /// file names is scanned as a script too, so its own text then counts as
+    /// naming the others (run.sh runs notes.md, which runs brief.md); that
+    /// is read again until nothing changes.
     private static func pathsOfProseLeftToTheReview(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
         let commandDescriptionFileNames: Set<String> = ["COMMAND.md", "command.json", "notes.md", "brief.md"]
         var nameOfEachProsePath: [String: String] = [:]
@@ -875,7 +875,7 @@ nonisolated enum KitStaticChecks {
         while true {
             // A file name holds no /, so none is found across two files.
             let lowercasedTextOfTheOtherFiles = kitFiles
-                .filter { kitFile in !kitFile.path.lowercased().hasSuffix(".md") && !pathsOfProseLeftToTheReview.contains(kitFile.path) }
+                .filter { kitFile in !pathsOfProseLeftToTheReview.contains(kitFile.path) }
                 .map { kitFile in kitFile.text.lowercased() }
                 .joined(separator: "/")
             let lowercasedNames = Set(nameOfEachProsePath.values.map { proseFileName in proseFileName.lowercased() })
