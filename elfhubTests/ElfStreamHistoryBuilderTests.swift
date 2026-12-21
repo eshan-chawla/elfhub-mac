@@ -132,6 +132,18 @@ struct ElfStreamHistoryBuilderTests {
         #expect(turns.count == 1)
     }
 
+    /// The files a reply changed are part of what the Elf remembers it did ("(you saved files/trip.md)"), as a turn's
+    /// history said before streams; one undone since says so.
+    @Test func aReplyThatChangedFilesKeepsItsFileNotes() {
+        var records = exchange(question: "save my trip notes", reply: "Saved them.", sessionIdentifier: earlierSessionIdentifier, firstSequence: 1)
+        records[1].message.fileChanges = [
+            SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "saved files/trip.md"),
+            SavedElfFileChange(changeEntryIdentifier: UUID(), elfIdentifier: "main", note: "deleted files/old.md", isUndone: true),
+        ]
+        let turns = historyTurns(records)
+        #expect(turns.first?.assistantText == "Saved them.\n\n(you saved files/trip.md; deleted files/old.md, since undone)")
+    }
+
     @Test func errorsAndUnansweredQuestionsAreLeftOut() {
         var failedExchange = exchange(question: "Hello?", reply: "The model is offline", sessionIdentifier: currentSessionIdentifier, firstSequence: 1)
         failedExchange[1].message.isError = true

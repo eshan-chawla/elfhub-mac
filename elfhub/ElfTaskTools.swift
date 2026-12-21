@@ -173,7 +173,7 @@ enum ElfTaskTools {
         ) {
             return .refused(refusal)
         }
-        // As the long-request route: no task that would only fail or pause at once.
+        // No task that would only fail or pause at once (`refusalForBackgroundWork`: no usable model, a spend limit).
         if let refusal = backgroundWorkRefusal(assignedElf) {
             return .refused(refusal)
         }

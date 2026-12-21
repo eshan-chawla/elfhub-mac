@@ -1088,16 +1088,20 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// What a task handed off from a chat takes from it: what was said just
-    /// before in the chat the request came from (the elf's own chat when
-    /// the user talked to it, else the one open), and that chat's
-    /// outside-content mark. One place for every hand-off (start_background_task).
+    /// What a task handed off from a stream takes from it: what was said just before in the stream the request came
+    /// from, and that session's outside-content mark. Nothing when that stream can't be found: never the one on screen,
+    /// which can be another Elf's (the turn's own mark still reaches the task through its tool context). One place for
+    /// every hand-off (start_background_task).
     func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
-        let originConversation = originConversationIdentifier
+        let originStreamWindow = originConversationIdentifier
             .flatMap(textChatViewModel.streamIdentifier(forConversationIdentifier:))
             .flatMap(textChatViewModel.loadedStreamWindow(forStreamIdentifier:))
-            ?? textChatViewModel.activeConversation
-        return Self.conversationHandOff(from: originConversation, taskTitles: taskTitlesForStreamHistory())
+        return Self.conversationHandOff(fromOriginStreamWindow: originStreamWindow, taskTitles: taskTitlesForStreamHistory())
+    }
+
+    static func conversationHandOff(fromOriginStreamWindow originStreamWindow: ChatConversation?, taskTitles: [UUID: String]) -> ElfTaskConversationHandOff {
+        guard let originStreamWindow else { return .none }
+        return conversationHandOff(from: originStreamWindow, taskTitles: taskTitles)
     }
 
     /// Each task's title, for the one line an earlier session's report becomes in a stream's history (and a hand-off's

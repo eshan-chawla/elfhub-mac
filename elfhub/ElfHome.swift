@@ -896,7 +896,7 @@ nonisolated enum ElfsFolderMigration {
 
 // MARK: - Files for the audit view
 
-/// One file in an Elf's folder, as the Work tab lists it.
+/// One file in an Elf's folder, as its profile's Files section lists it.
 nonisolated struct ElfFileEntry: Identifiable, Equatable, Sendable {
     /// From the Elf's folder, e.g. "files/trips/rome.md".
     let path: String

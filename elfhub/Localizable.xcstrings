@@ -25915,19 +25915,19 @@
         }
       }
     },
-    "Never included: the notes about you (your main Elf's %@)" : {
-      "comment" : "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated.",
+    "Never included: its notes about you (%@)" : {
+      "comment" : "Elf export sheet: a side Elf's export never carries its own notes about the user. File names in the arguments (user.md) are filled in by the app: never translated.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nunca se incluyen: las notas sobre ti (el %@ de tu Elf principal)"
+            "value" : "Nunca se incluyen: sus notas sobre ti (%@)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कभी शामिल नहीं: आपके बारे में नोट्स (आपके मुख्य Elf की %@)"
+            "value" : "कभी शामिल नहीं: आपके बारे में इसके नोट्स (%@)"
           }
         }
       }
@@ -29922,19 +29922,19 @@
         }
       }
     },
-    "Other names it answers to, separated by commas (optional)" : {
-      "comment" : "Elf page › Identity: the other names field.",
+    "Other names, separated by commas (optional)" : {
+      "comment" : "Elf page › Identity: the other names field (names never pick the Elf: the switcher does).",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otros nombres a los que responde, separados por comas (opcional)"
+            "value" : "Otros nombres, separados por comas (opcional)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "दूसरे नाम जिन पर यह जवाब देता है, कॉमा से अलग (वैकल्पिक)"
+            "value" : "दूसरे नाम, कॉमा से अलग (वैकल्पिक)"
           }
         }
       }

@@ -142,8 +142,8 @@ enum ElfStreamHistoryBuilder {
         return "\(backgroundWorkFinishedLine): \(UntrustedContentFence.singleLineTitle(title))"
     }
 
-    /// A question and its reply as a history turn, the way a reopened chat always read them: error bubbles and
-    /// unanswered questions are left out; a reply stopped after acting says so; notepads and screen work are described.
+    /// A question and its reply as a history turn: error bubbles and unanswered questions are left out; a reply stopped
+    /// after acting says so; notepads, the files it changed and screen work are described.
     private static func answeredTurn(question: StoredChatMessage, reply: StoredChatMessage) -> LanguageModelHistoryTurn? {
         guard !reply.isError else { return nil }
         let stoppedAfterActing = reply.wasStoppedByUser && !reply.screenSteps.isEmpty
@@ -153,6 +153,7 @@ enum ElfStreamHistoryBuilder {
             spokenText: spokenText,
             notepad: reply.notepad,
             fileChanges: [],
+            savedFileChangeNotes: reply.fileChanges.map(historyNote(for:)),
             screenStepDescriptions: reply.screenSteps,
             screenAgentFindings: reply.screenAgentRun?.subtasks.map(\.findings) ?? [],
             screenAgentRunWasPaused: reply.screenAgentRun?.subtasks.last?.ending == .paused
@@ -163,6 +164,11 @@ enum ElfStreamHistoryBuilder {
             assistantTextForHistory: assistantText,
             speakingElfName: nil
         )
+    }
+
+    /// "saved files/trip.md", or "…, since undone" once the user undid it, so the Elf doesn't count on it.
+    nonisolated private static func historyNote(for savedFileChange: SavedElfFileChange) -> String {
+        savedFileChange.isUndone ? savedFileChange.note + ", since undone" : savedFileChange.note
     }
 
     private static func lastEarlierReportSequences(

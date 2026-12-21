@@ -1495,6 +1495,9 @@ final class CompanionTurnPipeline {
         spokenText: String,
         notepad: SavedNotepad?,
         fileChanges: [ElfChangeLogEntry],
+        /// The notes a saved reply keeps of the files it changed (`SavedElfFileChange.note`, made by
+        /// `ElfFileTools.chatNote`), for a turn's history built from its stream.
+        savedFileChangeNotes: [String] = [],
         screenStepDescriptions: [String] = [],
         screenStepLeftWaitingForApproval: String? = nil,
         /// The step the user's stop landed on while it was being done.
@@ -1521,7 +1524,7 @@ final class CompanionTurnPipeline {
         let spokenTextIsEmpty = spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let repliedWords = spokenTextIsEmpty && turnShowedSomethingOnScreen ? pointedWithoutSpeakingHistoryText : spokenText
         var assistantTextForHistory = notepad.map { repliedWords + "\n\n" + $0.textForConversationHistory } ?? repliedWords
-        let chatNotes = fileChanges.map(ElfFileTools.chatNote)
+        let chatNotes = fileChanges.map(ElfFileTools.chatNote) + savedFileChangeNotes
         if !chatNotes.isEmpty {
             assistantTextForHistory += "\n\n(you " + chatNotes.joined(separator: "; ") + ")"
         }

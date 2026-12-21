@@ -1096,8 +1096,8 @@ struct ElfIdentitySection: View {
             )
             ElfCommittingTextField(
                 fieldName: String(
-                    localized: "Other names it answers to, separated by commas (optional)",
-                    comment: "Elf page › Identity: the other names field."
+                    localized: "Other names, separated by commas (optional)",
+                    comment: "Elf page › Identity: the other names field (names never pick the Elf: the switcher does)."
                 ),
                 example: "June, Juni",
                 savedText: elfEditor.elf.configuration.identity.aliases.joined(separator: ", "),
@@ -1849,7 +1849,7 @@ private struct ElfExportOptionsView: View {
                 ), isOn: $exportOptionsModel.options.includesProfile)
                     .toggleStyle(.checkbox)
             } else {
-                Text("Never included: the notes about you (your main Elf's \(ElfHome.userNotesFileName))", comment: "Elf export sheet. File names in the arguments (user.md) are filled in by the app: never translated.")
+                Text("Never included: its notes about you (\(ElfHome.userNotesFileName))", comment: "Elf export sheet: a side Elf's export never carries its own notes about the user. File names in the arguments (user.md) are filled in by the app: never translated.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
             }

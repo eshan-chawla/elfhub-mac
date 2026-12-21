@@ -293,6 +293,13 @@ struct ElfTaskToolTests {
         #expect(CompanionManager.conversationHandOff(from: chat(withExchangeCount: 1, hasReadOutsideContent: true)).chatHasReadOutsideContent)
     }
 
+    /// A hand-off whose stream can't be found takes nothing: never the stream on screen, which can be another Elf's.
+    @Test func aHandOffWhoseStreamCantBeFoundTakesNothingFromAnotherStream() {
+        #expect(CompanionManager.conversationHandOff(fromOriginStreamWindow: nil, taskTitles: [:]) == .none)
+        #expect(CompanionManager.shared.conversationHandOffForBackgroundTask(originConversationIdentifier: UUID()) == .none)
+        #expect(CompanionManager.shared.conversationHandOffForBackgroundTask(originConversationIdentifier: nil) == .none)
+    }
+
     /// A Shortcut's title is its text's first line, and a title the model wrote after reading a page carries that
     /// page: neither crosses a session break as the Elf's own line, nor reaches a hand-off. The user's own does.
     @Test func aTitleFromOutsideContentNeverCrossesASessionBreakNorReachesAHandOff() {

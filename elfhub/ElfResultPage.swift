@@ -644,8 +644,8 @@ struct UpdateResultPageTool: ElfTool {
     let definition = LanguageModelToolDefinition(
         name: UpdateResultPageTool.toolName,
         description: """
-        Change your task's result page, one section at a time. The user watches it fill in while you work, in the chat and the \
-        Work tab. add: a new section at the end. replace: a section's whole markdown. remove: a section. tick: set one plan \
+        Change your task's result page, one section at a time. The user watches it fill in while you work, in your conversation \
+        with them and on your profile. add: a new section at the end. replace: a section's whole markdown. remove: a section. tick: set one plan \
         step (done, doing, todo) or checklist item (done, todo) by its id. Sections are markdown and may hold cards: start with \
         a plan card whose steps have ids, tick them as you go, then add the answer with tables, charts, files and sources. \
         To ask the user something, call ask_user: the question shows on the page by itself.
@@ -746,7 +746,7 @@ struct UpdateResultPageTool: ElfTool {
 
 /// A question the task waits on, as the page shows it: the existing
 /// park-for-answer (`ElfTaskScheduler.parkForAnswer`) as a question card,
-/// answered with the Work tab's field (typed by the user, nobody else).
+/// answered with the field under the page in the Elf's stream (typed by the user, nobody else).
 nonisolated enum ElfResultPageQuestion {
     static func card(for elfTask: ElfTask) -> ReplyCard? {
         guard ElfTaskRowActions.available(for: elfTask).contains(.answer),
