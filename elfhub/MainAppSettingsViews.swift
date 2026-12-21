@@ -559,6 +559,7 @@ struct ChatHistorySettingsSection: View {
     /// Goes through the chat, so every Elf's history and the lessons it holds
     /// go (`TextChatViewModel.clearEveryElfsHistory`; refused while a turn is under way).
     let onDeleteAllChats: () -> Void
+    @AppStorage(SummarizeEarlierConversationSettings.defaultsKey) private var summarizesEarlierConversation = true
     @State private var isConfirmingDeleteAll = false
 
     /// Delete all waits for a turn under way to end, so none of the turn's writes lands after it.
@@ -624,6 +625,25 @@ struct ChatHistorySettingsSection: View {
                     get: { chatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled },
                     set: { chatConversationStore.setKeepingDrawnAnswersAsLessonsEnabled($0) }
                 )
+            )
+            SettingsRowDivider()
+            SettingsToggleRow(
+                iconName: "text.append",
+                title: String(localized: "Summarize earlier conversation", comment: "Settings: row title."),
+                detail: summarizesEarlierConversation
+                    ? String(
+                        localized: "Sends older turns to your language model to keep a short summary.",
+                        comment: "Settings: detail of “Summarize earlier conversation” when on."
+                    )
+                    : String(
+                        localized: "Older turns aren't summarized. Your Elf can still look them up.",
+                        comment: "Settings: detail of “Summarize earlier conversation” when off."
+                    ),
+                info: String(
+                    localized: "When turns fall out of what your Elf sees each time, they're sent with the current summary to your language model, which rewrites the summary (at most 4,000 characters, kept only on this Mac). Your Elf reads it at the start of every turn. A turn that read a page, a file or the screen goes as your question only. Off: nothing is sent, and your Elf can still look up exact old turns.",
+                    comment: "Settings: info of “Summarize earlier conversation”."
+                ),
+                isOn: $summarizesEarlierConversation
             )
 
             // Neutral actions and facts on the left; the destructive button

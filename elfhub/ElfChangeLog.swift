@@ -63,6 +63,9 @@ nonisolated struct ElfChangeLogEntry: Codable, Equatable, Identifiable, Sendable
         case macData = "mac-data"
         /// What a command printed (run_command): a program's output can carry anyone's text.
         case command
+        /// Earlier conversation recalled from the Elf's stream (`recall_conversation`) that held a reply of a turn
+        /// which had read something from outside: judged as a file is, and never the user's words.
+        case earlierConversation = "earlier-conversation"
     }
 
     /// Whether the change came after reading someone else's text: every

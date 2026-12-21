@@ -327,6 +327,17 @@ actor ElfStreamStore {
         return Array(Self.records(from: earlierRows).reversed())
     }
 
+    /// Up to `limit` messages just after `afterSequence`, oldest first: what the summarizer folds next, from where the
+    /// summary stops.
+    func messages(afterSequence: Int64, limit: Int) throws -> [ElfStreamMessageRecord] {
+        guard limit > 0 else { return [] }
+        let laterRows = try database.rows(
+            "SELECT \(Self.messageColumns) FROM messages WHERE sequence > ? ORDER BY sequence ASC LIMIT ?",
+            [.integer(afterSequence), .integer(Int64(limit))]
+        )
+        return Self.records(from: laterRows)
+    }
+
     /// The message and up to `radius` messages on each side of it, oldest first: a page to land on when a search result
     /// is opened. Empty when the message isn't in the stream.
     func messages(around messageIdentifier: UUID, radius: Int) throws -> [ElfStreamMessageRecord] {

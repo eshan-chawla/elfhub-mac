@@ -27808,6 +27808,23 @@
         }
       }
     },
+    "Older turns aren't summarized. Your Elf can still look them up." : {
+      "comment" : "Settings: detail of “Summarize earlier conversation” when off.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los turnos antiguos no se resumen. Tu Elf aún puede buscarlos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पुरानी बारियों का सारांश नहीं बनता। आपका Elf फिर भी उन्हें खोज सकता है।"
+          }
+        }
+      }
+    },
     "Ollama (local)" : {
       "comment" : "Settings › Models: a model server on this Mac.",
       "localizations" : {
@@ -34741,6 +34758,23 @@
         }
       }
     },
+    "Sends older turns to your language model to keep a short summary." : {
+      "comment" : "Settings: detail of “Summarize earlier conversation” when on.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía los turnos antiguos a tu modelo de lenguaje para mantener un resumen breve."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पुरानी बारियाँ आपके लैंग्वेज मॉडल को भेजता है, ताकि छोटा सारांश बना रहे।"
+          }
+        }
+      }
+    },
     "Sends text to an Elf and returns its answer. Runs only while elfhub is open; the run shows in that Elf's chat." : {
       "comment" : "Shown by AskAnElfIntent in ElfhubAppIntents.swift.",
       "localizations" : {
@@ -37491,6 +37525,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कोई और सुझाएँ"
+          }
+        }
+      }
+    },
+    "Summarize earlier conversation" : {
+      "comment" : "Settings: row title.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumir la conversación anterior"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पहले की बातचीत का सारांश बनाएँ"
           }
         }
       }
@@ -46446,6 +46497,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कब टाइप करें"
+          }
+        }
+      }
+    },
+    "When turns fall out of what your Elf sees each time, they're sent with the current summary to your language model, which rewrites the summary (at most 4,000 characters, kept only on this Mac). Your Elf reads it at the start of every turn. A turn that read a page, a file or the screen goes as your question only. Off: nothing is sent, and your Elf can still look up exact old turns." : {
+      "comment" : "Settings: info of “Summarize earlier conversation”.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando los turnos quedan fuera de lo que tu Elf ve cada vez, se envían con el resumen actual a tu modelo de lenguaje, que reescribe el resumen (como máximo 4.000 caracteres, guardado solo en este Mac). Tu Elf lo lee al empezar cada turno. Un turno que leyó una página, un archivo o la pantalla se envía solo como tu pregunta. Desactivado: no se envía nada, y tu Elf aún puede buscar turnos antiguos exactos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब बारियाँ उस हिस्से से बाहर हो जाती हैं जो आपका Elf हर बार देखता है, तो उन्हें मौजूदा सारांश के साथ आपके लैंग्वेज मॉडल को भेजा जाता है, जो सारांश को फिर से लिखता है (ज़्यादा से ज़्यादा 4,000 अक्षर, सिर्फ़ इस Mac पर रखा जाता है)। आपका Elf हर बारी की शुरुआत में इसे पढ़ता है। जिस बारी ने कोई पेज, फ़ाइल या स्क्रीन पढ़ी हो, वह सिर्फ़ आपके सवाल के रूप में जाती है। बंद: कुछ नहीं भेजा जाता, और आपका Elf फिर भी पुरानी बारियाँ ठीक-ठीक खोज सकता है।"
           }
         }
       }

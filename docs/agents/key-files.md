@@ -30,7 +30,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   in `ElfhubEntryPoint`), `ShortcutReadiness` (open elfhub first: not started, or within 10 s of launch; finish setup first) and
   `ElfhubShortcutActions` (`askElf`, `startTask`, `runScheduleNow`; background tasks marked `.sharedText` and `instructionCameFromAShortcut`,
   refused at a spend limit with the turn's words or past five at once; paused schedules refused; the answer or where it will appear).
-- **`CompanionManager.swift`** (~4,640 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~4,700 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -226,7 +226,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSchema.swift`** (~120 lines) — The tables of an Elf's stream database: `messages` (`sequence` never reused), `sessions`,
   `summary` (one row), `messages_fts` (FTS5 over `messages.text`, case and accents ignored, kept by triggers), and
   `ElfStreamSchema.migrate` (stepwise by version, all in one transaction: creates them in a new database, nothing to a current one; `ElfStreamSchemaError` for a newer elfhub's file).
-- **`ElfStreamStore.swift`** (~800 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
+- **`ElfStreamStore.swift`** (~840 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
   `Attachments/` and `Lessons/` beside it, or in memory with no folders while "Save chats" is off): `ElfStreamLocation`,
   `ElfStreamStore` (append, update, newest/earlier/around pages, sessions — a new one after `ElfStreamSessionRule.quietGap` (30 min) of
   quiet or `startNewSessionAfterRelaunch`, each carrying the safety mark and its outside-content kinds, `markTurnReadOutsideContent` —,
@@ -242,9 +242,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   launch), each Elf's steps run one at a time in order (`perform`, `enqueue`), the stable per-Elf `conversationIdentifier(forElf:)`,
   where a message's attachments and lessons go, `removeStream`, `setSavesChats` (into memory with the newest page and the safety mark,
   back onto disk) and `search` across Elfs, newest first.
-- **`ElfStreamHistoryBuilder.swift`** (~160 lines) — What the model sees of a stream each turn: the current session whole, from earlier
+- **`ElfStreamHistoryBuilder.swift`** (~210 lines) — What the model sees of a stream each turn: the current session whole, from earlier
   sessions only turns that read nothing from outside (a marked one gives its question only, a report one line "Background work
-  finished: <title>"), the running summary first and fenced (≤ 4,000 characters), then `ConversationHistoryBudget`.
+  finished: <title>"), the running summary first and fenced (≤ 4,000 characters), then `ConversationHistoryBudget`;
+  `ElfStreamCarriedTurn` (a turn with the messages it came from, for the summarizer).
+- **`ElfStreamSummarizer.swift`** (~380 lines) — The running summary: `SummarizeEarlierConversationSettings` (Settings › "Summarize
+  earlier conversation", on by default), `ElfStreamSummarizer` (`foldIfNeeded` after a reply: the turns the history budget leaves out
+  and the summary doesn't cover, folded at five or at a session's end in one `.other` request to the Elf's model through the fallback list
+  and spend limits; marked turns as their question only; answer cleaned and capped at 4,000; saved only while nothing it was made from
+  changed; a stale summary rebuilt; `saveUserEditedSummary`) and `ElfStreamFoldPlan` (the rules, without side effects). Wired by
+  CompanionManager only outside the unit-test host.
+- **`RecallConversationTool.swift`** (~165 lines) — `recall_conversation` for foreground turns: the answering Elf's own stream only, by
+  words and an optional date range, ≤ 8 excerpts of ≤ 600 characters with date and speaker, personal numbers hidden as in page results,
+  fenced; a reply of a marked turn adds `.earlierConversation` to the turn's influences (judged as a file). Never the user's words.
 - **`LegacyChatReset.swift`** (~50 lines) — `LegacyChatReset.runOnce`: moves the old chats' folder (`Conversations/`, with `Attachments/`,
   `Screenshots/` and `Lessons/` inside) to the Trash once (flag `legacyChatsWereResetForElfStreams`); not called by the app yet.
 - **`ChatAttachment.swift`** (~445 lines) — A file attached in the composer: `ChatAttachmentKind` (what's taken, by extension and the

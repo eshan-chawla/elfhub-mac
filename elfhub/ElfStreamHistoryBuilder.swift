@@ -51,7 +51,21 @@ enum ElfStreamHistoryBuilder {
         currentSessionIdentifier: UUID,
         taskTitles: [UUID: String]
     ) -> [LanguageModelHistoryTurn] {
-        var carriedTurns: [LanguageModelHistoryTurn] = []
+        carriedTurnsWithPlaces(
+            records: records,
+            currentSessionIdentifier: currentSessionIdentifier,
+            taskTitles: taskTitles
+        ).map(\.turn)
+    }
+
+    /// As `carriedTurns`, each with where in the stream it came from, so the summarizer can tell which turns the
+    /// budget leaves out and how far a summary reaches.
+    static func carriedTurnsWithPlaces(
+        records: [ElfStreamMessageRecord],
+        currentSessionIdentifier: UUID,
+        taskTitles: [UUID: String]
+    ) -> [ElfStreamCarriedTurn] {
+        var carriedTurns: [ElfStreamCarriedTurn] = []
         var pendingQuestionRecord: ElfStreamMessageRecord?
         // One line per earlier task, at its last report ("started" and "finished" would otherwise both say finished).
         let lastEarlierReportSequenceByTaskIdentifier = lastEarlierReportSequences(
@@ -67,13 +81,21 @@ enum ElfStreamHistoryBuilder {
                 guard !message.isError else { continue }
                 if isInCurrentSession {
                     guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                    carriedTurns.append(LanguageModelHistoryTurn(userText: backgroundReportUserText, assistantText: message.text))
+                    carriedTurns.append(ElfStreamCarriedTurn(
+                        turn: LanguageModelHistoryTurn(userText: backgroundReportUserText, assistantText: message.text),
+                        questionRecord: nil,
+                        replyRecord: record
+                    ))
                 } else {
                     guard let taskIdentifier = message.taskIdentifier,
                           lastEarlierReportSequenceByTaskIdentifier[taskIdentifier] == record.sequence else { continue }
-                    carriedTurns.append(LanguageModelHistoryTurn(
-                        userText: backgroundReportUserText,
-                        assistantText: backgroundWorkFinishedLine(title: taskTitles[taskIdentifier])
+                    carriedTurns.append(ElfStreamCarriedTurn(
+                        turn: LanguageModelHistoryTurn(
+                            userText: backgroundReportUserText,
+                            assistantText: backgroundWorkFinishedLine(title: taskTitles[taskIdentifier])
+                        ),
+                        questionRecord: nil,
+                        replyRecord: record
                     ))
                 }
                 continue
@@ -88,7 +110,7 @@ enum ElfStreamHistoryBuilder {
                 guard let answeredTurn = answeredTurn(question: questionRecord.message, reply: message) else { continue }
                 let turnReadOutsideContent = questionRecord.turnReadOutsideContent || record.turnReadOutsideContent
                 if isInCurrentSession || !turnReadOutsideContent {
-                    carriedTurns.append(answeredTurn)
+                    carriedTurns.append(ElfStreamCarriedTurn(turn: answeredTurn, questionRecord: questionRecord, replyRecord: record))
                 } else {
                     // Only the user's own words cross: lines a Services quote brought in were outside content too.
                     let questionMessage = questionRecord.message
@@ -98,9 +120,13 @@ enum ElfStreamHistoryBuilder {
                             attachments: questionMessage.attachments
                         )
                         : answeredTurn.userText
-                    carriedTurns.append(LanguageModelHistoryTurn(
-                        userText: usersOwnQuestionText,
-                        assistantText: replyLeftOutAfterOutsideContentText
+                    carriedTurns.append(ElfStreamCarriedTurn(
+                        turn: LanguageModelHistoryTurn(
+                            userText: usersOwnQuestionText,
+                            assistantText: replyLeftOutAfterOutsideContentText
+                        ),
+                        questionRecord: questionRecord,
+                        replyRecord: record
                     ))
                 }
             }
@@ -165,4 +191,19 @@ enum ElfStreamHistoryBuilder {
             assistantText: summaryAcknowledgement
         )
     }
+}
+
+/// A history turn and the stream messages it was made from: a question and its reply, or a background report alone.
+struct ElfStreamCarriedTurn {
+    let turn: LanguageModelHistoryTurn
+    /// Nil for a background report, which comes without a question.
+    let questionRecord: ElfStreamMessageRecord?
+    let replyRecord: ElfStreamMessageRecord
+
+    /// The first message of the turn: where the part of the stream it stands for begins.
+    var firstSequence: Int64 { questionRecord?.sequence ?? replyRecord.sequence }
+    /// The last message of the turn: a summary that folded it covers the stream through here.
+    var lastSequence: Int64 { replyRecord.sequence }
+    /// When the turn began, as its first message shows.
+    var date: Date { (questionRecord ?? replyRecord).message.createdAt }
 }

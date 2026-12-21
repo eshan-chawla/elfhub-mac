@@ -45,7 +45,7 @@ One entry per test file, with what it covers.
   windows (an older page, another Elf's stream) first, its record changed in its store; older lessons decode as pinned;
   titles from the user's words; index matching by meaningful words and inflections, stop words alone matching nothing, same app first,
   newest next, at most 3; the index fenced with ids, titles, apps and dates, never sentences; only foreground turns (hands-free too)
-  with tools and lessons get them, a hands-free replay and build_on loosening nothing (`remember` still refuses the lesson's words); an Elf's catalog from its own chats, none from a deleted chat; the lesson tool: replay records the
+  with tools and lessons get them, a hands-free replay and build_on loosening nothing (`remember` still refuses the lesson's words); an Elf's catalog from its own store (a lesson outside the loaded page too), none from a cleared stream; the lesson tool: replay records the
   use and hands back no words, no id takes this chat's newest, an unknown id is a plain error, build_on fenced with the sentences and
   mark labels and marking `.file`, its words never backing `remember`; the tool counted as only reading; the index file names no model,
   voice or network; "Play the original" under a reply that built on one, a replayed lesson opening and starting only after the reply's
@@ -1175,6 +1175,14 @@ One entry per test file, with what it covers.
 - `ElfStreamHistoryBuilderTests` (a marked turn kept whole in the current session and only its question from an earlier one, an earlier
   unmarked turn kept, an earlier report one line with its title or without, several reports of a task one line, errors and unanswered
   questions left out, the summary first and fenced and cut to its limit, the budget keeping the newest)
+- `ElfStreamSummarizerTests` (no fold under five turns out of view and one at five, through the fifth turn; a session's end folds one;
+  marked turns, earlier or current, reach the request as their questions only; the kept summary cleaned and capped at 4,000; the switch
+  off or a spend limit sends nothing and leaves the summary; deleting a covered message makes it stale and the next fold rebuilds it from
+  what's left; the user's edit kept as theirs and the model told to keep it; the unit-test host never wires it)
+- `RecallConversationToolTests` (finds by words and dates, newest first, with date and speaker; at most eight excerpts of 600 characters,
+  inside the fence; personal numbers hidden; marks the turn only for a marked turn's reply, never its question or a clean turn; a
+  `remember` can't quote recalled text, and after a marked recall keeps only the user's own words; only the answering Elf's stream;
+  foreground turns only, and counted as only reading)
 - `LegacyChatResetTests` (the old chats' folder moved once with what's inside it and never again, nothing to move still recorded, a failed
   move retried at the next launch, nothing else touched)
 - `ChatHistoryTests` (who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit

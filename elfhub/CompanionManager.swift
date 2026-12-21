@@ -556,6 +556,33 @@ final class CompanionManager: ObservableObject {
         }
     )
 
+    /// The running summary of what falls out of each Elf's verbatim history (see ElfStreamSummarizer). Asked after
+    /// each reply, only outside the unit-test host (`start()`), of the Elf's own model or a fallback from the user's
+    /// list, through the spend limits.
+    lazy var elfStreamSummarizer = ElfStreamSummarizer(
+        streamLibrary: textChatViewModel.streamLibrary,
+        languageModelProviderForElf: { [weak self] elfIdentifier in
+            self?.languageModelProviderForConversationSummary(ofElfWithIdentifier: elfIdentifier)
+        }
+    )
+
+    /// The model an Elf's conversation summary is asked of: through the fallback list from the Elf's own model (the
+    /// main one's for the main Elf), built so each request is checked against the spend limits and counted. Nil when
+    /// none is set up or the Elf is no longer on the roster.
+    private func languageModelProviderForConversationSummary(ofElfWithIdentifier elfIdentifier: String) -> LanguageModelProvider? {
+        let preferredConfigurationIdentifier: UUID?
+        if elfIdentifier == ElfManager.mainElfIdentifier {
+            preferredConfigurationIdentifier = nil
+        } else {
+            guard let summarizedElf = elfManager.elf(withIdentifier: elfIdentifier) else { return nil }
+            preferredConfigurationIdentifier = summarizedElf.home.readLocalSettings().languageModelConfigurationIdentifier
+        }
+        guard let summaryConfiguration = providerConfigurationStore.configurationForNextTurn(
+            preferredConfigurationIdentifier: preferredConfigurationIdentifier
+        ) else { return nil }
+        return try? providerConfigurationStore.makeProvider(for: summaryConfiguration)
+    }
+
     /// Background tasks the elfs work on (see ElfTaskScheduler).
     lazy var elfTaskScheduler: ElfTaskScheduler = ElfTaskScheduler(
         elfManager: elfManager,
@@ -768,12 +795,16 @@ final class CompanionManager: ObservableObject {
         },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
-            return [ScheduleTool(
-                scheduleRunner: self.elfScheduleRunner,
-                elfManager: self.elfManager,
-                isForMainElf: elf.isMainElf,
-                companionEventBus: self.companionEventBus
-            )]
+            return [
+                ScheduleTool(
+                    scheduleRunner: self.elfScheduleRunner,
+                    elfManager: self.elfManager,
+                    isForMainElf: elf.isMainElf,
+                    companionEventBus: self.companionEventBus
+                ),
+                // Exact old turns of this Elf's own stream, never another's.
+                RecallConversationTool(elfIdentifier: elf.id, streamLibrary: self.textChatViewModel.streamLibrary),
+            ]
         },
         streamHistoryProvider: { [weak self] conversationIdentifier in
             guard let self else { return [] }
@@ -2598,6 +2629,12 @@ final class CompanionManager: ObservableObject {
         // when no chat window is on screen; never in the test host.
         if !Self.isRunningUnitTests {
             textChatViewModel.lessonReplayWindowPresenter = self
+            // The running summary is a background request: never from the test host.
+            textChatViewModel.onReplyCompletedInStream = { [weak self] streamIdentifier in
+                Task { @MainActor [weak self] in
+                    await self?.elfStreamSummarizer.foldIfNeeded(elfIdentifier: streamIdentifier)
+                }
+            }
         }
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.

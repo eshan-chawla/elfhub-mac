@@ -234,6 +234,10 @@ final class TextChatViewModel: ObservableObject {
     /// lesson the user asked for and that chat isn't showing
     /// (CompanionManager; a fake in tests). Weak: the manager owns this view model.
     weak var lessonReplayWindowPresenter: LessonReplayWindowPresenting?
+    /// Told the stream (its Elf's identifier) a reply was just completed in, after the reply's last write was asked
+    /// for: CompanionManager folds what fell out of the window into the running summary (`ElfStreamSummarizer`).
+    /// Set only outside the unit-test host.
+    var onReplyCompletedInStream: ((_ streamIdentifier: String) -> Void)?
     /// Counts questions begun: a replay waiting for its reply's voice
     /// starts only if no newer question began meanwhile.
     var lessonReplayExchangeGeneration = 0
@@ -1219,6 +1223,7 @@ final class TextChatViewModel: ObservableObject {
         endTurn(of: recordedExchange)
         holdLessonMaterial(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
         openReplayedLesson(of: turnResult, for: recordedExchange, wasStoppedByUser: wasStoppedByUser)
+        onReplyCompletedInStream?(recordedExchange.streamIdentifier)
     }
 
 

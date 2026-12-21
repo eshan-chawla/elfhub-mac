@@ -231,6 +231,8 @@ enum ElfToolsThatOnlyRead {
         // Records which lesson the reply replays or builds on; the replay
         // starts only after the reply is said.
         LessonTool.toolName,
+        // Searches the Elf's own earlier conversation; changes nothing.
+        RecallConversationTool.toolName,
     ]
 
     /// Whether calling `toolName` with `argumentsJSON` may change something
