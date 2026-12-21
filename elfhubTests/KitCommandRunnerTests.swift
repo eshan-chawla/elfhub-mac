@@ -310,6 +310,25 @@ struct KitCommandRunnerTests {
         #expect(environment["ELFHUB_COMMAND_FOLDER"] == "/kits/x")
         // Only the command's own inputs reach the script.
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
+        #expect(environment["ELFHUB_URLENCODED_INPUT_STRAY"] == nil)
+    }
+
+    @Test func eachInputAlsoComesPercentEncodedForAWebAddress() throws {
+        let command = KitCommand(
+            slug: "x", name: "x", description: "", kind: .screen,
+            inputs: [KitCommandInput(name: "search-text", description: ""), KitCommandInput(name: "page", description: "optional page")],
+            outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
+        let environment = KitCommandRunner.environment(
+            for: command, inputs: ["search-text": "50% off & more/ü?#+~._-Az9"], sessionTicket: nil,
+            elfhubExtensionFolderPath: nil, commandFolderPath: "/kits/x"
+        )
+        // Letters, digits and -._~ as they are; every other UTF-8 byte as %XX.
+        #expect(environment["ELFHUB_URLENCODED_INPUT_SEARCH_TEXT"] == "50%25%20off%20%26%20more%2F%C3%BC%3F%23%2B~._-Az9")
+        #expect(environment["ELFHUB_INPUT_SEARCH_TEXT"] == "50% off & more/ü?#+~._-Az9")
+        // An input left out has neither.
+        #expect(environment["ELFHUB_URLENCODED_INPUT_PAGE"] == nil)
+        #expect(KitCommandInput(name: "search-text", description: "").percentEncodedEnvironmentVariableName == "ELFHUB_URLENCODED_INPUT_SEARCH_TEXT")
     }
 
     @Test func loadExtensionTypesOnlyElfhubsOwnFolderIntoAKnownBrowser() async throws {

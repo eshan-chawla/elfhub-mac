@@ -329,10 +329,10 @@ struct KitRecordingTests {
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
-        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/$(percent_encoded "${ELFHUB_INPUT_RECIPIENT}")/""#))
-        // The address's input is percent-encoded by the script's own helper, defined once before it is used.
-        #expect(script.components(separatedBy: "percent_encoded() {").count == 2)
-        #expect(try #require(script.range(of: "percent_encoded() {")).lowerBound < (try #require(script.range(of: "open-url"))).lowerBound)
+        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT}/""#))
+        // The address's input comes percent-encoded from elfhub (KitCommandRunner.environment): no helper code in the script.
+        #expect(!script.contains("percent_encoded"))
+        #expect(!script.contains("od -An"))
         #expect(!script.contains("ref=abc"))
         #expect(script.contains("\"$ELFHUB_ACT\" wait --app 'com.google.Chrome' --dom-id 'msg-box' --timeout 15\n\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'msg-box'"))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_MESSAGE""#))
@@ -496,10 +496,10 @@ struct KitRecordingTests {
         ]
         let threadAddress = try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret#top"))
         #expect(KitCommandWriter.addressTemplate(for: threadAddress, inputs: inputs) == "https://www.linkedin.com/messaging/thread/{recipient}/")
-        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/$(percent_encoded "${ELFHUB_INPUT_RECIPIENT}")/""#)
+        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_URLENCODED_INPUT_RECIPIENT}/""#)
         let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift%20jobs&session=XYZ"))
         #expect(KitCommandWriter.addressTemplate(for: searchAddress, inputs: inputs) == "https://www.example.com/search?q={query}")
-        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=$(percent_encoded "${ELFHUB_INPUT_QUERY}")""#)
+        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY}""#)
         // A value is matched only as a whole path segment or a whole query value, never inside the host or another word.
         let lookalikeAddress = try #require(URL(string: "https://a.example.com/data/banana?tag=aa"))
         #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
@@ -543,7 +543,7 @@ struct KitRecordingTests {
         for nextRunsValue in ["UTM virtual machine", "a&b=c #top+more", "50% off/ü?x", "plain-word_1.0~"] {
             let searchOutput = try Self.shellOutput(
                 of: KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs),
-                environment: ["ELFHUB_INPUT_QUERY": nextRunsValue]
+                inputValues: ["query": nextRunsValue]
             )
             let openedSearch = try #require(URLComponents(string: searchOutput), "\(searchOutput)")
             #expect(openedSearch.host == "www.example.com")
@@ -553,7 +553,7 @@ struct KitRecordingTests {
 
             let threadOutput = try Self.shellOutput(
                 of: KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs),
-                environment: ["ELFHUB_INPUT_RECIPIENT": nextRunsValue]
+                inputValues: ["recipient": nextRunsValue]
             )
             let openedThread = try #require(URLComponents(string: threadOutput), "\(threadOutput)")
             #expect(openedThread.percentEncodedPath.components(separatedBy: "/").count == 4, "\(threadOutput)")
@@ -564,7 +564,7 @@ struct KitRecordingTests {
         // Letters, digits and -._~ stay as they are; a space is %20.
         let plainOutput = try Self.shellOutput(
             of: KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs),
-            environment: ["ELFHUB_INPUT_QUERY": "UTM virtual machine"]
+            inputValues: ["query": "UTM virtual machine"]
         )
         #expect(plainOutput == "https://www.example.com/search?q=UTM%20virtual%20machine")
     }
@@ -595,7 +595,7 @@ struct KitRecordingTests {
         let inputAddress = try #require(inputAddressComponents.url)
         let inputOutput = try Self.shellOutput(
             of: KitCommandWriter.addressExpression(for: inputAddress, inputs: inputs),
-            environment: ["ELFHUB_INPUT_RECIPIENT": trickyValue]
+            inputValues: ["recipient": trickyValue]
         )
         // The value reaches the address as itself, percent-encoded, and nothing in it ran.
         #expect(inputOutput == "https://example.com/" + (trickyValue.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") + "/")
@@ -603,22 +603,30 @@ struct KitRecordingTests {
         let literalAddress = try #require(URL(string: "https://example.com/$(touch%20x)/%60touch%20y%60"))
         let literalOutput = try Self.shellOutput(
             of: KitCommandWriter.addressExpression(for: literalAddress, inputs: inputs),
-            environment: [:]
+            inputValues: [:]
         )
         #expect(literalOutput == "https://example.com/$(touch%20x)/%60touch%20y%60")
     }
 
-    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with only the given environment, and
-    /// fails if the shell left a file behind (something ran).
-    private static func shellOutput(of shellWordExpression: String, environment: [String: String]) throws -> String {
+    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with the environment a run of a
+    /// command taking these inputs gets (KitCommandRunner.environment), and fails if the shell left a file behind
+    /// (something ran).
+    private static func shellOutput(of shellWordExpression: String, inputValues: [String: String]) throws -> String {
         let workingFolder = FileManager.default.temporaryDirectory.appendingPathComponent("address-shell-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workingFolder) }
+        let commandTakingTheInputs = KitCommand(
+            slug: "open-address", name: "open address", description: "", kind: .screen,
+            inputs: inputValues.keys.sorted().map { KitCommandInput(name: $0, description: "") },
+            outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
         let shellProcess = Process()
         shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // The scripts elfhub writes define the address helper before any address that uses it.
-        shellProcess.arguments = ["-c", KitShell.percentEncoderDefinition + "\nprintf '%s' " + shellWordExpression]
-        shellProcess.environment = environment
+        shellProcess.arguments = ["-c", "printf '%s' " + shellWordExpression]
+        shellProcess.environment = KitCommandRunner.environment(
+            for: commandTakingTheInputs, inputs: inputValues, sessionTicket: nil, elfhubExtensionFolderPath: nil,
+            commandFolderPath: workingFolder.path
+        )
         shellProcess.currentDirectoryURL = workingFolder
         let outputPipe = Pipe()
         shellProcess.standardOutput = outputPipe

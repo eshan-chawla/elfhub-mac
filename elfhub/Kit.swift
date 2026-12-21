@@ -109,10 +109,37 @@ nonisolated struct KitCommandInput: Equatable, Sendable {
     /// The environment variable the input reaches the script as:
     /// ELFHUB_INPUT_FOLDER for "folder".
     var environmentVariableName: String {
-        let uppercasedName = name.uppercased().map { character -> Character in
+        "ELFHUB_INPUT_" + nameForEnvironmentVariables
+    }
+
+    /// The variable holding the same value percent-encoded for a place in a
+    /// web address (`percentEncodedForAWebAddress`): ELFHUB_URLENCODED_INPUT_QUERY
+    /// for "query". Its own prefix, so no input's name ("query-urlencoded")
+    /// can be spelled the same as another input's encoded copy.
+    var percentEncodedEnvironmentVariableName: String {
+        "ELFHUB_URLENCODED_INPUT_" + nameForEnvironmentVariables
+    }
+
+    /// The name in capitals, every character that isn't an ASCII letter or
+    /// digit made `_` ("full-name" → FULL_NAME).
+    private var nameForEnvironmentVariables: String {
+        String(name.uppercased().map { character -> Character in
             (character.isASCII && (character.isLetter || character.isNumber)) ? character : "_"
-        }
-        return "ELFHUB_INPUT_" + String(uppercasedName)
+        })
+    }
+
+    /// ASCII letters, digits and -._~ (RFC 3986's unreserved characters).
+    private static let charactersKeptInAWebAddress = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+
+    /// The value with every UTF-8 byte but ASCII letters, digits and -._~
+    /// as %XX, so wherever a recorded address puts it, it stays one query
+    /// value or one path segment: an &, #, +, / or space in it can't add a
+    /// query item, a fragment or a path segment.
+    static func percentEncodedForAWebAddress(_ value: String) -> String {
+        // Every Swift string is valid Unicode, so this never fails; nothing rather than the raw value if it did.
+        value.addingPercentEncoding(withAllowedCharacters: charactersKeptInAWebAddress) ?? ""
     }
 }
 

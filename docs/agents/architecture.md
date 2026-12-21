@@ -3186,10 +3186,11 @@
     input, any other becomes a new input (`text-1`, "what to type into “Subject”"), so typed text is never written; an address keeps
     its host and path; a path segment or query value that is an input's value becomes that input (a query value is compared with a
     form's + read as a space, as Google, Bing and DuckDuckGo write a search, and as written; a path's + stays a plus), every other
-    query item and the fragment are left out (`addressTemplate`); in the script an input's value goes into the address percent-encoded
-    by `KitShell.percentEncoderDefinition` (`percent_encoded`, plain sh with od, tr and sed, defined once before the first address
-    that uses it; letters, digits and -._~ stay), so its &, #, +, / or spaces stay one query value or one path segment
-    (`addressExpression`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
+    query item and the fragment are left out (`addressTemplate`); in the script an input's value goes into the address as
+    `${ELFHUB_URLENCODED_INPUT_<NAME>}`, the copy `KitCommandRunner.environment` sets percent-encoded for every run
+    (`KitCommandInput.percentEncodedForAWebAddress`: letters, digits and -._~ stay, every other UTF-8 byte is %XX; its own prefix,
+    so no input's name can spell another's copy), so its &, #, +, / or spaces stay one query value or one path segment and the
+    script holds no encoding code for the check to question (`addressExpression`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
     an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
@@ -3399,7 +3400,8 @@
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
     waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is
-    the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and for screen steps `ELFHUB_ACT` (the wrapper),
+    the command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input given (and `ELFHUB_URLENCODED_INPUT_<NAME>`, the same
+    value percent-encoded for a web address), and for screen steps `ELFHUB_ACT` (the wrapper),
     `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's own extension folder) only for a built-in kit as
     shipped; the timeout, Stop (`KitRunStopSignal`) or the task being cancelled ends it and everything it started (each process it started,
     found by parent first, and its process group: SIGTERM, then SIGKILL to the group a second later); output is taken only as it arrives,

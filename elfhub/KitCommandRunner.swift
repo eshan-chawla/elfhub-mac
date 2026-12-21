@@ -13,6 +13,8 @@
 //  and, for every command,
 //    ELFHUB_COMMAND_FOLDER the command's own folder
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
+//    ELFHUB_URLENCODED_INPUT_<NAME> the same value percent-encoded for a web
+//                        address (letters, digits and -._~ kept)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
 //  ends it, and so do Stop and the task being cancelled. The first and
 //  last 32 KB of output are kept, and the Elf is told when the middle was
@@ -729,6 +731,8 @@ final class KitCommandRunner {
         for commandInput in command.inputs {
             if let inputValue = inputs[commandInput.name] {
                 environment[commandInput.environmentVariableName] = inputValue
+                // The same value ready for a web address, so a script that opens one needs no encoding code of its own.
+                environment[commandInput.percentEncodedEnvironmentVariableName] = KitCommandInput.percentEncodedForAWebAddress(inputValue)
             }
         }
         return environment
