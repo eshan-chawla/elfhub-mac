@@ -588,6 +588,167 @@ struct KitRecordingTests {
         }
     }
 
+    // MARK: Choosing the steps that did the job
+
+    @Test func switchingAppsAndWindowManagementAreNeverRecorded() {
+        let finder = "com.apple.finder"
+        for combo in ["cmd+tab", "cmd+shift+tab", "command+Tab", "cmd+`", "cmd+shift+`", "ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right", "f3"] {
+            #expect(KitRecordedStep.steps(for: .key(comboString: combo), repeatCount: 2, receipt: Self.receipt(target: nil, application: finder)).isEmpty, "\(combo)")
+        }
+        #expect(!KitRecordedStep.steps(for: .key(comboString: "cmd+shift+n"), repeatCount: 1, receipt: Self.receipt(target: nil, application: finder)).isEmpty)
+
+        let click = CompanionScreenAction.click(screenshotPixel: .zero, label: nil, screenNumber: nil)
+        let hover = CompanionScreenAction.moveMouse(screenshotPixel: .zero, screenNumber: nil)
+        for windowManagingApp in ["com.apple.dock", "com.apple.WindowManager", "com.apple.exposelauncher"] {
+            let target = KitRecordedTarget(applicationBundleIdentifier: windowManagingApp, role: "AXDockItem", name: "Finder", pointInWindow: CGPoint(x: 10, y: 10))
+            for action in [click, hover, .rightClick(screenshotPixel: .zero, label: nil, screenNumber: nil)] {
+                #expect(KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: windowManagingApp)).isEmpty, "\(windowManagingApp)")
+            }
+        }
+        // Opening Mission Control is never a step either.
+        #expect(KitRecordedStep.steps(for: .openApplication(name: "Mission Control"), repeatCount: 1, receipt: Self.receipt(target: nil, application: "com.apple.exposelauncher")).isEmpty)
+    }
+
+    @Test func aSaveCanNameTheStepsThatDidTheJob() throws {
+        let finder = "com.apple.finder"
+        let desktop = KitRecordedTarget(applicationBundleIdentifier: finder, role: "AXStaticText", pointInWindow: CGPoint(x: 60, y: 200))
+        let iconView = KitRecordedTarget(applicationBundleIdentifier: finder, role: "AXRadioButton", name: "icon view", pointInWindow: CGPoint(x: 300, y: 20))
+        let stepsByPerformedStep: [[KitRecordedStep]] = [
+            [.click(desktop)],                                                          // 1
+            [.keys(combo: "cmd+shift+n", applicationBundleIdentifier: finder)],          // 2
+            [.type(text: "Recipes 2026", applicationBundleIdentifier: finder, fieldName: nil)], // 3
+            [.keys(combo: "return", applicationBundleIdentifier: finder)],               // 4
+            [.click(iconView)],                                                          // 5
+            [.unrepeatable("a page field filled by its number")],                       // 6
+        ]
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 1,
+            subtask: ScreenAgentSubtask(task: "make a folder", doneWhen: "it's there"),
+            recordedKitSteps: stepsByPerformedStep.flatMap { $0 },
+            stepRecordLines: (1...6).map { "step \($0)" },
+            recordedKitStepsByPerformedStep: stepsByPerformedStep
+        )
+        let chosen = try recording.choosingSteps([1, 2, 3, 4]).get()
+        #expect(chosen.recordedKitSteps == stepsByPerformedStep.prefix(4).flatMap { $0 })
+        #expect(chosen.stepRecordLines == ["step 1", "step 2", "step 3", "step 4"])
+        let draft = try KitCommandWriter.screenCommand(
+            from: chosen.recordedKitSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "create desktop folder", description: "", inputs: [
+                KitSaveInput(name: "name", description: "the folder's name", valueThisTime: "Recipes 2026"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        #expect(!(try #require(draft.script)).contains("icon view"))
+
+        // Numbers past the steps, or none at all, are refused with a reason; repeats count once, the order is the run's.
+        for refusedNumbers in [[0], [7], [2, 9]] {
+            guard case let .failure(problem) = recording.choosingSteps(refusedNumbers) else {
+                Issue.record("\(refusedNumbers) should be refused")
+                continue
+            }
+            #expect(problem.reason.contains("1 to 6"), "\(refusedNumbers)")
+        }
+        #expect(try recording.choosingSteps([3, 1, 3]).get().stepRecordLines == ["step 1", "step 3"])
+
+        // The steps continue through several sub-tasks joined into one.
+        let second = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: 2,
+            subtask: ScreenAgentSubtask(task: "open it", doneWhen: "open"),
+            recordedKitSteps: [.keys(combo: "cmd+o", applicationBundleIdentifier: finder)],
+            stepRecordLines: ["open"],
+            recordedKitStepsByPerformedStep: [[.keys(combo: "cmd+o", applicationBundleIdentifier: finder)]]
+        )
+        let joined = try #require(SaveScreenStepsTool.combined([recording, second]))
+        #expect(try joined.choosingSteps([2, 7]).get().stepRecordLines == ["step 2", "open"])
+
+        // The request reads them from `steps`.
+        let saveRequest = try #require(KitSaveRequest(saveAsObject: ["command": "create desktop folder", "steps": [1, 2, 3, 4]]))
+        #expect(saveRequest.stepNumbers == [1, 2, 3, 4])
+        let saveAsProperties = try #require(KitSaveRequest.saveAsSchema["properties"] as? [String: Any])
+        #expect(saveAsProperties["steps"] != nil)
+        let saveScreenStepsSchema = SaveScreenStepsTool.toolDefinition.inputSchema as [String: Any]
+        let saveScreenStepsProperties = try #require(saveScreenStepsSchema["properties"] as? [String: Any])
+        #expect(saveScreenStepsProperties["steps"] != nil)
+    }
+
+    // MARK: The owner's four failed saves (0.3.0 manual test), saved now
+
+    @Test func turningOnDarkModeSavesWithoutTheDockAndAppSwitching() throws {
+        let finder = "com.apple.finder"
+        let appearance = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXButton", name: "Appearance", pointInWindow: CGPoint(x: 80, y: 300))
+        let dark = KitRecordedTarget(applicationBundleIdentifier: Self.systemSettings, role: "AXRadioButton", name: "Dark", pointInWindow: CGPoint(x: 400, y: 180))
+        let finderInTheDock = KitRecordedTarget(applicationBundleIdentifier: "com.apple.dock", role: "AXDockItem", name: "Finder", pointInWindow: CGPoint(x: 20, y: 20))
+        let performed: [(CompanionScreenAction, KitRecordedTarget?, String)] = [
+            (.openApplication(name: "System Settings"), nil, Self.systemSettings),
+            (.pressElement(identifier: "c3", title: "Appearance"), appearance, Self.systemSettings),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), dark, Self.systemSettings),
+            (.pressElement(identifier: "c9", title: "Dark"), dark, Self.systemSettings),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), finderInTheDock, "com.apple.dock"),
+            (.key(comboString: "cmd+tab"), nil, finder),
+            (.key(comboString: "cmd+tab"), nil, finder),
+            (.openApplication(name: "System Settings"), nil, Self.systemSettings),
+        ]
+        let recordedSteps = performed.flatMap { action, target, application in
+            KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: application))
+        }
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "switch appearance dark mode", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("--role 'AXButton' --title 'Appearance'"))
+        #expect(script.contains("--role 'AXRadioButton' --title 'Dark'"))
+        #expect(!script.contains("com.apple.dock") && !script.contains("cmd+tab") && !script.contains("com.apple.finder"))
+        #expect(draft.applicationBundleIdentifiers == [Self.systemSettings])
+    }
+
+    @Test func aNewNoteWithAListSavesWithThePasteAsTyping() throws {
+        let textArea = KitRecordedTarget(applicationBundleIdentifier: Self.notes, role: "AXTextArea", name: "Note", pointInWindow: CGPoint(x: 300, y: 300))
+        let performed: [(CompanionScreenAction, KitRecordedTarget?)] = [
+            (.openApplication(name: "Notes"), nil),
+            (.key(comboString: "cmd+n"), nil),
+            (.click(screenshotPixel: .zero, label: nil, screenNumber: nil), textArea),
+            (.type(text: "Shopping list"), textArea),
+            (.writeClipboard(text: "milk, eggs, bread"), nil),
+            (.key(comboString: "cmd+a"), nil),
+            (.key(comboString: "cmd+v"), nil),
+            (.chooseMenuItem(path: ["Edit", "Select All"]), nil),
+            (.key(comboString: "cmd+v"), nil),
+        ]
+        let recordedSteps = performed.flatMap { action, target in
+            KitRecordedStep.steps(for: action, repeatCount: 1, receipt: Self.receipt(target: target, application: Self.notes))
+        }
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "new note with list", description: "", inputs: [
+                KitSaveInput(name: "list", description: "the list", valueThisTime: "milk, eggs, bread"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("\"$ELFHUB_ACT\" menu --app 'com.apple.Notes' 'Edit' 'Select All'"))
+        #expect(script.components(separatedBy: "\"$ELFHUB_INPUT_LIST\"").count == 3)
+        #expect(!script.contains("milk") && !script.contains("cmd+v"))
+    }
+
+    @Test func aWebSearchSavesWithItsQueryAsAnInput() throws {
+        let firstResult = KitRecordedTarget(applicationBundleIdentifier: "com.apple.Safari", role: "AXHeading", name: "UTM | Virtual machines on Apple devices", webPageHost: "www.google.com")
+        let searchAddress = try #require(URL(string: "https://www.google.com/search?q=UTM+virtual+machine"))
+        let recordedSteps = KitRecordedStep.steps(for: .openWebsite(url: searchAddress), repeatCount: 1, receipt: Self.receipt(target: nil, application: "com.apple.Safari"))
+            + KitRecordedStep.steps(for: .click(screenshotPixel: .zero, label: nil, screenNumber: nil), repeatCount: 1, receipt: Self.receipt(target: firstResult, application: "com.apple.Safari"))
+        let draft = try KitCommandWriter.screenCommand(
+            from: recordedSteps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "search the web", description: "", inputs: [
+                KitSaveInput(name: "query", description: "what to search for", valueThisTime: "UTM virtual machine"),
+            ]),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("https://www.google.com/search?q=${ELFHUB_URLENCODED_INPUT_QUERY-$ELFHUB_INPUT_QUERY}"))
+        #expect(!script.contains("UTM+virtual"))
+    }
+
     @Test func thePromptSaysToLearnWithoutBeingAskedOnlyWhileLearningIsOn() throws {
         var context = ElfPromptContext.starter
         context.offersKitSavingTools = true

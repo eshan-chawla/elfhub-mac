@@ -364,8 +364,14 @@ final class KitCommandSaver {
         as saveRequest: KitSaveRequest,
         mayReplaceHandWrittenCode: Bool
     ) async -> (resultSentence: String, chatNote: String?) {
-        guard let recording else {
+        guard var recording else {
             return ("Not saved as a kit command: the screen agent didn't report it done.", nil)
+        }
+        if !saveRequest.stepNumbers.isEmpty {
+            switch recording.choosingSteps(saveRequest.stepNumbers) {
+            case let .success(chosenRecording): recording = chosenRecording
+            case let .failure(choiceProblem): return ("Not saved as a kit command: \(choiceProblem.reason)", nil)
+            }
         }
         switch KitCommandWriter.screenCommand(
             from: recording.recordedKitSteps,
@@ -860,6 +866,7 @@ struct SaveScreenStepsTool: ElfTool {
             "type": "object",
             "properties": [
                 "subtasks": ["type": "array", "items": ["type": "integer"], "description": "sub-task numbers in this turn, in order"],
+                "steps": KitSaveRequest.stepsSchema,
                 "command": ["type": "string", "description": "the command's name, a few words"],
                 "description": ["type": "string", "description": "what it does, in a sentence"],
                 "kit": ["type": "string", "description": "the kit it belongs in (\"Google Drive\"); left out, the kit for the site or app it worked in"],
@@ -969,7 +976,11 @@ struct SaveScreenStepsTool: ElfTool {
             subtaskNumber: lastRecording.subtaskNumber,
             subtask: lastRecording.subtask,
             recordedKitSteps: recordings.flatMap(\.recordedKitSteps),
-            stepRecordLines: recordings.flatMap(\.stepRecordLines)
+            stepRecordLines: recordings.flatMap(\.stepRecordLines),
+            // Numbered on through the sub-tasks in order.
+            recordedKitStepsByPerformedStep: recordings.flatMap { recording in
+                recording.recordedKitStepsByPerformedStep ?? recording.recordedKitSteps.map { [$0] }
+            }
         )
     }
 }

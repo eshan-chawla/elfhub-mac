@@ -123,6 +123,26 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
     /// can't be saved.
     case unrepeatable(String)
 
+    /// The Dock, Stage Manager and Mission Control: a step in them only moves between apps and windows.
+    static let windowManagingApplicationBundleIdentifiers: Set<String> = [
+        ConsentPolicy.dockBundleIdentifier, "com.apple.WindowManager", "com.apple.exposelauncher",
+    ]
+
+    /// Keys that switch apps or windows or open Mission Control (⌘Tab, ⌘`, ⌃ and an arrow, F3), as compared.
+    static let gettingAroundKeyCombos: Set<String> = Set(
+        ["cmd+tab", "cmd+shift+tab", "cmd+`", "cmd+shift+`", "ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right", "f3"]
+            .map(ConsentPolicy.canonicalKeyCombo)
+    )
+
+    /// A step that only switches apps or windows: never recorded, so a saved command holds the job's own steps.
+    static func isGettingAroundTheMac(_ action: CompanionScreenAction, applicationBundleIdentifier: String?) -> Bool {
+        if case let .key(comboString) = action {
+            return gettingAroundKeyCombos.contains(ConsentPolicy.canonicalKeyCombo(comboString))
+        }
+        guard let applicationBundleIdentifier else { return false }
+        return windowManagingApplicationBundleIdentifiers.contains(applicationBundleIdentifier)
+    }
+
     /// The steps one performed screen action becomes. Scrolling becomes
     /// nothing (a kit's pointer step scrolls its element into view itself),
     /// and so does moving the pointer where nothing can be found again.
@@ -134,6 +154,8 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
     ) -> [KitRecordedStep] {
         let target = receipt.kitTarget ?? KitRecordedTarget(applicationBundleIdentifier: receipt.applicationBundleIdentifier)
         let applicationBundleIdentifier = target.applicationBundleIdentifier ?? receipt.applicationBundleIdentifier
+        // Getting around the Mac, not the job: a kit's own steps bring its app to the front (open-app).
+        if isGettingAroundTheMac(action, applicationBundleIdentifier: applicationBundleIdentifier) { return [] }
         func clicks(_ clickStyle: KitClickStyle) -> [KitRecordedStep] {
             guard applicationBundleIdentifier != nil, target.locator != nil else {
                 return [.unrepeatable("a click on something elfhub couldn't find again (no id, name or place in a window)")]
@@ -238,6 +260,8 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
     var commandName: String
     var description: String
     var inputs: [KitSaveInput]
+    /// The numbers (from 1, as the screen agent's report lists them) of the steps that did the job; empty: all of them.
+    var stepNumbers: [Int] = []
 
     /// The `save_as` object; nil when it has no command name.
     init?(saveAsObject: [String: Any]) {
@@ -247,6 +271,7 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
         let kitName = (saveAsObject["kit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.kitName = kitName.isEmpty ? nil : kitName
         self.description = (saveAsObject["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.stepNumbers = (saveAsObject["steps"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         let inputObjects = (saveAsObject["inputs"] as? [[String: Any]]) ?? []
         self.inputs = inputObjects.compactMap { inputObject in
             let inputName = ElfSkill.slug(forName: inputObject["name"] as? String ?? "", fallback: "")
@@ -287,6 +312,13 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
         )
     }
 
+    /// `steps`, for save_as and save_screen_steps.
+    static let stepsSchema: [String: Any] = [
+        "type": "array",
+        "items": ["type": "integer"],
+        "description": "only these steps, by their numbers in the report's \"steps it took\" (with several sub-tasks, numbered on through them in order): the ones that did the job, leaving out looks, detours, mistakes and checks. Left out: every step",
+    ]
+
     /// The JSON schema of `save_as`, for the hand-over tool.
     @MainActor
     static let saveAsSchema: [String: Any] = [
@@ -296,6 +328,7 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
             "command": ["type": "string", "description": "the command's name, a few words: \"send message\""],
             "description": ["type": "string", "description": "what it does, in a sentence"],
             "kit": ["type": "string", "description": "the kit it belongs in (\"LinkedIn\"); left out, it's the kit for the site or app it worked in"],
+            "steps": KitSaveRequest.stepsSchema,
             "inputs": [
                 "type": "array",
                 "description": "the values that change from one time to the next, each with the value it has this time: as typed, in an address, or the exact name of something clicked (a file picked, a person chosen), which is then found by this input next time",

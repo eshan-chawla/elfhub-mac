@@ -174,8 +174,9 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
 
     private var stepsLine: String {
         guard !performedStepDescriptions.isEmpty else { return "steps it took: none" }
-        var listedSteps = performedStepDescriptions.prefix(Self.maximumStepsListed).map { stepDescription in
-            screenTextCutShort(stepDescription, maximumCharacters: Self.maximumStepDescriptionCharacters)
+        // Numbered, so a save can name the steps that did the job (save_as and save_screen_steps' `steps`).
+        var listedSteps = performedStepDescriptions.prefix(Self.maximumStepsListed).enumerated().map { stepIndex, stepDescription in
+            "\(stepIndex + 1). " + screenTextCutShort(stepDescription, maximumCharacters: Self.maximumStepDescriptionCharacters)
         }
         let unlistedStepCount = performedStepDescriptions.count - listedSteps.count
         if unlistedStepCount > 0 {
@@ -345,6 +346,8 @@ struct ScreenAgentRunResult {
     /// The steps as a kit command could repeat them (typed text included,
     /// in memory only), for hand_to_screen_agent's save_as and repairs.
     var recordedKitSteps: [KitRecordedStep] = []
+    /// The same, per step of the report's list.
+    var recordedKitStepsByPerformedStep: [[KitRecordedStep]] = []
     var stepLeftWaitingForApproval: String?
     var stepStoppedWhileFiring: String?
     var didTryToAct: Bool
@@ -585,6 +588,7 @@ enum ScreenAgentRunner {
                 report: report,
                 performedStepRecordLines: computerUseSession.performedStepRecordLines,
                 recordedKitSteps: computerUseSession.recordedKitSteps,
+                recordedKitStepsByPerformedStep: computerUseSession.recordedKitStepsByPerformedStep,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 stepStoppedWhileFiring: computerUseSession.stepStoppedWhileFiring,
                 didTryToAct: computerUseSession.didTryToAct,

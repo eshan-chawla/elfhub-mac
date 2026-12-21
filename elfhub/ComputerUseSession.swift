@@ -353,6 +353,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// The performed steps as a kit command could repeat them (KitRecording),
     /// typed text included — kept only in memory, for saving a command.
     private(set) var recordedKitSteps: [KitRecordedStep] = []
+    /// The same, per performed step (`performedStepDescriptions`' order), so a save can name the steps that did the job.
+    private(set) var recordedKitStepsByPerformedStep: [[KitRecordedStep]] = []
     /// Click targets held back as changed; the same click asked again after
     /// the fresh screenshot goes through (something there keeps moving —
     /// a video, a terminal — and the model has now seen it).
@@ -1239,7 +1241,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             performedStepRecordLines.append(recordLine)
             onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
             recordActionStep(recordLine: recordLine, outcome: .performed)
-            recordedKitSteps.append(contentsOf: KitRecordedStep.steps(for: action, repeatCount: repetitionCount, receipt: receipt))
+            let kitStepsOfThisStep = KitRecordedStep.steps(for: action, repeatCount: repetitionCount, receipt: receipt)
+            recordedKitSteps.append(contentsOf: kitStepsOfThisStep)
+            recordedKitStepsByPerformedStep.append(kitStepsOfThisStep)
             round.needsFreshScreenshot = true
             return receipt.textForModel(repeatCount: repetitionCount)
         }
