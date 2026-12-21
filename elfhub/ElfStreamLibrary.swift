@@ -25,6 +25,9 @@ nonisolated enum ElfStreamLibraryError: Error, Equatable {
     case unusableElfIdentifier(String)
     /// The Elf's stream is being removed (the Elf was deleted): no new step is taken for it.
     case streamIsBeingRemoved(String)
+    /// The Elf's stream was removed (the Elf was deleted) and no Elf of that identifier is on the roster: a late step
+    /// would only open its store again and make its folder anew.
+    case streamWasRemoved(String)
 }
 
 /// A one-line notice a stream shows the user about its storage.
@@ -75,6 +78,12 @@ final class ElfStreamLibrary: ObservableObject {
     /// Elfs whose stream is being removed: a step asked for meanwhile is refused, so it can't open the store again or
     /// write into the folder as it goes.
     private var elfIdentifiersWhoseStreamIsBeingRemoved: Set<String> = []
+    /// Elfs whose stream was removed this launch: never opened again (a late reply write, summarizer or memory keeper
+    /// step would make the folder anew) until an Elf with the same identifier is on the roster again (made anew).
+    private var removedElfIdentifiers: Set<String> = []
+
+    /// Whether an Elf is on the roster now; set by the chat (`TextChatViewModel`). Nil: no Elf counts as on it.
+    var isElfOnTheRoster: ((String) -> Bool)?
 
     /// The guided tour's own stream: in memory only, discarded when the tour ends or is left. A space never appears in an Elf's identifier (a
     /// slug of its name, `ElfNameRules.uniqueIdentifier`), so no Elf's stream can be taken for it.
@@ -187,6 +196,10 @@ final class ElfStreamLibrary: ObservableObject {
     private func storeOpening(forElf elfIdentifier: String) throws -> Task<ElfStreamStore, Error> {
         guard Self.isUsableElfIdentifier(elfIdentifier) else { throw ElfStreamLibraryError.unusableElfIdentifier(elfIdentifier) }
         if let storeOpening = storeOpeningByElfIdentifier[elfIdentifier] { return storeOpening }
+        if removedElfIdentifiers.contains(elfIdentifier) {
+            guard isElfOnTheRoster?(elfIdentifier) == true else { throw ElfStreamLibraryError.streamWasRemoved(elfIdentifier) }
+            removedElfIdentifiers.remove(elfIdentifier)
+        }
         let storeOpening = openStore(forElf: elfIdentifier, carryingFrom: nil)
         storeOpeningByElfIdentifier[elfIdentifier] = storeOpening
         return storeOpening
@@ -314,10 +327,12 @@ final class ElfStreamLibrary: ObservableObject {
     // MARK: Removing and switching
 
     /// Deletes the Elf's stream and its folder (the Elf is gone). From the start, no new step is taken for it (one asked
-    /// for meanwhile throws `streamIsBeingRemoved`); the steps already asked for run to their end, then the store is
-    /// closed, so nothing is open on the file, and the folder is removed.
+    /// for meanwhile throws `streamIsBeingRemoved`, and one asked for later `streamWasRemoved`, until an Elf with the
+    /// same identifier is on the roster again); the steps already asked for run to their end, then the store is closed,
+    /// so nothing is open on the file, and the folder is removed.
     func removeStream(forElf elfIdentifier: String) async throws {
         guard Self.isUsableElfIdentifier(elfIdentifier) else { throw ElfStreamLibraryError.unusableElfIdentifier(elfIdentifier) }
+        removedElfIdentifiers.insert(elfIdentifier)
         elfIdentifiersWhoseStreamIsBeingRemoved.insert(elfIdentifier)
         defer { elfIdentifiersWhoseStreamIsBeingRemoved.remove(elfIdentifier) }
         let removedStoreOpening = storeOpeningByElfIdentifier[elfIdentifier]
@@ -334,6 +349,76 @@ final class ElfStreamLibrary: ObservableObject {
                 try FileManager.default.removeItem(at: elfFolderURL)
             }
         }
+    }
+
+    // MARK: Deleting what the user asked to delete
+
+    /// Deletes one message of the Elf's stream, with its files. While the stream is a copy in memory ("Save chats" off),
+    /// the message goes from what an earlier launch saved too, or it would come back when Save chats goes on again.
+    func deleteMessage(identifier messageIdentifier: UUID, inStreamOf elfIdentifier: String) async throws {
+        let savedStreamFolderURL = savedStreamFolderNotInUse(forElf: elfIdentifier)
+        let now = now
+        try await perform(onStreamOf: elfIdentifier) { store in
+            if let savedStreamFolderURL {
+                try await Self.changeSavedStream(inFolder: savedStreamFolderURL, elfIdentifier: elfIdentifier, now: now) { savedStore in
+                    try await savedStore.deleteMessage(identifier: messageIdentifier)
+                }
+            }
+            try await store.deleteMessage(identifier: messageIdentifier)
+        }
+    }
+
+    /// Clears the Elf's history: all of it (`cutoff` nil) or what's older. While the stream is a copy in memory ("Save
+    /// chats" off), what an earlier launch saved is cleared too: all of it by removing the Elf's folder under Streams
+    /// (as Delete all chats does), older messages in the saved file itself.
+    func clearHistory(ofElf elfIdentifier: String, olderThan cutoff: Date?) async throws {
+        let savedStreamFolderURL = savedStreamFolderNotInUse(forElf: elfIdentifier)
+        let now = now
+        try await perform(onStreamOf: elfIdentifier) { store in
+            if let savedStreamFolderURL {
+                if cutoff == nil {
+                    try FileManager.default.removeItem(at: savedStreamFolderURL)
+                } else {
+                    try await Self.changeSavedStream(inFolder: savedStreamFolderURL, elfIdentifier: elfIdentifier, now: now) { savedStore in
+                        try await savedStore.clearHistory(olderThan: cutoff)
+                    }
+                }
+            }
+            try await store.clearHistory(olderThan: cutoff)
+        }
+    }
+
+    /// The Elf's folder under Streams while its stream isn't written there ("Save chats" off) and an earlier launch saved
+    /// something in it; nil otherwise (the stream on its file is changed by the step itself). Never a newer elfhub's
+    /// file, which is left as it is, nor the tour's, which is never on disk.
+    private func savedStreamFolderNotInUse(forElf elfIdentifier: String) -> URL? {
+        guard let streamsDirectoryURL,
+              Self.isUsableElfIdentifier(elfIdentifier),
+              !temporaryStreamIdentifiers.contains(elfIdentifier),
+              !elfIdentifiersKeptInMemory.contains(elfIdentifier),
+              streamDirectoryURL(forElf: elfIdentifier) == nil else { return nil }
+        let elfFolderURL = streamsDirectoryURL.appendingPathComponent(elfIdentifier, isDirectory: true)
+        return FileManager.default.fileExists(atPath: elfFolderURL.path) ? elfFolderURL : nil
+    }
+
+    /// Opens the saved stream in this folder on its own, briefly (never kept, never the store the Elf talks through),
+    /// applies the change, and closes it. A folder without a saved database is left alone.
+    nonisolated private static func changeSavedStream(
+        inFolder savedStreamFolderURL: URL,
+        elfIdentifier: String,
+        now: @escaping @Sendable () -> Date,
+        change: (ElfStreamStore) async throws -> Void
+    ) async throws {
+        let databaseFileURL = savedStreamFolderURL.appendingPathComponent(ElfStreamStore.databaseFileName)
+        guard FileManager.default.fileExists(atPath: databaseFileURL.path) else { return }
+        let savedStore = try ElfStreamStore(elfIdentifier: elfIdentifier, location: .onDisk(directoryURL: savedStreamFolderURL), now: now)
+        do {
+            try await change(savedStore)
+        } catch {
+            await savedStore.close()
+            throw error
+        }
+        await savedStore.close()
     }
 
     // MARK: The tour's temporary stream

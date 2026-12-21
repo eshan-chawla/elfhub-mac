@@ -49,19 +49,50 @@ struct ElfStreamLibraryTests {
         #expect(ElfStreamLibrary.conversationIdentifier(forElf: "main") != ElfStreamLibrary.conversationIdentifier(forElf: "researcher"))
     }
 
-    @Test func removingAStreamDeletesItsFolder() async throws {
+    @Test func removingAStreamDeletesItsFolderAndALateStepNeverMakesItAgain() async throws {
         let streamsFolderURL = try makeThrowawayFolder()
         defer { try? FileManager.default.removeItem(at: streamsFolderURL) }
         let library = ElfStreamLibrary(streamsDirectoryURL: streamsFolderURL, savesChats: true)
+        var roster: Set<String> = [ElfManager.mainElfIdentifier, "researcher"]
+        library.isElfOnTheRoster = { roster.contains($0) }
         try await library.store(forElf: "researcher").append(StoredChatMessage(role: .user, text: "remember this"))
         let researcherFolderURL = streamsFolderURL.appendingPathComponent("researcher", isDirectory: true)
         #expect(FileManager.default.fileExists(atPath: researcherFolderURL.path))
 
+        roster.remove("researcher")
         try await library.removeStream(forElf: "researcher")
-
         #expect(!FileManager.default.fileExists(atPath: researcherFolderURL.path))
-        let reopenedStore = try await library.store(forElf: "researcher")
-        #expect(try await reopenedStore.newestMessages(limit: 10).isEmpty)
+
+        // A late step (the summarizer, the memory keeper, a reply's last write) is refused and makes no folder.
+        await #expect(throws: ElfStreamLibraryError.self) {
+            try await library.perform(onStreamOf: "researcher") { store in
+                try await store.append(StoredChatMessage(role: .assistant, text: "a late summary read"))
+            }
+        }
+        await #expect(throws: ElfStreamLibraryError.self) {
+            _ = try await library.store(forElf: "researcher")
+        }
+        #expect(!FileManager.default.fileExists(atPath: researcherFolderURL.path))
+
+        // A new Elf made later with the same identifier gets a stream of its own, empty.
+        roster.insert("researcher")
+        let newElfsStore = try await library.store(forElf: "researcher")
+        #expect(try await newElfsStore.newestMessages(limit: 10).isEmpty)
+    }
+
+    /// Delete all clears a stream open on its file through its store, damaged copies set aside beside it included.
+    @Test func deleteAllRemovesTheDamagedCopiesBesideAnOpenStream() async throws {
+        let streamsFolderURL = try makeThrowawayFolder()
+        defer { try? FileManager.default.removeItem(at: streamsFolderURL) }
+        let library = ElfStreamLibrary(streamsDirectoryURL: streamsFolderURL, savesChats: true)
+        try await library.store(forElf: "main").append(StoredChatMessage(role: .user, text: "hello"))
+        let mainFolderURL = streamsFolderURL.appendingPathComponent("main", isDirectory: true)
+        let damagedCopyURL = mainFolderURL.appendingPathComponent("stream.sqlite.damaged-2026-12-01-101010")
+        try Data("an old history".utf8).write(to: damagedCopyURL)
+
+        #expect(await library.clearEveryStream())
+
+        #expect(!FileManager.default.fileExists(atPath: damagedCopyURL.path))
     }
 
     @Test func withSaveChatsOffNothingIsWritten() async throws {

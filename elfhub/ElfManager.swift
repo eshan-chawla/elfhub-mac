@@ -21,6 +21,9 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
     case invalidAlias(alias: String, problems: [ElfNameProblem])
     case tooManyAliases(limit: Int)
     case cannotDeleteMainElf
+    /// A reply is still running: its late writes (the reply, the summary, the memory keeper) could reach the stream
+    /// being removed.
+    case cannotDeleteWhileAReplyRuns
     case unknownElf(String)
     /// A new skill would land in a folder another skill already uses.
     case skillAlreadyExists(name: String)
@@ -43,6 +46,11 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
             return String(
                 localized: "The main Elf can't be deleted. You can rename it instead.",
                 comment: "Error when the user tries to delete the main Elf."
+            )
+        case .cannotDeleteWhileAReplyRuns:
+            return String(
+                localized: "Not deleted: a reply is still running. Try again once it ends.",
+                comment: "Elf profile › Delete: refused (and the button disabled) while a reply runs."
             )
         case let .unknownElf(elfIdentifier):
             return String(localized: "There's no Elf called \(elfIdentifier).", comment: "Error when an Elf can't be found.")

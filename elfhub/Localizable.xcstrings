@@ -27088,6 +27088,23 @@
         }
       }
     },
+    "Not deleted: a reply is still running. Try again once it ends." : {
+      "comment" : "Elf profile › Delete: refused (and the button disabled) while a reply runs.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se eliminó: aún hay una respuesta en curso. Vuelve a intentarlo cuando termine."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हटाया नहीं गया: एक जवाब अभी चल रहा है। उसके ख़त्म होने पर फिर कोशिश करें।"
+          }
+        }
+      }
+    },
     "Not done: %@" : {
       "comment" : "Reply card checklist: VoiceOver label of an unticked item.",
       "localizations" : {

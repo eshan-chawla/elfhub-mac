@@ -78,9 +78,11 @@ actor ElfStreamStore {
     private var damagedNoticeIsPending: Bool
 
     /// The file name inside a stream's folder.
-    private static let databaseFileName = "stream.sqlite"
+    nonisolated static let databaseFileName = "stream.sqlite"
     /// SQLite's own side files of a database in WAL mode.
     private static let databaseSideFileSuffixes = ["-wal", "-shm"]
+    /// What follows the database's name in a damaged copy's (`stream.sqlite.damaged-<date>`).
+    private static let damagedCopyNameInfix = ".damaged-"
 
     /// Where `ChatAttachmentStore` keeps this stream's files, one folder per message; nil while the stream is only in memory.
     nonisolated var attachmentsDirectoryURL: URL? {
@@ -412,7 +414,8 @@ actor ElfStreamStore {
         try removeFolders(ofMessagesWithIdentifiers: [identifier])
     }
 
-    /// Clears the stream: every message (`cutoff` nil, which also clears the summary) or the ones made before `cutoff`
+    /// Clears the stream: every message (`cutoff` nil, which also clears the summary and removes the damaged copies set
+    /// aside beside the file) or the ones made before `cutoff`
     /// (a summary that covered any of them is marked stale), with their attachment and lesson folders. The current
     /// session's row stays, with its mark: clearing the transcript doesn't clear what a turn in flight has read.
     func clearHistory(olderThan cutoff: Date?) throws {
@@ -463,6 +466,7 @@ actor ElfStreamStore {
             try checkpointTheWriteAheadLog()
             try removeEverything(insideFolder: attachmentsDirectoryURL)
             try removeEverything(insideFolder: lessonsDirectoryURL)
+            try removeDamagedCopiesSetAside()
         } else {
             try removeFolders(ofMessagesWithIdentifiers: clearedIdentifiers)
         }
@@ -773,6 +777,17 @@ actor ElfStreamStore {
         }
     }
 
+    /// Removes the damaged files set aside in the stream's folder (`stream.sqlite.damaged-<date>`, with its -wal and
+    /// -shm): each is a whole old history, so clearing everything takes them too. Never the stream's own file.
+    private func removeDamagedCopiesSetAside() throws {
+        guard let streamDirectoryURL else { return }
+        let damagedCopyNamePrefix = Self.databaseFileName + Self.damagedCopyNameInfix
+        let fileNames = try FileManager.default.contentsOfDirectory(atPath: streamDirectoryURL.path)
+        for fileName in fileNames where fileName.hasPrefix(damagedCopyNamePrefix) {
+            try removeItemOnDisk(at: streamDirectoryURL.appendingPathComponent(fileName))
+        }
+    }
+
     private func removeItemOnDisk(at itemURL: URL) throws {
         do {
             try FileManager.default.removeItem(at: itemURL)
@@ -852,7 +867,7 @@ actor ElfStreamStore {
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.calendar = Calendar(identifier: .gregorian)
         dateFormatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        let datedPath = databaseFileURL.path + ".damaged-" + dateFormatter.string(from: moment)
+        let datedPath = databaseFileURL.path + damagedCopyNameInfix + dateFormatter.string(from: moment)
 
         // Two damaged files in the same second must not write over each other.
         var damagedFilePath = datedPath

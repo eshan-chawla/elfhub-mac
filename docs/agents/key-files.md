@@ -246,12 +246,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfStreamSchema.swift`** (~120 lines) — The tables of an Elf's stream database: `messages` (`sequence` never reused), `sessions`,
   `summary` (one row), `messages_fts` (FTS5 over `messages.text`, case and accents ignored, kept by triggers), and
   `ElfStreamSchema.migrate` (stepwise by version, all in one transaction: creates them in a new database, nothing to a current one; `ElfStreamSchemaError` for a newer elfhub's file).
-- **`ElfStreamStore.swift`** (~840 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
+- **`ElfStreamStore.swift`** (~890 lines) — One Elf's stream (an actor, one SQLite database each: `Streams/<elf id>/stream.sqlite`, with
   `Attachments/` and `Lessons/` beside it, or in memory with no folders while "Save chats" is off): `ElfStreamLocation`,
   `ElfStreamStore` (append, update, newest/earlier/around pages, a whole session or none for the memory keeper, sessions — a new one after `ElfStreamSessionRule.quietGap` (30 min) of
   quiet or `startNewSessionAfterRelaunch`, each carrying the safety mark and its outside-content kinds, `markTurnReadOutsideContent` —,
   `deleteMessage` / `clearHistory` (rows, search entries, folders, WAL and index made clean so the words are gone from the files; the
-  summary stale or cleared; the live session's mark kept), the one running summary, `search` and `recall`, a damaged file copied aside as
+  summary stale or cleared; the live session's mark kept; a full clear removes damaged copies too), the one running summary, `search` and `recall`, a damaged file copied aside as
   `stream.sqlite.damaged-<date>` with `takeDamagedNotice()`; a newer elfhub's file refused, never moved), `ElfStreamSession`,
   `ElfStreamMessageRecord`, `ElfStreamSummary`.
 - **`ElfStreamSearch.swift`** (~90 lines) — `ElfStreamSearchQuery.ftsMatchExpression` (the user's words as quoted FTS5 strings, the last as
@@ -262,10 +262,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   closes it; a hit selects its Elf and reveals the message, or says why switching is refused), `StreamSearchField`,
   `StreamSearchResultsList` (the Elf, the date and a snippet with the match in bold) and `StreamDivider` / `StreamDividerView` (a day
   divider at each new day, a session divider with the time at each new session).
-- **`ElfStreamLibrary.swift`** (~390 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
+- **`ElfStreamLibrary.swift`** (~520 lines) — Every Elf's stream: one `ElfStreamStore` per Elf, opened lazily off the main actor
   (a newer elfhub's file kept as it is with an in-memory store and `ElfStreamNotice`; a damaged one's notice; a new session once per
   launch), each Elf's steps run one at a time in order (`perform`, `enqueue`), the stable per-Elf `conversationIdentifier(forElf:)`,
-  where a message's attachments and lessons go, `removeStream`, `setSavesChats` (into memory with the newest page and the safety mark,
+  where a message's attachments and lessons go, `removeStream` (a removed stream never opened again until its Elf is back on the
+  roster, `isElfOnTheRoster`), `deleteMessage` / `clearHistory` (reaching what an earlier launch saved while Save chats is off),
+  `setSavesChats` (into memory with the newest page and the safety mark,
   back onto disk) and `search` across Elfs, newest first.
 - **`ElfStreamHistoryBuilder.swift`** (~210 lines) — What the model sees of a stream each turn: the current session whole, from earlier
   sessions only turns that read nothing from outside (a marked one gives its question only, a report one line "Background work
@@ -822,7 +824,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cards shown and started on request (a replayed lesson once the reply's voice is said through, bringing the main window forward on
   its chat through `LessonReplayWindowPresenting` unless the turn read outside content), dropping all on Delete all chats, removing a
   lesson, and `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~3,070 lines) — `TextChatViewModel` (the selected Elf's stream window, exchange recording for typed and voice
+- **`TextChatView.swift`** (~3,150 lines) — `TextChatViewModel` (the selected Elf's stream window, exchange recording for typed and voice
   turns into the answering Elf's stream, the turn's safety mark on its question and reply and on the session
   (`markTurnReadOutsideContent`, `currentSessionHasReadOutsideContent`), the main Elf's sessions for memory,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),

@@ -241,6 +241,64 @@ struct ElfStreamTurnTests {
         #expect(textChatViewModel.activeConversation.messages.isEmpty)
     }
 
+    /// With "Save chats" off the stream is a copy in memory, but what an earlier launch saved is still on disk: a clear
+    /// of older messages and a deleted message reach it too, so turning Save chats back on brings neither back.
+    @Test func clearingOlderAndDeletingWithSaveChatsOffReachTheSavedStream() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let oldQuestion = StoredChatMessage(role: .user, text: "an old saved question", createdAt: Date(timeIntervalSinceNow: -10 * 86_400))
+        let questionToDelete = StoredChatMessage(role: .user, text: "a saved question to delete")
+        let keptQuestion = StoredChatMessage(role: .user, text: "a kept question")
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.append(oldQuestion)
+            try await store.append(questionToDelete)
+            try await store.append(keptQuestion)
+        }
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        await textChatViewModel.waitForNewestPage(ofStreamWithIdentifier: ElfManager.mainElfIdentifier)
+        chatConversationStore.setSavingChatsEnabled(false)
+        await chatConversationStore.streamLibrary.waitForQueuedSteps(ofElf: ElfManager.mainElfIdentifier)
+
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: Date(timeIntervalSinceNow: -86_400)))
+        #expect(await textChatViewModel.deleteMessage(identifier: questionToDelete.id))
+
+        chatConversationStore.setSavingChatsEnabled(true)
+        let textsAfterSavingAgain = try await Self.storedRecords(ofElf: ElfManager.mainElfIdentifier, in: chatConversationStore).map(\.message.text)
+        #expect(textsAfterSavingAgain == ["a kept question"])
+        let nextLaunch = ElfStreamLibrary(streamsDirectoryURL: isolatedChatStorage.storageDirectoryURL, savesChats: true)
+        let textsAtTheNextLaunch = try await nextLaunch.store(forElf: ElfManager.mainElfIdentifier).newestMessages(limit: 10).map(\.message.text)
+        #expect(textsAtTheNextLaunch == ["a kept question"])
+    }
+
+    /// Clear all with "Save chats" off removes the Elf's saved stream on disk, with its files.
+    @Test func clearingAllWithSaveChatsOffRemovesTheSavedStream() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let savedQuestion = StoredChatMessage(role: .user, text: "saved before saving was turned off")
+        _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.append(savedQuestion)
+        }
+        let mainStreamFolderURL = isolatedChatStorage.storageDirectoryURL.appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true)
+        try Self.writeFile(
+            named: "photo.jpg",
+            inFolder: mainStreamFolderURL.appendingPathComponent("Attachments/\(savedQuestion.id.uuidString)", isDirectory: true)
+        )
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        await textChatViewModel.waitForNewestPage(ofStreamWithIdentifier: ElfManager.mainElfIdentifier)
+        chatConversationStore.setSavingChatsEnabled(false)
+        await chatConversationStore.streamLibrary.waitForQueuedSteps(ofElf: ElfManager.mainElfIdentifier)
+
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
+
+        #expect(!FileManager.default.fileExists(atPath: mainStreamFolderURL.path), "the saved stream and its files are gone")
+        chatConversationStore.setSavingChatsEnabled(true)
+        #expect(try await Self.storedRecords(ofElf: ElfManager.mainElfIdentifier, in: chatConversationStore).isEmpty)
+    }
+
     /// A folder under Streams whose Elf isn't on the roster (deleted in Finder, or an import gone wrong) is deleted
     /// too: Delete all leaves no chat behind.
     @Test func deleteAllRemovesStreamsOfElfsNotOnTheRoster() async throws {

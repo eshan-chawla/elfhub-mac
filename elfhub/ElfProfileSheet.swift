@@ -305,6 +305,7 @@ struct ElfProfileSheet: View {
                 ElfDeleteSection(
                     companionManager: companionManager,
                     elfEditor: elfEditor,
+                    textChatViewModel: companionManager.textChatViewModel,
                     onElfDeleted: {
                         dismiss()
                         onElfDeleted()

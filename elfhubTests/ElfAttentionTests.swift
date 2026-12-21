@@ -71,6 +71,48 @@ struct ElfAttentionTests {
         return parkedTask
     }
 
+    // MARK: Where a parked card shows
+
+    /// A card parked by a task from before the upgrade (an old chat's identifier, which names no stream) or from the
+    /// tour's stream shows in its Elf's own stream; one from an Elf's stream shows there.
+    @Test func aParkedCardWhoseOriginNamesNoElfsStreamShowsInItsElfsStream() throws {
+        let mainConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: ElfManager.mainElfIdentifier)
+        let juniperConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: "juniper")
+        let tourConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        let streamIdentifierByConversationIdentifier = [
+            mainConversationIdentifier: ElfManager.mainElfIdentifier,
+            juniperConversationIdentifier: "juniper",
+            tourConversationIdentifier: ElfStreamLibrary.guidedTourStreamIdentifier,
+        ]
+        var taskFromBeforeTheUpgrade = try parkedTask(of: "juniper")
+        taskFromBeforeTheUpgrade.originConversationIdentifier = UUID()
+        var taskFromTheTour = try parkedTask(of: ElfManager.mainElfIdentifier)
+        taskFromTheTour.originConversationIdentifier = tourConversationIdentifier
+        var taskFromJunipersStream = try parkedTask(of: "juniper")
+        taskFromJunipersStream.originConversationIdentifier = juniperConversationIdentifier
+
+        let cardOrigins = TextChatViewModel.cardOriginConversationIdentifiers(
+            ofParkedTasks: [taskFromBeforeTheUpgrade, taskFromTheTour, taskFromJunipersStream],
+            streamIdentifierForConversation: { streamIdentifierByConversationIdentifier[$0] }
+        )
+        #expect(cardOrigins[taskFromBeforeTheUpgrade.id] == nil)
+        #expect(cardOrigins[taskFromTheTour.id] == nil)
+        #expect(cardOrigins[taskFromJunipersStream.id] == juniperConversationIdentifier)
+
+        let cardFromBeforeTheUpgrade = try #require(ElfEffectApprovalCard.parkedCard(for: taskFromBeforeTheUpgrade))
+        #expect(cardFromBeforeTheUpgrade.isShown(
+            inConversationWithIdentifier: juniperConversationIdentifier,
+            conversationElfIdentifier: "juniper",
+            taskOriginConversationIdentifier: cardOrigins[taskFromBeforeTheUpgrade.id]
+        ))
+        let cardFromTheTour = try #require(ElfEffectApprovalCard.parkedCard(for: taskFromTheTour))
+        #expect(cardFromTheTour.isShown(
+            inConversationWithIdentifier: mainConversationIdentifier,
+            conversationElfIdentifier: nil,
+            taskOriginConversationIdentifier: cardOrigins[taskFromTheTour.id]
+        ))
+    }
+
     // MARK: Reports
 
     @Test func anotherElfsReportCountsAsUnreadUntilItsStreamIsViewed() {

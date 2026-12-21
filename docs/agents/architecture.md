@@ -1032,8 +1032,10 @@
   interrupted when a running task is requeued at launch — and shown in `ElfTaskRow` under "Screen work (N)", one `ScreenAgentRunCard`
   per run). Each elf manages its own tasks (`ElfTaskTools`) and hears about them through `ElfStatusBlock`. A finished task (or one
   asking a question) is reported by `CompanionManager.reportBackgroundTask`, always in its own Elf's stream (`StoredChatMessage.kind =
-  .taskReport`; `TextChatViewModel.reportStreamIdentifier(for:)`: the tour's stream for the tour's demos, none for an Elf that is gone,
-  whose late report is dropped and never recreates its stream), as `ElfTaskReportPresentation.plan` (in `ElfAttention.swift`) decides:
+  .taskReport`; `TextChatViewModel.reportStreamIdentifier(for:)`: the tour's stream for the tour's demos only while it is on screen
+  (after the tour, its Elf's own), none for an Elf that is gone, whose late report is dropped and never recreates its stream; a parked
+  card shows in the stream its task came from, or its Elf's own when that origin names no Elf's stream — the tour's, or a chat from
+  before streams — `TextChatViewModel.cardOriginConversationIdentifiers(ofParkedTasks:streamIdentifierForConversation:)`), as `ElfTaskReportPresentation.plan` (in `ElfAttention.swift`) decides:
   for the selected Elf, a sound and a pill line, spoken when the user is idle (`ElfTaskReportPlanner`; Settings › Controls "Say when
   background work is done"), and, through `ElfNotificationPolicy` and `ElfNotificationPosting` (a macOS notification), when it came
   from a schedule (done or failed) or asks a question while elfhub isn't in front; for an Elf not selected, never spoken nor put on the
@@ -1476,13 +1478,17 @@
   Quiet day and session dividers (`StreamDivider`), right-click Delete… on a message (asks first; takes its attachments and lesson),
   and a stream's own empty heading. **Sessions and the safety mark**: a session is a run of messages with no gap of 30 minutes
   (`ElfStreamSessionRule.quietGap`, the store's own clock at append) — a relaunch starts one too (`startNewSessionAfterRelaunch`); the
-  outside-content mark belongs to the current session (see the `schedule` tool) and a new session starts unmarked. **What the model
+  outside-content mark belongs to the current session (see the `schedule` tool) and a new session starts unmarked; a mark whose write
+  fails is kept in memory (`unpersistedSafetyMarkByStreamIdentifier`) and the stream counts as marked until that session ends or
+  elfhub relaunches. **What the model
   gets** (`ElfStreamHistoryBuilder.historyTurns(records:currentSessionIdentifier:summary:taskTitles:)`, through
   `TextChatViewModel.historyTurns(forConversationWithIdentifier:taskTitles:)`): first the running summary, fenced, at most 4,000
   characters; then the newest 200 records' turns: the current session's whole, an earlier session's only when its turn read nothing
   from outside — a marked turn crosses as its question only (`replyLeftOutAfterOutsideContentText`; a question carrying a Services
-  quote as the user's own words only) — and a background report as one line ("Background work finished: <title>", the title from the
-  user's own instruction, `backgroundWorkFinishedLine`), errors and unanswered questions left out; `ConversationHistoryBudget` then
+  quote as the user's own words only) — and a background report as one line ("Background work finished: <title>", the title only
+  when it is the user's own: a Shortcut's or one handed over after outside content is left out,
+  `CompanionManager.taskTitlesForStreamHistory(among:)`, which hand-off excerpts use too; `backgroundWorkFinishedLine`), a reply's
+  file-change notes kept ("(you saved files/trip.md)"), errors and unanswered questions left out; `ConversationHistoryBudget` then
   keeps the newest (each question cut to 2,000 characters and each reply, with notepad and footnotes, to 3,000, start and end kept
   around "…(shortened)…", 12,000 in all, the newest always kept); the stream itself keeps everything. **The running summary**
   (`ElfStreamSummarizer`, wired in `CompanionManager.start()` outside the unit-test host through `onReplyCompletedInStream`, after the
@@ -1508,12 +1514,18 @@
   hit selects its Elf when switching is allowed (else the field stays open and says why) and reveals the message
   (`TextChatViewModel.reveal`); Esc or clearing the field closes it. **Deleting**: a message (with its attachments and lesson), Clear
   history in the profile (all, or older than a day, a week or a month, `ElfStreamStore.clearHistory(olderThan:)`, `ElfHistoryClearing`;
-  refused while a reply runs, the live session and its mark kept), Delete all chats in Settings (`ElfStreamLibrary.clearEveryStream`,
+  refused while a reply runs, the live session and its mark kept; a message's Delete and Clear history go through
+  `ElfStreamLibrary.deleteMessage(identifier:inStreamOf:)` / `clearHistory(ofElf:olderThan:)`, which while Save chats is off also
+  change what an earlier launch saved — the folder removed for all of it, else the saved file opened briefly on its own — so nothing
+  comes back when it goes on again; a full clear also removes the `stream.sqlite.damaged-*` copies), Delete all chats in Settings (`ElfStreamLibrary.clearEveryStream`,
   `TextChatViewModel.clearEveryElfsHistory`: every stream emptied whatever Save chats is set to — a store open this launch cleared
-  through itself (rows, search index, summary, attachment and lesson folders), then every folder under Streams whose stream isn't
+  through itself (rows, search index, summary, attachment and lesson folders, damaged copies), then every folder under Streams whose stream isn't
   open on its file (an Elf off the roster, every Elf while Save chats is off, a newer elfhub's file) removed whole; its button
-  disabled while a reply runs) and deleting an Elf (`removeStream(ofDeletedElfWithIdentifier:)`, the store closed first; a late
-  report never recreates it). **Elfs as profiles**: every Elf has exactly one stream; a turn writes into the stream of the Elf that
+  disabled while a reply runs) and deleting an Elf (`CompanionManager.deleteElf`: refused, and the profile's button disabled, while a
+  reply runs; its tasks cancelled and forgotten, the Elf deleted, its badges cleared, then `removeStream(ofDeletedElfWithIdentifier:)`,
+  the store closed first; afterwards the library refuses to open that stream again — `streamWasRemoved`, until an Elf with that
+  identifier is on the roster again, `ElfStreamLibrary.isElfOnTheRoster` — so a late reply write, summarizer or memory keeper step
+  never makes its folder anew, and a late report is dropped). **Elfs as profiles**: every Elf has exactly one stream; a turn writes into the stream of the Elf that
   answers (`beginExchange`); unselected Elfs keep running and their reports land in their own stream.
   Typed and spoken turns are recorded through the same
   `TextChatViewModel` exchange API (`beginExchange` → `showStreamingReply` → `completeExchange` / `failExchange` /

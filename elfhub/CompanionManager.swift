@@ -868,7 +868,28 @@ final class CompanionManager: ObservableObject {
     /// the selected one, and its stream — the database, the files beside its messages and its lessons — is removed, so
     /// search finds none of it. The main Elf can't be deleted.
     func deleteElf(withIdentifier deletedElfIdentifier: String) async throws {
+        try await Self.deleteElf(
+            withIdentifier: deletedElfIdentifier,
+            elfTaskScheduler: elfTaskScheduler,
+            elfManager: elfManager,
+            selectedElfStore: selectedElfStore,
+            elfAttention: elfAttention,
+            textChatViewModel: textChatViewModel
+        )
+    }
+
+    /// `deleteElf(withIdentifier:)` with its parts named, so a test can give its own.
+    static func deleteElf(
+        withIdentifier deletedElfIdentifier: String,
+        elfTaskScheduler: ElfTaskScheduler,
+        elfManager: ElfManager,
+        selectedElfStore: SelectedElfStore,
+        elfAttention: ElfAttention,
+        textChatViewModel: TextChatViewModel
+    ) async throws {
         guard deletedElfIdentifier != ElfManager.mainElfIdentifier else { throw ElfManagerError.cannotDeleteMainElf }
+        // As Clear history: a reply under way could still write to the stream being removed.
+        guard !textChatViewModel.isAnyTurnUnderWay else { throw ElfManagerError.cannotDeleteWhileAReplyRuns }
         await elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: deletedElfIdentifier)
         try elfManager.deleteElf(withIdentifier: deletedElfIdentifier)
         selectedElfStore.elfWasDeleted(withIdentifier: deletedElfIdentifier)

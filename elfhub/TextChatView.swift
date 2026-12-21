@@ -94,6 +94,22 @@ final class TextChatViewModel: ObservableObject {
         isFocused && isResponding && isComputerUseRunActive && runTakesTypedWordsFromThisChat
     }
 
+    /// Where each parked task's card shows, by the Elf's stream its work came from. An origin that names no Elf's stream
+    /// — the tour's (discarded when the tour ends) or a chat from before streams (a task parked before the upgrade) — is
+    /// left out, so the card shows in its Elf's own stream (`ElfEffectApprovalCard.isShown`).
+    static func cardOriginConversationIdentifiers(
+        ofParkedTasks parkedTasks: [ElfTask],
+        streamIdentifierForConversation: (UUID) -> String?
+    ) -> [UUID: UUID] {
+        let parkedTasksFromAnElfsStream = parkedTasks.compactMap { parkedTask -> (UUID, UUID)? in
+            guard let originConversationIdentifier = parkedTask.originConversationIdentifier,
+                  let originStreamIdentifier = streamIdentifierForConversation(originConversationIdentifier),
+                  originStreamIdentifier != ElfStreamLibrary.guidedTourStreamIdentifier else { return nil }
+            return (parkedTask.id, originConversationIdentifier)
+        }
+        return Dictionary(parkedTasksFromAnElfsStream, uniquingKeysWith: { firstIdentifier, _ in firstIdentifier })
+    }
+
     /// The approval cards that belong in the chat on screen.
     var visibleEffectApprovalCards: [ElfEffectApprovalCard] {
         waitingEffectApprovalCards.filter { approvalCard in
@@ -247,6 +263,10 @@ final class TextChatViewModel: ObservableObject {
             ownSelectedElfStore.isWorkRunning = { [weak self] in self?.isAnyTurnUnderWay ?? false }
         }
         activeConversation = ChatConversation.stream(ofElf: self.selectedElfStore.selectedElfIdentifier)
+        // A deleted Elf's stream is never opened again unless an Elf of that identifier is back on the roster.
+        chatConversationStore.streamLibrary.isElfOnTheRoster = { [weak selectedElfStore = self.selectedElfStore] elfIdentifier in
+            selectedElfStore?.isOnTheRoster(elfIdentifier) ?? false
+        }
         pendingScreenActionConsentCancellable = companionManager.screenActionCoordinator.$pendingConsent
             .map { $0 != nil }
             .removeDuplicates()
@@ -257,12 +277,15 @@ final class TextChatViewModel: ObservableObject {
         waitingEffectApprovalCardsCancellable = companionManager.effectApprovalGate.$waitingCards
             .combineLatest(companionManager.elfTaskScheduler.$tasks)
             .sink { [weak self] foregroundCards, elfTasks in
+                guard let self else { return }
                 let parkedTasks = elfTasks.filter { ElfEffectApprovalCard.parkedCard(for: $0) != nil }
-                self?.originConversationIdentifierByWaitingTaskIdentifier = Dictionary(
-                    parkedTasks.compactMap { parkedTask in parkedTask.originConversationIdentifier.map { (parkedTask.id, $0) } },
-                    uniquingKeysWith: { firstIdentifier, _ in firstIdentifier }
+                self.originConversationIdentifierByWaitingTaskIdentifier = Self.cardOriginConversationIdentifiers(
+                    ofParkedTasks: parkedTasks,
+                    streamIdentifierForConversation: { [weak self] conversationIdentifier in
+                        self?.streamIdentifier(forConversationIdentifier: conversationIdentifier)
+                    }
                 )
-                self?.waitingEffectApprovalCards = parkedTasks.compactMap(ElfEffectApprovalCard.parkedCard(for:)) + foregroundCards
+                self.waitingEffectApprovalCards = parkedTasks.compactMap(ElfEffectApprovalCard.parkedCard(for:)) + foregroundCards
             }
         // A stream's notice (its file set aside, or kept in memory) shows above the chat.
         streamNoticeCancellable = chatConversationStore.streamLibrary.$noticeByElfIdentifier
@@ -635,9 +658,8 @@ final class TextChatViewModel: ObservableObject {
         let streamIdentifier = activeConversation.streamIdentifier
         guard canDeleteMessage(identifier: messageIdentifier) else { return false }
         do {
-            try await streamLibrary.perform(onStreamOf: streamIdentifier) { store in
-                try await store.deleteMessage(identifier: messageIdentifier)
-            }
+            // From what an earlier launch saved too, while Save chats is off.
+            try await streamLibrary.deleteMessage(identifier: messageIdentifier, inStreamOf: streamIdentifier)
         } catch {
             companionLogger.error("A message couldn't be deleted: \(error.localizedDescription, privacy: .public)")
             return false
@@ -668,9 +690,8 @@ final class TextChatViewModel: ObservableObject {
     func clearHistory(ofElf elfIdentifier: String, olderThan cutoffDate: Date?) async -> Bool {
         guard !isAnyTurnUnderWay else { return false }
         do {
-            try await streamLibrary.perform(onStreamOf: elfIdentifier) { store in
-                try await store.clearHistory(olderThan: cutoffDate)
-            }
+            // From what an earlier launch saved too, while Save chats is off.
+            try await streamLibrary.clearHistory(ofElf: elfIdentifier, olderThan: cutoffDate)
         } catch {
             companionLogger.error("An Elf's history couldn't be cleared: \(error.localizedDescription, privacy: .public)")
             return false
@@ -1122,18 +1143,24 @@ final class TextChatViewModel: ObservableObject {
                     try await store.markTurnReadOutsideContent(messageIdentifiers: messageIdentifiers, kinds: kinds)
                 }
             } catch {
-                companionLogger.error("A turn's safety mark couldn't be written: \(error.localizedDescription, privacy: .public)")
-                return SafetyMarkWriteOutcome(markWasWritten: false, currentSession: try? await store.currentSession())
+                return SafetyMarkWriteOutcome(
+                    markWasWritten: false,
+                    currentSession: try? await store.currentSession(),
+                    failureDescription: error.localizedDescription
+                )
             }
-            return SafetyMarkWriteOutcome(markWasWritten: true, currentSession: try? await store.currentSession())
+            return SafetyMarkWriteOutcome(markWasWritten: true, currentSession: try? await store.currentSession(), failureDescription: nil)
         }
         Task { [weak self] in
-            var writeOutcome = SafetyMarkWriteOutcome(markWasWritten: false, currentSession: nil)
+            var writeOutcome = SafetyMarkWriteOutcome(markWasWritten: false, currentSession: nil, failureDescription: "the stream couldn't be opened")
             if let markWriting, let finishedWriteOutcome = try? await markWriting.value {
                 writeOutcome = finishedWriteOutcome
             }
             guard let self else { return }
             self.unwrittenMarkCountByStreamIdentifier[streamIdentifier, default: 1] -= 1
+            if let failureDescription = writeOutcome.failureDescription {
+                companionLogger.error("A turn's safety mark couldn't be written: \(failureDescription, privacy: .public)")
+            }
             if !writeOutcome.markWasWritten {
                 self.rememberUnpersistedSafetyMark(inStreamWithIdentifier: streamIdentifier, sessionAtFailure: writeOutcome.currentSession)
             }
@@ -1147,6 +1174,8 @@ final class TextChatViewModel: ObservableObject {
     private nonisolated struct SafetyMarkWriteOutcome: Sendable {
         let markWasWritten: Bool
         let currentSession: ElfStreamSession?
+        /// Why the mark wasn't written, for the log.
+        let failureDescription: String?
     }
 
     /// A safety mark that couldn't be written (a full disk, an I/O error): the session it was asked in, as the store
@@ -1780,11 +1809,15 @@ final class TextChatViewModel: ObservableObject {
         return (reportStreamIdentifier, reportMessageIdentifier)
     }
 
-    /// The stream a task's report and parked card belong in: its Elf's own (the tour's for the tour's demos), or nil for
-    /// an Elf that is no longer on the roster.
+    /// The stream a task's report belongs in: its Elf's own (the tour's for a tour demo's, but only while the tour's
+    /// stream is on screen: after the tour it would land in a hidden stream nobody sees, which the next tour would open
+    /// with), or nil for an Elf that is no longer on the roster.
     func reportStreamIdentifier(for reportedTask: ElfTask) -> String? {
         let originStreamIdentifier = reportedTask.originConversationIdentifier.flatMap(streamIdentifier(forConversationIdentifier:))
-        if originStreamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier { return originStreamIdentifier }
+        if originStreamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier,
+           activeConversation.streamIdentifier == ElfStreamLibrary.guidedTourStreamIdentifier {
+            return originStreamIdentifier
+        }
         guard selectedElfStore.isOnTheRoster(reportedTask.elfIdentifier) else { return nil }
         return reportedTask.elfIdentifier
     }

@@ -584,6 +584,37 @@ struct ElfStreamStoreTests {
         #expect(texts(of: try await store.newestMessages(limit: 10)) == ["fresh start"])
     }
 
+    /// A damaged file set aside is a whole old history: clearing everything removes those copies (and their -wal and
+    /// -shm) too, and never the stream's own file. Clearing only older messages leaves them.
+    @Test func clearingEverythingRemovesTheDamagedCopiesSetAside() async throws {
+        let throwawayFolderURL = try makeThrowawayFolder()
+        defer { try? FileManager.default.removeItem(at: throwawayFolderURL) }
+        let damagedCopyNames = [
+            "stream.sqlite.damaged-2026-12-01-101010",
+            "stream.sqlite.damaged-2026-12-01-101010-wal",
+            "stream.sqlite.damaged-2026-12-01-101010-shm",
+            "stream.sqlite.damaged-2026-12-01-101010-2",
+        ]
+        for damagedCopyName in damagedCopyNames {
+            try Data("an old history".utf8).write(to: throwawayFolderURL.appendingPathComponent(damagedCopyName))
+        }
+        let store = try ElfStreamStore(elfIdentifier: "main", location: .onDisk(directoryURL: throwawayFolderURL))
+        try await store.append(makeMessage("one"))
+
+        try await store.clearHistory(olderThan: Date(timeIntervalSince1970: 0))
+        for damagedCopyName in damagedCopyNames {
+            #expect(FileManager.default.fileExists(atPath: throwawayFolderURL.appendingPathComponent(damagedCopyName).path))
+        }
+
+        try await store.clearHistory(olderThan: nil)
+
+        let filesLeft = try FileManager.default.contentsOfDirectory(atPath: throwawayFolderURL.path)
+        #expect(!filesLeft.contains { $0.contains(".damaged-") }, "left: \(filesLeft)")
+        #expect(filesLeft.contains("stream.sqlite"))
+        #expect(try await store.newestMessages(limit: 10).isEmpty)
+        try await store.append(makeMessage("still works"))
+    }
+
     // MARK: Searching
 
     @Test func searchFindsWordsWhateverTheirCaseOrAccentsAndHighlightsThem() async throws {

@@ -986,10 +986,12 @@ enum AVSpeechSynthesisVoiceName {
 
 // MARK: - Delete
 
-/// Deleting a side elf: its folder goes to the Trash, so it can be put back.
+/// Deleting a side elf: its folder goes to the Trash, so it can be put back. Disabled while a reply runs, as Clear
+/// history is.
 struct ElfDeleteSection: View {
     let companionManager: CompanionManager
     @ObservedObject var elfEditor: ElfEditor
+    @ObservedObject var textChatViewModel: TextChatViewModel
     let onElfDeleted: () -> Void
 
     @State private var isConfirmingDelete = false
@@ -1002,8 +1004,14 @@ struct ElfDeleteSection: View {
             LayerFieldLabel(text: String(localized: "Delete", comment: "Elf page: section heading."))
             HStack {
                 Button("Delete \(elfName)…", role: .destructive) { isConfirmingDelete = true }
-                    .pointerCursor()
-                if let deleteErrorMessage {
+                    .disabled(textChatViewModel.isAnyTurnUnderWay)
+                    .pointerCursor(isEnabled: !textChatViewModel.isAnyTurnUnderWay)
+                if textChatViewModel.isAnyTurnUnderWay {
+                    Text(ElfManagerError.cannotDeleteWhileAReplyRuns.localizedDescription)
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let deleteErrorMessage {
                     Text(deleteErrorMessage)
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.destructiveText)
@@ -1012,6 +1020,7 @@ struct ElfDeleteSection: View {
         }
         .confirmationDialog("Delete \(elfName)?", isPresented: $isConfirmingDelete) {
             Button("Delete \(elfName)", role: .destructive) {
+                deleteErrorMessage = nil
                 let deletedElfIdentifier = elfEditor.elf.id
                 Task { @MainActor in
                     do {

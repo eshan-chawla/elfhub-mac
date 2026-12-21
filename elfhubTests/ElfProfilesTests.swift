@@ -11,6 +11,7 @@
 //  leaves the selection as it was.
 //
 
+import Combine
 import Foundation
 import Testing
 @testable import elfhub
@@ -174,6 +175,95 @@ struct ElfProfilesTests {
         #expect(textChatViewModel.appendTaskReport("Juniper finished it.", for: lateTask) == nil)
         await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: juniperConversationIdentifier)
         #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path))
+    }
+
+    /// Deleting an Elf with work running, end to end in CompanionManager's order: its background task is cancelled and
+    /// forgotten, its badges and stream go, search finds nothing of it, the main Elf is selected, and a late step (the
+    /// summarizer after a reply, the memory keeper's read) is refused rather than making its stream's folder again.
+    @Test func deletingAnElfWithWorkRunningLeavesNothingALateStepCouldBringBack() async throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let elfsDirectory = isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Elfs", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        let juniper = try elfManager.createElf(identity: .init(name: "Juniper"))
+        // The worker asks a question at once, so the task waits for an answer (work under way, with a badge).
+        let workerProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+        ])
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in workerProvider })
+        let selectedElfStore = SelectedElfStore(
+            userDefaults: nil,
+            elfExists: { elfIdentifier in elfManager.elf(withIdentifier: elfIdentifier) != nil }
+        )
+        let elfAttention = ElfAttention(
+            tasksPublisher: elfTaskScheduler.$tasks.eraseToAnyPublisher(),
+            selectedElfIdentifierPublisher: selectedElfStore.$selectedElfIdentifier.eraseToAnyPublisher(),
+            initiallySelectedElfIdentifier: selectedElfStore.selectedElfIdentifier,
+            isOnTheRoster: { selectedElfStore.isOnTheRoster($0) },
+            userDefaults: nil
+        )
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        let textChatViewModel = TextChatViewModel(
+            companionManager: CompanionManager.shared,
+            chatConversationStore: chatConversationStore,
+            selectedElfStore: selectedElfStore
+        )
+        selectedElfStore.isWorkRunning = { textChatViewModel.isAnyTurnUnderWay }
+        #expect(textChatViewModel.selectElf(withIdentifier: juniper.id) == nil)
+        let juniperExchange = textChatViewModel.beginExchange(userText: "find hotels in Porto", inputSource: .typed, speakingElfIdentifier: juniper.id)
+        textChatViewModel.completeExchange(juniperExchange, with: Self.answer("The Porto hotel list is ready."))
+        let juniperConversationIdentifier = ElfStreamLibrary.conversationIdentifier(forElf: juniper.id)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: juniperConversationIdentifier)
+        let juniperTask = try elfTaskScheduler.enqueue(
+            elfIdentifier: juniper.id,
+            instruction: "compare the Porto hotels",
+            originConversationIdentifier: juniperConversationIdentifier
+        )
+        for _ in 0..<300 where elfTaskScheduler.task(withIdentifier: juniperTask.id)?.status != .needsInput {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        selectedElfStore.select(ElfManager.mainElfIdentifier)
+        #expect(elfAttention.counts(forElf: juniper.id).waitingQuestions == 1)
+        selectedElfStore.select(juniper.id)
+
+        // While a reply runs, deleting is refused (and its button disabled).
+        let runningExchange = textChatViewModel.beginExchange(userText: "one more thing", inputSource: .typed, speakingElfIdentifier: juniper.id)
+        await #expect(throws: (any Error).self) {
+            try await CompanionManager.deleteElf(
+                withIdentifier: juniper.id, elfTaskScheduler: elfTaskScheduler, elfManager: elfManager,
+                selectedElfStore: selectedElfStore, elfAttention: elfAttention, textChatViewModel: textChatViewModel
+            )
+        }
+        #expect(elfManager.elf(withIdentifier: juniper.id) != nil)
+        textChatViewModel.completeExchange(runningExchange, with: Self.answer("Done."))
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: juniperConversationIdentifier)
+
+        try await CompanionManager.deleteElf(
+            withIdentifier: juniper.id, elfTaskScheduler: elfTaskScheduler, elfManager: elfManager,
+            selectedElfStore: selectedElfStore, elfAttention: elfAttention, textChatViewModel: textChatViewModel
+        )
+
+        #expect(elfTaskScheduler.tasks.isEmpty, "its task was cancelled and forgotten")
+        #expect(elfAttention.counts(forElf: juniper.id) == ElfAttentionCounts())
+        #expect(selectedElfStore.selectedElfIdentifier == ElfManager.mainElfIdentifier)
+        #expect(textChatViewModel.activeConversation.streamIdentifier == ElfManager.mainElfIdentifier)
+        let juniperStreamFolder = isolatedChatStorage.storageDirectoryURL.appendingPathComponent(juniper.id, isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path))
+        let searchHits = await chatConversationStore.streamLibrary.search(words: "Porto", elfIdentifiers: [juniper.id], limit: 10)
+        #expect(searchHits.isEmpty)
+
+        // Late steps: a summarizer's read after the reply, the memory keeper's read, a history read.
+        var lateSummarizerReadWasRefused = false
+        do {
+            _ = try await chatConversationStore.streamLibrary.perform(onStreamOf: juniper.id) { store in
+                try await store.summary()
+            }
+        } catch {
+            lateSummarizerReadWasRefused = true
+        }
+        #expect(lateSummarizerReadWasRefused)
+        _ = await textChatViewModel.historyTurns(forConversationWithIdentifier: juniperConversationIdentifier, taskTitles: [:])
+        #expect(!FileManager.default.fileExists(atPath: juniperStreamFolder.path), "no late step made its folder again")
     }
 
     // MARK: One role
