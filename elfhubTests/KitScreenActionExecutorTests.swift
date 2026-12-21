@@ -791,6 +791,9 @@ struct KitScreenActionExecutorTests {
             (["Apple", "Reiniciar…"], nil),
             (["Apple", "लॉग आउट करें…"], nil),
             (["Apple", "शट डाउन करें…"], nil),
+            (["Apple", "Sleep"], nil),
+            (["Apple", "Ruhezustand"], nil),
+            (["Apple", "Reposo"], nil),
             // Known by its shortcut alone, whatever it's called.
             (["File", "Leave"], "cmd+opt+shift+q"),
         ]
@@ -815,6 +818,32 @@ struct KitScreenActionExecutorTests {
         ordinaryScreen.currentPageAddress = nil
         ordinaryScreen.menuItemsByPath["File > New Folder"] = FakeKitScreen.menuItem("New Folder", shortcut: "cmd+shift+n", inApplication: finder)
         #expect(try await Self.perform(["menu", "--app", finder, "File", "New Folder"], on: ordinaryScreen, in: Self.kitSession(mayLeaveTheSession: false)).ok)
+    }
+
+    /// In a browser, menus that open websites (History, Bookmarks, reopening a closed tab) are never chosen by a kit.
+    @Test func aBrowsersMenusThatOpenSitesAreRefused() async throws {
+        let chrome = "com.google.Chrome"
+        for path in [["History", "Show Full History"], ["Bookmarks", "Bookmark Manager"], ["Favorites", "Show Favorites"], ["File", "Reopen Closed Tab"]] {
+            let browserScreen = FakeKitScreen()
+            browserScreen.frontmostBundleIdentifier = chrome
+            browserScreen.browserBundleIdentifiers = [chrome]
+            browserScreen.menuItemsByPath[path.joined(separator: " > ")] = FakeKitScreen.menuItem(path[path.count - 1], inApplication: chrome)
+            let refused = try await Self.perform(["menu", "--app", chrome] + path, on: browserScreen, in: Self.kitSession(mayLeaveTheSession: true))
+            #expect(!refused.ok, "\(path)")
+            #expect(refused.error?.contains("open-url opens an address") == true, "\(path)")
+            #expect(browserScreen.actions.isEmpty, "\(path)")
+        }
+        // Another menu in a browser, and the same names in an app that isn't one, are chosen.
+        let browserScreen = FakeKitScreen()
+        browserScreen.frontmostBundleIdentifier = chrome
+        browserScreen.browserBundleIdentifiers = [chrome]
+        browserScreen.menuItemsByPath["View > Always Show Bookmarks Bar"] = FakeKitScreen.menuItem("Always Show Bookmarks Bar", inApplication: chrome)
+        #expect(try await Self.perform(["menu", "--app", chrome, "View", "Always Show Bookmarks Bar"], on: browserScreen).ok)
+        let notesScreen = FakeKitScreen()
+        notesScreen.frontmostBundleIdentifier = Self.notes
+        notesScreen.currentPageAddress = nil
+        notesScreen.menuItemsByPath["File > Reopen"] = FakeKitScreen.menuItem("Reopen", inApplication: Self.notes)
+        #expect(try await Self.perform(["menu", "--app", Self.notes, "File", "Reopen"], on: notesScreen).ok)
     }
 
     @Test func aMenuPasteIsRefusedIntoAPasswordFieldOrUnderSecureInput() async throws {

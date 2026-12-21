@@ -137,12 +137,12 @@ final class KitScreenActionExecutor {
     /// A modifier key stayed down through the step's half-second wait.
     static let modifierKeysHeldRefusal = "a modifier key (⌘, ⌃, ⌥, ⇧ or fn) was held down, so nothing was pressed: try again once it's up."
     /// Why a kit that is neither built-in nor official may not log out,
-    /// lock the screen, shut down or restart.
-    static let thirdPartyKitLeavesTheSessionRefusal = "only elfhub's built-in and official kits may log out, lock the screen, shut down or restart the Mac; this kit can't."
+    /// lock the screen, shut down, restart or sleep the Mac.
+    static let thirdPartyKitLeavesTheSessionRefusal = "only elfhub's built-in and official kits may log out, lock the screen, shut down, restart or sleep the Mac; this kit can't."
 
-    /// ⇧⌘Q and ⌥⇧⌘Q (log out), ⌃⌘Q (lock), the Apple menu's Shut Down and
-    /// Restart, and their menu items and dialog buttons.
-    static let systemCommandsOnlyTrustedKitsMayUse: Set<SystemCommand> = [.logOut, .lockScreen, .shutDown, .restart]
+    /// ⇧⌘Q and ⌥⇧⌘Q (log out), ⌃⌘Q (lock), the Apple menu's Shut Down,
+    /// Restart and Sleep, and their menu items and dialog buttons.
+    static let systemCommandsOnlyTrustedKitsMayUse: Set<SystemCommand> = [.logOut, .lockScreen, .shutDown, .restart, .sleep]
 
     /// Whether clicking a control with this role and title logs out,
     /// locks, shuts down or restarts. A kit's click doesn't say which menu

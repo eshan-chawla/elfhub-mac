@@ -2730,8 +2730,9 @@
   time (a string joined inside brackets, a template literal in them, any bracket access called at once: `el["cl" + "ick"]()`,
   `el[name]()`) counts as changing the page. A kit that is neither built-in
   nor official (`KitActSession.kitMayLeaveTheSession`, from `KitCommandRunner.kitMayLeaveTheSession(trust:)`) may not press ⇧⌘Q,
-  ⌥⇧⌘Q or ⌃⌘Q or click Shut Down, Restart or Log Out (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's
-  click doesn't say its menu, so any menu item so titled counts). A checked kit's script that runs `shutdown`, or osascript,
+  ⌥⇧⌘Q or ⌃⌘Q or click or choose (a menu step) Shut Down, Restart, Sleep or Log Out
+  (`KitScreenActionExecutor.thirdPartyKitLeavesTheSessionRefusal`; a kit's click doesn't say its menu, so any menu item so titled
+  counts). A checked kit's script that runs `shutdown`, or osascript,
   launchctl or pmset with a word that leaves the session (shut down, restart, reboot, log out, sleep, bootout or their AppleScript
   events) on the same line, is blocked by `KitStaticChecks` ("shuts down, restarts, logs out or sleeps the Mac"). Known gaps: a
   Terminal command (`osascript`, `shutdown`) the screen agent types is the A2 terminal card's (after Reach merges); a title in a
