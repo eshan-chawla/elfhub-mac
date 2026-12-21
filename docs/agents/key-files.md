@@ -1431,13 +1431,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the review's instruction, request with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor`
   (`automaticFindings`: size first, then the static checks, off the main actor; then the model; one check per kit at a time;
   `KitAuditOutcome`).
-- **`KitRecording.swift`** (~990 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+- **`KitRecording.swift`** (~1,120 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
   action and its receipt; a pressed control as a click, a set field as click + ⌘A + type, a clipboard write and its paste as typing,
   a menu item as a menu step; steps that only switch apps (⌘Tab, an app's Dock icon, Stage Manager, Mission Control) never), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting; a DOM id with its role and name), `KitCommandPlacement` (which kit; a request naming a kit Elfs don't change
   goes to "<Name> — my commands").
-- **`KitCommandSaver.swift`** (~1,080 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+- **`KitCommandSaver.swift`** (~1,160 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
   and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
   (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
@@ -1457,7 +1457,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitsSettingsView.swift`** (~710 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts, each command's effects in plain words (`KitSettingsText.effectsLine`, high-impact first); turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
-- **`KitRegistry.swift`** (~480 lines) — elfhub's official kit registry (unsigned): `KitRegistryProblem`, `KitRegistryLocation` (the
+- **`KitRegistry.swift`** (~530 lines) — elfhub's official kit registry (unsigned): `KitRegistryProblem`, `KitRegistryLocation` (the
   elfhub-kits repo, its upload page, a package's address relative to index.json), `KitRegistryDownloading` /
   `LiveKitRegistryDownloader`, `KitRegistryClient` (index in either format, download checked against the entry's size and
   SHA-256 and a Kit Spec entry's copied fields), `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each
@@ -1472,7 +1472,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitOfficialMerge` (pure: parts — a command's folder or a file —, the user's changed and added parts kept, the rest taking the new
   version, new commands like the user's own left out by slug or name from COMMAND.md or command.json; in either format and across a
   change from one to the other).
-- **`KitRegistryUpdater.swift`** (~190 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
+- **`KitRegistryUpdater.swift`** (~280 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
   default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
   what to add or update, leaving out deleted and same-named kits; notes on what an update kept) and `KitRegistryUpdater` (the hourly
   look, the check).

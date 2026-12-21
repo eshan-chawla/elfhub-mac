@@ -1397,7 +1397,9 @@ other events, the visibility helper only in tabs
 - `KitSpecSavingTests` (Elf saves in Kit Spec: a new kit for an app or site written as kit.json, SKILL.md and command.json; each kept
   save a patch version and SKILL.md's list; an Elf's own spec command replaced, a command.json or spec kit it didn't write left alone;
   no KIT.md beside a kit.json; a format-1 Elf kit stays format 1; a put-back removing the description files it created; effects from
-  kind and code, a recorded Send click declaring message, its first run asking on the card; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
+  kind and code, a recorded Send click declaring message, its first run asking on the card; a site job never making the browser a
+  kit's app (format 1, a Kit Spec kit refusing it) and never placed by a browser a kit lists; a hidden name's effect declared, or a
+  format-1 save refused; SKILL.md's scalars double-quoted; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
   Settings never showing two kits by one name; View code showing a spec command's files; save_command's input names and descriptions)
 - `KitSpecFormatTests` (Kit Spec 0.1 kits: the spec's minimal template and LinkedIn example read as kits and pass the automatic
   checks; unknown and vendor fields ignored; a kit or command elfhub can't read left out; required inputs from the schema's list; typed
@@ -1419,7 +1421,8 @@ other events, the visibility helper only in tabs
   token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
   `AccessibilityElementMatchingTests`: DOM id only by id, role and title ignoring case and edge spaces, toggle values, which windows
   count as the open panel, the depth limit)
-- `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
+- `KitScreenActionExecutorTests` (a fake screen — a third-party kit's menu step never logging out, locking, shutting down, restarting
+  or sleeping the Mac; a browser's History, Bookmarks and Reopen menus refused —: page elements clicked with the real pointer at their centre, never AXPress; covered
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened, nor an address on this Mac or its network, file: or any other scheme but the built-in kit's two pages; Stop and
@@ -1592,7 +1595,11 @@ other events, the visibility helper only in tabs
   read; which kit — the Elf's for its site or app, never a built-in, a new one by site or app, a named kit found by its slug or its
   name's slug before a new one; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
-  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
+  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to;
+  `steps` only on save_screen_steps and only as whole numbers from 1; a paste after a copy or cut, or of the user's own clipboard,
+  never repeated, and a chosen paste without its clipboard write refused; only app switching left out (⌘` and F3 kept, a Dock menu
+  item unrepeatable); a menu title holding typed text never literal; a row's, link's, cell's or text's name kept out beside its DOM
+  id while a control's is written, its effect still in the draft)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
   official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
   with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
