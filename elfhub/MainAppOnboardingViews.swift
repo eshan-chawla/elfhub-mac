@@ -294,7 +294,7 @@ struct OnboardingPane: View {
             if !availableStarterTemplates.isEmpty {
                 DisclosureGroup(isExpanded: $isShowingStarterElfs) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Your main Elf can hand longer work to these, or you can talk to them by name. You can add them later from the Elfs list too.")
+                        Text("Each one has its own conversation: pick it in the sidebar to talk to it. You can add them later from the Elf switcher too.")
                             .font(DS.Typography.small)
                             .foregroundColor(DS.Colors.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)

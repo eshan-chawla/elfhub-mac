@@ -9,7 +9,8 @@
 //  elf: a name of its own if it clashes ("Juniper 2"), its web and folder
 //  switches back to the defaults (an import can't grant itself more), no
 //  folder grants, the model it was made with when this Mac has it (else the
-//  main elf's), and its chats under new ids, as its one ongoing chat.
+//  main elf's), and marked as imported. Chats an older .elf carries are
+//  left out: its stream starts on this Mac.
 //
 
 import Foundation
@@ -94,7 +95,7 @@ enum ElfImporter {
         var modelHint: String?
         if matchingConfiguration == nil, let preferredModelName = preferredModels?.languageModelName, !preferredModelName.isEmpty {
             modelHint = String(
-                localized: "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one on its page.",
+                localized: "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one in its profile.",
                 comment: "Elf import preview: the imported Elf's model isn't set up here; the model's name."
             )
         }

@@ -96,7 +96,7 @@ enum WhatsNewSetupStep: Hashable {
 /// What a page's button does. None of them sends anything: trying a feature
 /// only puts an example into the composer, for the user to send or not.
 enum WhatsNewAction: Equatable {
-    /// Puts these words into a new chat's composer, unsent. English, as the
+        /// Puts these words into the composer of the stream on screen, unsent. English, as the
     /// app's matchers read requests in English (a request for background
     /// work is one); the model reads any language.
     case tryInChat(exampleWords: String)

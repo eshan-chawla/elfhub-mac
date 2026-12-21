@@ -393,7 +393,7 @@ private struct ControlsSettingsContent: View {
                 title: String(localized: "Say when background work is done", comment: "Settings: row title."),
                 detail: companionManager.speaksTaskReports
                     ? String(
-                        localized: "Your main Elf says when a task finishes or needs an answer.",
+                        localized: "Your Elf says when a task finishes or needs an answer.",
                         comment: "Settings: detail of “Say when background work is done” when on."
                     )
                     : String(
@@ -401,7 +401,7 @@ private struct ControlsSettingsContent: View {
                         comment: "Settings: detail of “Say when background work is done” when off."
                     ),
                 info: String(
-                    localized: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                    localized: "When the Elf you're talking to finishes a task (or has a question) and you're not busy, it says so. Another Elf's report waits in its own conversation, with a badge and a notification. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
                     comment: "Settings: info of “Say when background work is done”."
                 ),
                 isOn: Binding(
@@ -585,7 +585,7 @@ struct ChatHistorySettingsSection: View {
                     comment: "Settings: detail of “Save chats on this Mac”."
                 ),
                 info: String(
-                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server. Each Elf's conversation is one file there, with its attachments and lessons. Off: nothing is written to disk, and conversations stay in memory only until you quit. Delete all chats clears every Elf's conversation.",
                     comment: "Settings: info of “Save chats on this Mac”."
                 ),
                 isOn: Binding(
@@ -1002,7 +1002,7 @@ private struct ElfsReachSettingsSection: View {
     )
 
     private static let folderReachExplanation = String(
-        localized: "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
+        localized: "Elfs read and change only folders you grant them in their profile (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
         comment: "Settings › Tools: ⓘ text about which folders Elfs reach."
     )
 }
@@ -1337,11 +1337,11 @@ struct MainElfMemorySettingsRow: View {
             iconName: "book.closed",
             title: String(localized: "Build a memory from your chats", comment: "Settings: row title."),
             detail: String(
-                localized: "Quiet chats go to your model once, to update your main Elf's notes.",
+                localized: "Quiet conversations go to each Elf's own model once, to update its notes.",
                 comment: "Settings: detail of “Build a memory from your chats”."
             ),
             info: String(
-                localized: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (\(ElfHome.userNotesFileName)), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+                localized: "Half an hour after a conversation goes quiet, each Elf sends that part to its own model once to update its notes about you (\(ElfHome.userNotesFileName)), so later turns know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed in the Elf's profile, with Undo.",
                 comment: "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated."
             ),
             isOn: $buildsMemoryFromChats

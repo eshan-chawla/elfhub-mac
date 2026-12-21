@@ -76,7 +76,9 @@ struct SettingsTextLengthTests {
         "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset.",
         "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
         "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once.",
-        "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                // Elf streams: every Elf answers for itself now, so the report row, the memory row and the folders line say so
+        // (the main Elf no longer speaks for the others, and an Elf's settings are in its profile, not a page).
+        "When the Elf you're talking to finishes a task (or has a question) and you're not busy, it says so. Another Elf's report waits in its own conversation, with a badge and a notification. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
         "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
         "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
         "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
@@ -89,7 +91,7 @@ struct SettingsTextLengthTests {
         "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
         "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
         "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
-        "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (\u{FFFC}), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+                "Half an hour after a conversation goes quiet, each Elf sends that part to its own model once to update its notes about you (\u{FFFC}), so later turns know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed in the Elf's profile, with Undo.",
         "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
         "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
         "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default.",
@@ -100,7 +102,7 @@ struct SettingsTextLengthTests {
         "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.",
         "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use.",
         "Elfs with the web switched on (every Elf you make, your main Elf included; imported Elfs start with it off) use it only in background tasks: they send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused.",
-        "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
+        "Elfs read and change only folders you grant them in their profile (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
         "Up to \u{FFFC} steps and \u{FFFC} of work on the screen per request, shared by every part an Elf hands over, plus up to \u{FFFC} minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.",
         "Without Accessibility, we can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
         // Dictate and Kits: the full texts behind the ⓘ of rows whose line was shortened (Task 9).

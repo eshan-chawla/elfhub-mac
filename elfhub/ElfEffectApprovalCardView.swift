@@ -62,7 +62,7 @@ struct ElfEffectApprovalCardView: View {
                 if card.offersAlwaysAllow {
                     Button("Always allow") { onAnswer(.allowAlways) }
                         .dsSecondaryButtonStyle(size: .small)
-                        .help("Allow this now and from now on; take it back on the Elf's page")
+                        .help("Allow this now and from now on; take it back in the Elf's profile")
                 }
                 Button("Allow") { onAnswer(.allowOnce) }
                     .dsPrimaryButtonStyle(size: .small)

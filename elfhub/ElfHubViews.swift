@@ -54,7 +54,7 @@ struct NewElfSheet: View {
             Text("New Elf")
                 .font(DS.Typography.interface(size: 15, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
-            Text("An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills on its page.")
+            Text("An Elf is an AI agent. Give it a name you'd call it by. You can shape its soul, notes and skills in its profile.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1897,7 +1897,7 @@ struct ElfImportPreviewSheet: View {
                     previewLine(String(localized: "Also answers to: \(aliasList)", comment: "Elf import preview: the Elf's other names."))
                 }
                 previewLine(String(
-                    localized: "The web and folder access start off; you choose them on its page",
+                    localized: "The web and folder access start off; you choose them in its profile",
                     comment: "Elf import preview: capabilities start switched off."
                 ))
             }
