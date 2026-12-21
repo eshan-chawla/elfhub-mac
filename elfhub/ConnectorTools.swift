@@ -26,7 +26,7 @@ nonisolated enum ConnectorTools {
     /// the main Elf only), then in server order while they fit in `maximumDefinitionCharactersPerTurn`.
     @MainActor
     static func tools(services: ConnectorServices, gate: ElfEffectApprovalGate, elf: Elf) -> [ElfTool] {
-        guard elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) else { return [] }
+        guard elf.configuration.capabilities.isConnectorsEnabled(elfWasImportedFromElfFile: elf.wasImportedFromElfFile) else { return [] }
         // A server whose address no longer passes the rule (a file edited by hand) is turned off.
         let usableServers = services.store.servers.filter { $0.addressProblem == nil }
         let allTools = ConnectorToolNaming.modelToolNames(for: usableServers).map { namedTool in
@@ -297,7 +297,7 @@ final class ConnectorToolCallPerformer: ElfEffectPerforming {
     }
 
     func preconditionFailure(for payload: ConnectorToolCallEffect.Payload, elf: Elf) async -> String? {
-        guard elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elf.id == ElfManager.mainElfIdentifier) else {
+        guard elf.configuration.capabilities.isConnectorsEnabled(elfWasImportedFromElfFile: elf.wasImportedFromElfFile) else {
             return "connectors are switched off for \(elf.configuration.identity.name), so nothing was called."
         }
         guard let server = services.store.server(withIdentifier: payload.serverIdentifier), server.address == payload.serverAddress else {

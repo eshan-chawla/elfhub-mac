@@ -24,15 +24,12 @@ enum ElfFileTools {
         [ListFilesTool(), ReadFileTool(), WriteFileTool(), DeleteFileTool(), RenameFileTool(), LoadSkillTool(), SaveSkillTool()]
     }
 
-    /// What the file tools answer when a path lands on user.md.
-    static func userNotesWriteRefusal(isMainElf: Bool) -> String {
-        isMainElf
-            ? "user.md can't be changed with this tool. it changes only when the user asks you to remember or forget something (the remember and forget tools, while they're talking to you). keep your own notes under files/."
-            : "user.md is the main Elf's notes about the user, shared with every Elf: you can read them but not change them. keep your own notes under files/."
-    }
+    /// What the file tools answer when a path lands on user.md, for every Elf.
+    static let userNotesWriteRefusal = "user.md can't be changed with this tool. it changes only when the user asks you to remember or forget something (the remember and forget tools, while they're talking to you). keep your own notes under files/."
+
 
     /// What a background session is told when a path lands on user.md.
-    static let userNotesRefusalForBackgroundSessions = "user.md is kept by the main Elf in conversation; write what you found under files/ and mention it in your summary."
+    static let userNotesRefusalForBackgroundSessions = "user.md is kept by you in conversation with the user; write what you found under files/ and mention it in your summary."
 
     /// The path from the home an elf may write to, or why not: only files
     /// under files/.
@@ -42,11 +39,11 @@ enum ElfFileTools {
         if let landedPath = try? context.elf.home.homeRelativePathForElfTool(proposedPath, access: .read),
            ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
             // Several background sessions run at once, and one that read the
-            // web shouldn't change what every Elf knows about the user.
+            // web shouldn't change what the Elf knows about the user.
             if case .task = context.origin {
                 return .failure(ElfToolPathRefusal(reason: userNotesRefusalForBackgroundSessions))
             }
-            return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal(isMainElf: context.elf.isMainElf)))
+            return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal))
         }
         let homeRelativePath: String
         do {
@@ -243,17 +240,11 @@ private struct ReadFileTool: OwnFolderTool {
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let requestedPath = arguments.string("path") else { return .failure("give the file's path.") }
-        var fileURL: URL
+        let fileURL: URL
         do {
             fileURL = try context.elf.home.resolvedURLForElfTool(requestedPath, access: .read)
         } catch {
             return .failure("you can't read \(requestedPath).")
-        }
-        // A side Elf's user.md is the main Elf's, shared with every Elf.
-        if !context.elf.isMainElf,
-           let landedPath = try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read),
-           ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
-            fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
         guard let fileContent = try? Data(contentsOf: fileURL) else {
             return .failure("there's no text file at \(requestedPath).")

@@ -270,11 +270,13 @@ struct ElfSchedulePageTests {
         let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         let continueTool = try #require(toolRegistry.tool(named: "continue_task"))
         let arguments: [String: Any] = ["id": ElfStatusBlock.shortTaskIdentifier(firstRun.id), "instruction": "add two sources"]
+        // The schedule is Juniper's, so its runs are continued from Juniper's own turn.
+        let juniper = try #require(elfManager.elf(withIdentifier: "juniper"))
         let turnContext = ElfToolContext(
-            elf: elfManager.mainElf,
-            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            elf: juniper,
+            changeLog: ElfChangeLog(home: juniper.home),
             origin: .turn(conversationIdentifier: nil),
-            userUtterance: "have Juniper add two sources to the morning prices",
+            userUtterance: "add two sources to the morning prices",
             turnEffectLedger: ElfTurnEffectLedger()
         )
         let continueOutcome = try await continueTool.run(

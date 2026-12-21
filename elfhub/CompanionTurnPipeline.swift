@@ -91,11 +91,9 @@ final class CompanionTurnPipeline {
     /// Screen sub-tasks paused in each chat, in memory, for "continue".
     let pausedScreenAgentRunStore = PausedScreenAgentRunStore()
 
-    /// How many model rounds the main elf gets per turn to use its tools
-    /// (usually one is enough).
-    static let mainElfMaximumModelRounds = 3
-    /// A side elf called by name gets one more round.
-    static let sideElfMaximumModelRounds = 4
+    /// How many model rounds an Elf answering the user gets per turn to use
+    /// its tools (usually one is enough). The same for every Elf.
+    static let foregroundMaximumModelRounds = 3
 
     /// Which elf answers a turn, in which role, with how many model rounds.
     struct ElfTurnSetup {
@@ -104,42 +102,38 @@ final class CompanionTurnPipeline {
         let maximumModelRounds: Int
     }
 
-    /// A side elf called by name answers with its own folder, role and
-    /// round cap; otherwise the main elf does.
+    /// The Elf the user picked answers with its own folder; the main Elf
+    /// when none other is named. Every Elf has the same role and round cap.
     static func elfTurnSetup(speakingElf: Elf?, mainElf: Elf?) -> ElfTurnSetup {
-        if let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier {
-            return ElfTurnSetup(elf: speakingElf, role: .sideElfForeground, maximumModelRounds: sideElfMaximumModelRounds)
-        }
-        return ElfTurnSetup(elf: mainElf, role: .mainForeground, maximumModelRounds: mainElfMaximumModelRounds)
+        ElfTurnSetup(elf: speakingElf ?? mainElf, role: .foreground, maximumModelRounds: foregroundMaximumModelRounds)
     }
 
-    /// The active elf's part of each prompt (soul, profile, skills…), read
-    /// at the start of every turn.
-    private let elfPromptContextProvider: () async -> ElfPromptContext
+    /// The answering Elf's part of each prompt (soul, its own notes about the
+    /// user, skills…), read at the start of every turn.
+    private let elfPromptContextProvider: (Elf) async -> ElfPromptContext
 
     /// The elf whose tools (its notes, files, skills) this turn may use;
     /// nil gives the model no elf tools.
     private let elfForToolsProvider: () -> Elf?
-    /// The main elf's extra tools as manager (assigning and checking
-    /// tasks, searching chats), added to its turns only.
-    private let mainElfManagerToolsProvider: () -> [ElfTool]
+    /// Every foreground Elf's tools for its own background work
+    /// (start_background_task, and listing, continuing, telling, checking,
+    /// cancelling and answering its own sessions) and its memory tools.
+    private let backgroundTaskToolsProvider: () -> [ElfTool]
     /// The user's folders (and, for a background worker only, the web), for
     /// the elf answering, given the turn's role — when it may use them.
     private let outsideToolsProvider: (Elf, ElfPromptRole) -> [ElfTool]
-    /// A side elf's start_background_task, for a turn it answers.
-    private let sideElfHandOffToolsProvider: () -> [ElfTool]
     /// Tools only the Elf answering the user gets (the schedule tool), never
     /// a background worker, which shares `outsideToolsProvider`.
     private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
     /// What the model is given of the stream a turn is in (its Elf's, or the tour's), read from the stream before each
     /// turn (`ElfStreamHistoryBuilder`): the current session whole, only clean turns from earlier ones.
     private let streamHistoryProvider: (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn]
-    /// What the main elf should hear about background work before the
-    /// user's newest message, if anything (see ElfStatusBlock).
-    /// Given the chat the turn is in (nil for none).
-    private let mainElfStatusProvider: (UUID?) -> ElfMainStatusUpdate?
+    /// What the answering Elf should hear about its own background work
+    /// before the user's newest message, if anything (see ElfStatusBlock).
+    /// Given the Elf and the chat the turn is in (nil for none).
+    private let elfStatusProvider: (_ elfIdentifier: String, _ conversationIdentifier: UUID?) -> ElfMainStatusUpdate?
     /// Told which tasks a delivered status block reported.
-    private let onMainElfStatusDelivered: ([UUID]) -> Void
+    private let onElfStatusDelivered: ([UUID]) -> Void
     /// Whether the user wants the pointer and marks shown while screen work
     /// runs (Settings › Tools and capabilities). Read once at the start of
     /// each turn, so one turn is never half one way and half the other.
@@ -180,15 +174,14 @@ final class CompanionTurnPipeline {
         providerConfigurationStore: ProviderConfigurationStore,
         screenActionCoordinator: ScreenActionCoordinator,
         companionEventBus: CompanionEventBus,
-        elfPromptContextProvider: @escaping () async -> ElfPromptContext = { .starter },
+        elfPromptContextProvider: @escaping (Elf) async -> ElfPromptContext = { _ in .starter },
         elfForToolsProvider: @escaping () -> Elf? = { nil },
-        mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
+        backgroundTaskToolsProvider: @escaping () -> [ElfTool] = { [] },
         outsideToolsProvider: @escaping (Elf, ElfPromptRole) -> [ElfTool] = { _, _ in [] },
-        sideElfHandOffToolsProvider: @escaping () -> [ElfTool] = { [] },
         foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         streamHistoryProvider: @escaping (_ conversationIdentifier: UUID) async -> [LanguageModelHistoryTurn] = { _ in [] },
-        mainElfStatusProvider: @escaping (UUID?) -> ElfMainStatusUpdate? = { _ in nil },
-        onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
+        elfStatusProvider: @escaping (_ elfIdentifier: String, _ conversationIdentifier: UUID?) -> ElfMainStatusUpdate? = { _, _ in nil },
+        onElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
@@ -218,13 +211,12 @@ final class CompanionTurnPipeline {
         self.companionEventBus = companionEventBus
         self.elfPromptContextProvider = elfPromptContextProvider
         self.elfForToolsProvider = elfForToolsProvider
-        self.mainElfManagerToolsProvider = mainElfManagerToolsProvider
+        self.backgroundTaskToolsProvider = backgroundTaskToolsProvider
         self.outsideToolsProvider = outsideToolsProvider
-        self.sideElfHandOffToolsProvider = sideElfHandOffToolsProvider
         self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
         self.streamHistoryProvider = streamHistoryProvider
-        self.mainElfStatusProvider = mainElfStatusProvider
-        self.onMainElfStatusDelivered = onMainElfStatusDelivered
+        self.elfStatusProvider = elfStatusProvider
+        self.onElfStatusDelivered = onElfStatusDelivered
         self.showsMarksWhileActing = showsMarksWhileActing
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
     }
@@ -305,7 +297,7 @@ final class CompanionTurnPipeline {
             guard let elfTool = toolRegistry.tool(named: toolName),
                   let argumentsData = try? JSONSerialization.data(withJSONObject: toolArguments) else { continue }
             let toolOutcome = try await elfTool.run(argumentsJSON: String(decoding: argumentsData, as: UTF8.self), context: context)
-            if case .assignTask = tagInvocation, toolOutcome.isFailure {
+            if case .startBackgroundTask = tagInvocation, toolOutcome.isFailure {
                 let refusedLine = ElfToolTags.lineWhenAHandOffIsRefused(toolOutcome.resultText)
                 if !refusedHandOffLines.contains(refusedLine) { refusedHandOffLines.append(refusedLine) }
             }
@@ -463,8 +455,8 @@ final class CompanionTurnPipeline {
         let showsMarksWhileActingForThisTurn = showsMarksWhileActing()
         let speaksUpdatesWhileActingForThisTurn = speaksUpdatesWhileActing()
 
-        // A side elf answers with its own model when it has a ready one.
-        let sideElfPreferredConfigurationIdentifier = elfTurnSetup.role == .sideElfForeground
+        // An Elf other than the main one answers with its own model when it has a ready one.
+        let sideElfPreferredConfigurationIdentifier = elfForTools.map { !$0.isMainElf } == true
             ? elfForTools?.home.readLocalSettings().languageModelConfigurationIdentifier
             : nil
         // The model the turn's fallback list starts from (a side Elf's own, or
@@ -952,8 +944,7 @@ final class CompanionTurnPipeline {
             tools: lessonTools + Self.elfToolsForTurn(
                 role: elfTurnSetup.role,
                 elf: elfToolContextForTurn,
-                mainElfManagerTools: mainElfManagerToolsProvider,
-                sideElfHandOffTools: sideElfHandOffToolsProvider,
+                backgroundTaskTools: backgroundTaskToolsProvider,
                 outsideTools: outsideToolsProvider,
                 foregroundOnlyTools: foregroundOnlyToolsProvider
             )
@@ -972,7 +963,7 @@ final class CompanionTurnPipeline {
         var userTextForModel = userText
         // News about background work reaches the main elf in front of the
         // user's message (not the system prompt, so the prompt cache holds).
-        let mainElfStatusUpdate = elfTurnSetup.role == .mainForeground ? mainElfStatusProvider(conversationIdentifier) : nil
+        let mainElfStatusUpdate = elfToolContextForTurn.flatMap { answeringElf in elfStatusProvider(answeringElf.id, conversationIdentifier) }
         if let mainElfStatusUpdate {
             userTextForModel = mainElfStatusUpdate.text + "\n\n" + userTextForModel
         }
@@ -1068,24 +1059,19 @@ final class CompanionTurnPipeline {
         // Models without tool calling change their files with silent tags,
         // and see their newest notes in the prompt since they can't open them.
         let usesElfFileTags = !usesNativeGuidanceTools && elfToolContextForTurn != nil
-        // A side elf's own name, soul, notes and skills; main's come from
-        // the provider. Read off the main actor.
-        var elfPromptContext: ElfPromptContext
-        if elfTurnSetup.role == .sideElfForeground, let sideElfHome = elfToolContextForTurn?.home {
-            elfPromptContext = await Task.detached(priority: .userInitiated) {
-                ElfPromptContext.reading(home: sideElfHome, role: .sideElfForeground, isMainElf: false)
-            }.value
+        // The answering Elf's own name, soul, notes about the user and skills (read off the main actor by the provider).
+        var elfPromptContext: ElfPromptContext = if let elfToolContextForTurn {
+            await elfPromptContextProvider(elfToolContextForTurn)
         } else {
-            elfPromptContext = await elfPromptContextProvider()
+            .starter
         }
-        let speakingElfName = elfTurnSetup.role == .sideElfForeground ? elfToolContextForTurn?.configuration.identity.name : nil
         if usesElfFileTags, let elfToolContextForTurn {
             elfPromptContext.preloadedNotes = ElfPromptBudget.preloadedNotes(home: elfToolContextForTurn.home)
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
-        elfPromptContext.offersSideElfHandOffTool = elfToolDefinitions.contains { $0.name == "start_background_task" }
-        let includesTaskTags = usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty
-        elfPromptContext.mainElfHandsOffWithTaskTags = includesTaskTags
+        elfPromptContext.offersBackgroundTaskTool = elfToolDefinitions.contains { $0.name == "start_background_task" }
+        let includesTaskTags = usesElfFileTags && elfTurnSetup.role == .foreground && !backgroundTaskToolsProvider().isEmpty
+        elfPromptContext.handsOffWithTaskTags = includesTaskTags
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
@@ -1304,7 +1290,7 @@ final class CompanionTurnPipeline {
         }
 
         if let mainElfStatusUpdate {
-            onMainElfStatusDelivered(mainElfStatusUpdate.reportedTaskIdentifiers)
+            onElfStatusDelivered(mainElfStatusUpdate.reportedTaskIdentifiers)
         }
 
         var lessonScreen: ReplyLessonScreen? = capabilities.supportsVision
@@ -1784,7 +1770,7 @@ final class CompanionTurnPipeline {
         modelCallsTools: Bool,
         catalog: [SavedLessonCatalogEntry]
     ) -> [SavedLessonCatalogEntry]? {
-        guard role == .mainForeground || role == .sideElfForeground,
+        guard role == .foreground,
               modelCallsTools,
               !catalog.isEmpty else { return nil }
         return catalog
@@ -1815,25 +1801,22 @@ final class CompanionTurnPipeline {
     }
 
     /// The elf's own tools for a turn, before the screen and kit tools: its
-    /// file and skill tools, the main elf's manager tools (tasks, chats),
-    /// its outside tools for this role (folders; never the web in the
-    /// foreground) and the tools only the elf answering the user gets.
-    /// `elf` is nil when the turn's model gets no elf tools beyond the files.
+    /// file and skill tools, its tools for its own background work and its
+    /// memory (every Elf answering the user), its outside tools for this role
+    /// (folders; never the web in the foreground) and the tools only the elf
+    /// answering the user gets. `elf` is nil when the turn's model gets no
+    /// elf tools beyond the files.
     static func elfToolsForTurn(
         role: ElfPromptRole,
         elf: Elf?,
-        mainElfManagerTools: () -> [ElfTool],
-        sideElfHandOffTools: () -> [ElfTool] = { [] },
+        backgroundTaskTools: () -> [ElfTool],
         outsideTools: (Elf, ElfPromptRole) -> [ElfTool],
         foregroundOnlyTools: (Elf) -> [ElfTool]
     ) -> [ElfTool] {
         var turnTools = ElfFileTools.allTools
-        // The main elf also manages its elfs (tasks) and searches chats; a
-        // side elf hands longer work to a background copy of itself.
-        if role == .mainForeground {
-            turnTools += mainElfManagerTools()
-        } else if role == .sideElfForeground {
-            turnTools += sideElfHandOffTools()
+        // Every Elf answering the user hands longer work to a background copy of itself and keeps its own memory.
+        if role == .foreground {
+            turnTools += backgroundTaskTools()
         }
         if let elf {
             turnTools += outsideTools(elf, role)
@@ -2142,7 +2125,7 @@ enum CompanionPromptBuilder {
         // Tags for every model: tool calls arrive only after the reply has
         // streamed, and notepad lines must appear while elfhub is talking.
         if includesElfFileTags && guidanceEncoding == .textTags {
-            promptSections.append(ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: elfPromptContext.userNotesAreSharedByTheMainElf))
+            promptSections.append(ElfToolTags.promptInstructions())
             if includesTaskTags {
                 promptSections.append(ElfToolTags.taskTagInstructions)
             }

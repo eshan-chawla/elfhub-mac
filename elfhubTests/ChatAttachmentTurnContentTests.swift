@@ -445,14 +445,14 @@ struct ChatAttachmentTurnContentTests {
         let toolContext = CompanionTurnPipeline.turnToolContext(
             elf: elfManager.mainElf,
             conversationIdentifier: UUID(),
-            userText: "have Juniper go through this file in the background",
+            userText: "have a copy of yourself go through this file in the background",
             promptReadTextInfluence: [],
             turnCarriesAttachments: true,
             chatHasReadOutsideContent: false,
             turnEffectLedger: ElfTurnEffectLedger()
         )
-        let assignTaskTool = try #require(toolRegistry.tool(named: "assign_task"))
-        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: ["elf": "Juniper", "instruction": "go through the attached file"]), as: UTF8.self)
+        let assignTaskTool = try #require(toolRegistry.tool(named: "start_background_task"))
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: ["instruction": "go through the attached file"]), as: UTF8.self)
         let outcome = try await assignTaskTool.run(argumentsJSON: argumentsJSON, context: toolContext)
         #expect(!outcome.isFailure)
         let assignedTask = try #require(scheduler.tasks.first)

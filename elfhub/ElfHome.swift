@@ -98,20 +98,14 @@ nonisolated struct ElfHome: Equatable, Sendable {
 
     var configurationURL: URL { directory.appendingPathComponent("elf.json") }
     var soulURL: URL { directory.appendingPathComponent("soul.md") }
-    /// What the Elfs know about the user: notes and a memory of past
-    /// conversations. Only the main Elf has one; side Elfs read the main
-    /// Elf's (`mainElfHomeBesideThis`). Called profile.md before 0.0.2.
+    /// What this Elf knows about the user: notes and a memory of past
+    /// conversations. Every Elf keeps its own. Called profile.md before 0.0.2.
     var userNotesURL: URL { directory.appendingPathComponent(Self.userNotesFileName) }
     static let userNotesFileName = "user.md"
     /// The Elf's soul and settings files, as UI text names them (always as arguments, never translated).
     static let soulFileName = "soul.md"
     static let configurationFileName = "elf.json"
     static let legacyUserNotesFileName = "profile.md"
-    /// The main Elf's home in the same Elfs folder (Elfs/main), whose
-    /// user.md every Elf shares.
-    var mainElfHomeBesideThis: ElfHome {
-        ElfHome(directory: directory.deletingLastPathComponent().appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true))
-    }
     var skillsDirectory: URL { directory.appendingPathComponent("skills", isDirectory: true) }
     var filesDirectory: URL { directory.appendingPathComponent("files", isDirectory: true) }
     /// This Mac's grants to the user's folders. Never exported.
@@ -149,8 +143,8 @@ nonisolated struct ElfHome: Equatable, Sendable {
     // MARK: Creating
 
     /// Makes the folders and starter files that don't exist yet; never
-    /// overwrites what's there. Side Elfs get no user.md
-    /// (`createsUserNotes: false`): they share the main Elf's.
+    /// overwrites what's there. `createsUserNotes: false` leaves user.md out
+    /// (a staged folder that gets one later).
     func createIfNeeded(configuration: ElfConfiguration = ElfConfiguration(), createsUserNotes: Bool = true) throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: skillsDirectory, withIntermediateDirectories: true)
@@ -186,52 +180,31 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// dropped into skills/ later (a README, say) isn't turned into a skill.
     var legacySkillsMigratedMarkerURL: URL { appDataDirectory.appendingPathComponent("legacy-skills-migrated") }
 
-    // MARK: A side Elf's own user.md from 0.1.0
+    // MARK: Notes moved in 0.2.0, and an imported Elf
 
-    /// Where a side Elf's own user.md goes, so the notes it took in 0.1.0
-    /// (before side Elfs shared the main Elf's) can be seen and used again.
-    static let sideElfOwnNotesPath = "files/notes-about-you.md"
-
-    /// Ends the move of a side Elf's own user.md, so it is done once and an
-    /// Undo of it stays undone. Its text is the path moved to, empty when
-    /// nothing was moved. Under `.elfhub/`, so it is never exported.
+    /// Marks where 0.2.0 moved the own user.md of an Elf other than the main
+    /// one (when every Elf shared the main Elf's), into its files; its text
+    /// is the path moved to, empty when nothing was moved. Under `.elfhub/`,
+    /// so it is never exported. Only read now: the move is no longer made.
     var sideElfUserNotesMovedMarkerURL: URL { appDataDirectory.appendingPathComponent("side-elf-user-notes-moved") }
 
-    enum OwnUserNotesFileState {
-        case missing
-        /// Every line blank or a heading: the starter text every 0.1.0 Elf got.
-        case holdsNoNotes
-        /// Anything else, including a file that can't be read as text.
-        case holdsNotes
+    /// Marks an Elf that came from a .elf file: its soul and skills are someone else's text, so its schedules need
+    /// outright words, and it never got a copy of the main Elf's notes about the user. Under `.elfhub/`, per Mac,
+    /// never exported.
+    var importedFromElfFileMarkerURL: URL { appDataDirectory.appendingPathComponent("imported-from-elf-file") }
+
+    /// Whether this Elf has a user.md of its own (even one that can't be read), so nothing is ever written over it.
+    var hasOwnUserNotesFile: Bool {
+        (try? FileManager.default.attributesOfItem(atPath: userNotesURL.path)) != nil
     }
 
-    func ownUserNotesFileState() -> OwnUserNotesFileState {
-        guard FileManager.default.fileExists(atPath: userNotesURL.path) else { return .missing }
-        guard let userNotesText = try? String(contentsOf: userNotesURL, encoding: .utf8) else { return .holdsNotes }
-        let everyLineIsBlankOrAHeading = userNotesText.split(separator: "\n", omittingEmptySubsequences: false).allSatisfy { line in
-            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
-            return trimmedLine.isEmpty || trimmedLine.hasPrefix("#")
-        }
-        return everyLineIsBlankOrAHeading ? .holdsNoNotes : .holdsNotes
+    var wasImportedFromElfFile: Bool {
+        FileManager.default.fileExists(atPath: importedFromElfFileMarkerURL.path)
     }
 
-    /// `files/notes-about-you.md`, else the first free of `-2` … `-99`. An
-    /// existing file (even a dangling link) is never overwritten or merged.
-    func firstFreePathForSideElfNotes() -> String? {
-        let baseName = (Self.sideElfOwnNotesPath as NSString).deletingPathExtension
-        let candidatePaths = [Self.sideElfOwnNotesPath] + (2...99).map { "\(baseName)-\($0).md" }
-        return candidatePaths.first { candidatePath in
-            (try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(candidatePath).path)) == nil
-        }
-    }
-
-    func removeOwnUserNotesFile() throws {
-        try FileManager.default.removeItem(at: userNotesURL)
-    }
-
-    func writeSideElfUserNotesMovedMarker(movedToPath: String?) throws {
+    func markAsImportedFromElfFile() throws {
         try FileManager.default.createDirectory(at: appDataDirectory, withIntermediateDirectories: true)
-        try Data((movedToPath ?? "").utf8).write(to: sideElfUserNotesMovedMarkerURL, options: .atomic)
+        try Data().write(to: importedFromElfFileMarkerURL, options: .atomic)
     }
 
     /// The path the notes were moved to, only while a file is still there

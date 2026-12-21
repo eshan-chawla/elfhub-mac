@@ -9,8 +9,8 @@
 //    soul.md       instructions it follows forever (the user writes it; the
 //                  elf can only suggest changes)
 //    skills/<slug>/SKILL.md  working knowledge, one folder per skill (ElfSkill)
-//    user.md       (main only) what the Elfs know about the user and a memory of
-//                  past chats; every side Elf reads the main Elf's copy
+//    user.md       what this Elf knows about the user and a memory of past
+//                  chats (every Elf keeps its own)
 //    files/        its own working files
 //    .elfhub/local-settings.json  which of this Mac's models and voices it
 //                  uses (ElfLocalSettings; per Mac, never exported)
@@ -28,8 +28,11 @@ nonisolated struct Elf: Identifiable, Equatable, Sendable {
     let home: ElfHome
     var configuration: ElfConfiguration
 
-    /// The main Elf keeps user.md for every Elf; side Elfs only read it.
     var isMainElf: Bool { id == ElfManager.mainElfIdentifier }
+
+    /// An Elf that came from a .elf file (`ElfHome.wasImportedFromElfFile`): the safety rules that hold for someone
+    /// else's soul and skills key on this, never on being other than the main Elf.
+    var wasImportedFromElfFile: Bool { home.wasImportedFromElfFile }
 }
 
 // MARK: - elf.json
@@ -66,8 +69,8 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
         /// The Contacts and Messages tool groups (ContactsAndMessagesTools), the same way.
         var contactsEnabled: Bool?
         var messagesEnabled: Bool?
-        /// The tools of the connector servers the user added (ConnectorTools). nil: on for
-        /// the main Elf only (other Elfs start with it off); an imported Elf arrives with false.
+        /// The tools of the connector servers the user added (ConnectorTools). nil: on for every
+        /// Elf the user made (each call still asks on its card); an imported Elf arrives with false.
         var connectorsEnabled: Bool?
         /// The command tool (`run_command`, A3): runs command lines in the Elf's files folder or a folder the user
         /// granted for changes, each on the approval card unless an allowed pattern covers it. nil: off, for every Elf
@@ -126,8 +129,9 @@ nonisolated struct ElfConfiguration: Codable, Equatable, Sendable {
             messagesEnabled ?? true
         }
 
-        func isConnectorsEnabled(isMainElf: Bool) -> Bool {
-            connectorsEnabled ?? isMainElf
+        /// `elfWasImportedFromElfFile`: an imported Elf's switch stays off unless the user turned it on.
+        func isConnectorsEnabled(elfWasImportedFromElfFile: Bool) -> Bool {
+            connectorsEnabled ?? !elfWasImportedFromElfFile
         }
 
         var isCommandsEnabled: Bool {

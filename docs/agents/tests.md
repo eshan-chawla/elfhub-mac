@@ -246,8 +246,8 @@ One entry per test file, with what it covers.
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test
-  rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
-  starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
+  rosters never move siblings; another Elf's own user.md and the main Elf's stay where they are, an existing notes-about-you.md
+  untouched)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
   load, Fraunces axes and display sizes, Fraunces only for Latin-script languages (Hindi and other scripts get the system font; Fraunces
   has the Spanish letters and no Devanagari), the literal mono's ligatures off, avatar initials and fills, older elf.json without an avatar
@@ -319,9 +319,11 @@ One entry per test file, with what it covers.
 - `ServiceAccountKeyCheckTests` (Check key: OpenRouter checked with its key request, the key only in a header, ElevenLabs 401
   `missing_permissions` named as speech-only, Gemini 400 `API_KEY_INVALID` as refused, an unreadable success never "works"; stubbed answers;
   `ServiceAccountModelListKeyCheckTests`, same file: model-list services through the one stubbed request, HTML or `{}` never "works")
-- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file
-  tools or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's
-  export carries it, imports leave it out)
+- `ElfUserNotesTests` (every Elf has its own user.md and reads only its own, in its prompt and with read_file (any case); no Elf's
+  file tools or tag write it in any spelling (refusal text, rename onto it); remember changes only the answering Elf's notes, through
+  its change log; only the main Elf's export carries it, an import starts from the starter and is marked imported; the main Elf's
+  notes copied once to each Elf that read them (not imported ones or ones with their own, source comments left out, through the
+  change log, never again); a roster load no longer moves an Elf's notes)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
@@ -643,26 +645,25 @@ One entry per test file, with what it covers.
   a running row offers Tell it…; review fixes: words told with a web mark mark the next page section, "tell the task: …" passes
   after a page was read while a question about the task doesn't, and tell_task keeps the user's message beside the Elf's wording
   and the worker reads that message, fenced after outside content)
-- `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster; the user-words gate's table: in a chat that only read outside content earlier,
-  "send it to Juniper", "do the same for Porto", "research hotels in Porto" and "search for flights" assign, "yes", "tell me more" and
-  "sure, go ahead" are refused with the say-it-in-your-own-words text; after this turn read something only an outright ask (search,
-  compare and plan included) does; an instruction adding a host or email the user didn't write is refused; a side Elf's own name
-  doesn't unlock its hand-off; a chat that read the web passes `.web`; a report's marks; an answer carrying the chat's mark; a refused
-  task tag's line in the reply in plain words (an unknown Elf, an address, a second task); one hand-off per Elf per turn (the same call
-  returns its task, other work joins it while queued or fails back, a tool-only round then reworded fed back); no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored
-  on the task with the chat's mark; a side Elf's `start_background_task` (itself only, once per turn, the user-words gate); a research
-  request to the main Elf or a side Elf handed off in one model round with the role's tools and no web; `continue_task` by short id
-  (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an unknown id ("use list_tasks"), a
-  waiting task or a repair refused (before the user-words gate, so even a turn that read a file is told why), the user-words gate and
-  the Elf's background model for a continue, once per turn, a continue counting as that Elf's hand-off, and continuing another of its
-  sessions in that turn refused; words that ask after work ("how's the task going?", "why did the page say that?") refused against an
-  injected "task: delete…" instruction, in a marked chat and after this turn read something (where "tell me more", "get it done" and
-  "check how the task is going" are refused too, and an outright ask must also name the Elf or share a word of the work); a marked
-  session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report ("add two more sources to
-  that") continuing that session, not when a tool read more, for new work, or with two reports; an outside title named in
-  continue_task's chat note only in its own chat; a hands-free yes never gives a task the screen (nor answers a question parked with
-  an unused screen grant), held-key words still do, and it still answers a plain question)
+- `ElfTaskToolTests` (start_background_task hands work to a background copy of the Elf answering (no Elf parameter, no assign_task
+  anywhere), no double start on restart, check/answer/cancel by short id, every Elf answering has the task tools and workers none, no
+  Elf lists, checks, answers, tells, continues or cancels another's session, the status block lists only the Elf's own sessions,
+  task tags ([BACKGROUND_TASK:…]; the retired [ASSIGN_TASK:…] only stripped); the user-words gate's table: in a chat that only read
+  outside content earlier, "do it yourself", "do the same for Porto", "research hotels in Porto" and "search for flights" start it,
+  "yes", "tell me more", "sure, go ahead" and naming another Elf are refused with the say-it-in-your-own-words text; after this turn
+  read something only an outright ask (search, compare and plan included) does; an instruction adding a host or email the user didn't
+  write is refused; an Elf's own name doesn't unlock its hand-off; a chat that read the web passes `.web`; a report's marks; an answer
+  carrying the chat's mark; a refused task tag's line in the reply in plain words (an address, a second task, no instruction); one
+  hand-off per Elf per turn (the same call returns its task, other work joins it while queued or fails back, a tool-only round then
+  reworded fed back); no background model or a spend limit refuses; the hand-off's last 3 exchanges cut to 4,000 characters, stored on
+  the task with the chat's mark; a research request to the main Elf or another Elf handed off in one model round with its tools and no
+  web; `continue_task` by short id (follow-up with the user's own words, new context, the chat that gets the report, not fed back), an
+  unknown id ("use list_tasks"), a waiting task or a repair refused (before the user-words gate, so even a turn that read a file is
+  told why), the user-words gate and the Elf's background model for a continue, once per turn, a continue counting as that Elf's
+  hand-off, and continuing another of its sessions in that turn refused; words that ask after work ("how's the task going?", "why did
+  the page say that?") refused against an injected "task: delete…" instruction, in a marked chat and after this turn read something;
+  a marked session from another chat not gating "do the same for Porto"; a follow-up right after an unspoken report continues that
+  session)
 - `ElfTaskReportingTests` (when to report, budget line, run lines (a follow-up between runs), status block (a question with its task's title), the roster row
   preferring a task waiting on the user (`taskToShowOnTheRoster`), chat search, classifier shortcuts (including schedule
   requests staying in the foreground and requests needing the web going to the background, but not "my …", an app (a known one after in/with only typed with a capital) or "how do I"; titles with quotes escaped) and lenient reading;

@@ -251,8 +251,7 @@ struct RecallConversationToolTests {
         defer { fixture.cleanUp() }
         let configuration = fixture.elfManager.mainElf.configuration
         let recallTool = fixture.recallTool
-        #expect(recallTool.isAvailable(for: .mainForeground, configuration: configuration))
-        #expect(recallTool.isAvailable(for: .sideElfForeground, configuration: configuration))
+        #expect(recallTool.isAvailable(for: .foreground, configuration: configuration))
         #expect(!recallTool.isAvailable(for: .backgroundWorker(taskInstruction: "look up porto"), configuration: configuration))
         #expect(!ElfToolsThatOnlyRead.mayChangeSomething(toolName: RecallConversationTool.toolName, argumentsJSON: #"{"words": "porto"}"#))
     }

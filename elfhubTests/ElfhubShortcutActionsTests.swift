@@ -158,7 +158,7 @@ private struct ContextRecordingTool: ElfTool {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let scheduleTool = ScheduleTool(
-            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, elfWasImportedFromElfFile: false,
             companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
         )
         let userWords = "every day at 9, have a look at my notes folder and sum it up"
@@ -267,7 +267,7 @@ private struct ContextRecordingTool: ElfTool {
         let shortcutText = "every day at 9, remind me to call Sam"
         let shortcutTask = ElfTask(elfIdentifier: ElfManager.mainElfIdentifier, instruction: shortcutText, instructionCameFromAShortcut: true)
         let scheduleTool = ScheduleTool(
-            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, elfWasImportedFromElfFile: false,
             companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
         )
         let shortcutContext = ElfToolContext(
@@ -409,7 +409,7 @@ private struct ContextRecordingTool: ElfTool {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let scheduleTool = ScheduleTool(
-            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, isForMainElf: true,
+            scheduleRunner: fixture.elfScheduleRunner, elfManager: fixture.elfManager, elfWasImportedFromElfFile: false,
             companionEventBus: CompanionEventBus(), now: { Date() }, timeZone: { .current }
         )
         let creatingContext = ElfToolContext(

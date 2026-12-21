@@ -296,7 +296,7 @@ struct ElfCommandToolTests {
         let runner = CommandFixture.makeRunner(parentEnvironment: [:])
         #expect(ElfCommandTools.tools(gate: approvalFixture.gate, runner: runner, elf: approvalFixture.juniper).isEmpty)
         let tool = RunCommandTool(gate: approvalFixture.gate, runner: runner)
-        #expect(!tool.isAvailable(for: .mainForeground, configuration: approvalFixture.juniper.configuration))
+        #expect(!tool.isAvailable(for: .foreground, configuration: approvalFixture.juniper.configuration))
         #expect(!tool.isAvailable(for: .backgroundWorker(taskInstruction: "x"), configuration: approvalFixture.juniper.configuration))
 
         try ElfEditor(elfIdentifier: "juniper", elfManager: approvalFixture.elfManager).updateCapabilities { $0.commandsEnabled = true }

@@ -1519,23 +1519,6 @@
         }
       }
     },
-    "%@ already has a task from this message. Ask for both together." : {
-      "comment" : "Reason a background hand-off was refused: the named Elf already took a task this turn.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ya tiene una tarea de este mensaje. Pide las dos cosas juntas."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ को इस मैसेज से पहले ही एक टास्क मिल चुका है। दोनों एक साथ माँगें।"
-          }
-        }
-      }
-    },
     "%@ and %@" : {
       "comment" : "Joins browser names: the earlier names, comma-separated, and the last one.",
       "localizations" : {
@@ -20585,19 +20568,19 @@
         }
       }
     },
-    "I couldn't tell who should do it or what to do." : {
-      "comment" : "Reason a background hand-off was refused: no Elf or instruction.",
+    "I couldn't tell what to do." : {
+      "comment" : "Reason a background hand-off was refused: no instruction.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No supe quién debía hacerlo ni qué hacer."
+            "value" : "No supe qué hacer."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "समझ नहीं आया कि यह कौन करे या क्या करना है।"
+            "value" : "समझ नहीं आया कि क्या करना है।"
           }
         }
       }
@@ -40921,29 +40904,6 @@
         }
       }
     },
-    "This Elf reads %@'s notes about you, the same ones every Elf shares. Only %@ writes them; see and edit them on %@'s page. They're never part of this Elf's export." : {
-      "comment" : "Shown by SharedUserNotesNotice in ElfHubViews.swift.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "This Elf reads %1$@'s notes about you, the same ones every Elf shares. Only %2$@ writes them; see and edit them on %3$@'s page. They're never part of this Elf's export."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Elf lee las notas de %1$@ sobre ti, las mismas que comparten todos los Elfs. Solo %2$@ las escribe; puedes verlas y editarlas en la página de %3$@. Nunca se incluyen al exportar este Elf."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "यह Elf आपके बारे में %1$@ के नोट्स पढ़ता है, वही जो हर Elf साझा करता है। इन्हें सिर्फ़ %2$@ लिखता है; इन्हें %3$@ के पेज पर देखें और बदलें। ये कभी इस Elf के एक्सपोर्ट में शामिल नहीं होते।"
-          }
-        }
-      }
-    },
     "This Elf's %@ couldn't be read, so nothing was saved over it. Fix the file (Show in Finder) or move it away, then try again." : {
       "comment" : "Error saving an Elf when its elf.json file is broken. File names in the arguments (elf.json) are filled in by the app: never translated.",
       "localizations" : {
@@ -45940,23 +45900,6 @@
         }
       }
     },
-    "What it knows about you" : {
-      "comment" : "Elf page: section heading.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que sabe de ti"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "यह आपके बारे में क्या जानता है"
-          }
-        }
-      }
-    },
     "What it remembers" : {
       "comment" : "Developer mode › What's new: section title.",
       "localizations" : {
@@ -46072,6 +46015,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "यह Elf किसलिए है (वैकल्पिक)"
+          }
+        }
+      }
+    },
+    "What this Elf knows about you" : {
+      "comment" : "Elf settings: title of the user.md editor.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que este Elf sabe de ti"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह Elf आपके बारे में क्या जानता है"
           }
         }
       }
@@ -46208,23 +46168,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "मॉडल के अलावा आपके Elfs क्या कर सकते हैं: आपकी स्क्रीन पर काम करना, वेब पर सर्च करना, और वेब व आपके फ़ोल्डर इस्तेमाल करना। आप जो भी चुनें, वे जो पेज खोलते हैं वे यही Mac लाता है।"
-          }
-        }
-      }
-    },
-    "What your Elfs know about you" : {
-      "comment" : "Main Elf settings: title of the user.md editor.",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que tus Elfs saben de ti"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपके Elfs आपके बारे में क्या जानते हैं"
           }
         }
       }
@@ -48727,19 +48670,19 @@
         }
       }
     },
-    "Your personal preferences and what you've talked about, as your main Elf noted them. Every Elf reads these notes; only your main Elf writes them. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do." : {
-      "comment" : "Main Elf settings: explanation of the user.md editor.",
+    "Your preferences and what you've talked about, as this Elf noted them. Only this Elf reads and writes these notes. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do." : {
+      "comment" : "Elf settings: explanation of the user.md editor.",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus preferencias personales y de lo que habéis hablado, tal como las anotó tu Elf principal. Todos los Elfs leen estas notas; solo tu Elf principal las escribe. Edita o borra lo que quieras. Al exportar tu Elf principal se incluyen, salvo que las dejes fuera; al exportar otros Elfs, nunca."
+            "value" : "Tus preferencias y de lo que habéis hablado, tal como las anotó este Elf. Solo este Elf lee y escribe estas notas. Edita o borra lo que quieras. Al exportar tu Elf principal se incluyen, salvo que las dejes fuera; al exportar otros Elfs, nunca."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपकी निजी पसंद और आपने किस बारे में बात की है, जैसा आपके मुख्य Elf ने नोट किया। हर Elf ये नोट्स पढ़ता है; इन्हें सिर्फ़ आपका मुख्य Elf लिखता है। कुछ भी बदलें या मिटाएँ। आपके मुख्य Elf के एक्सपोर्ट में ये शामिल होते हैं, जब तक आप इन्हें बाहर न रखें; दूसरे Elfs के एक्सपोर्ट में कभी नहीं।"
+            "value" : "आपकी पसंद और आपने किस बारे में बात की है, जैसा इस Elf ने नोट किया। ये नोट्स सिर्फ़ यही Elf पढ़ता और लिखता है। कुछ भी बदलें या मिटाएँ। आपके मुख्य Elf के एक्सपोर्ट में ये शामिल होते हैं, जब तक आप इन्हें बाहर न रखें; दूसरे Elfs के एक्सपोर्ट में कभी नहीं।"
           }
         }
       }

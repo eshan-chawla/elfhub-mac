@@ -306,7 +306,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     var usedResources: Set<ElfOutsideResource>
     /// What the task has read that could steer it, kept across runs.
     var influencedBy: Set<ElfChangeLogEntry.Influence>
-    /// True when the main Elf handed this out (assign_task); false when the
+    /// True when the main Elf handed this out (start_background_task); false when the
     /// user asked a side Elf directly. The main Elf's page lists these.
     var wasAssignedByMainElf: Bool
     /// What each run with the user's screen had the screen agent do, one
@@ -341,7 +341,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     var outputTokensAtLastContinuation: Int
     /// The user's "Include Messages" tick for this one task: only then does a
     /// run have find_messages. Set only by the user's own hand (the Scheduled
-    /// card's form, or the Work tab's Continue); an Elf's assign_task or
+    /// card's form, or the Work tab's Continue); an Elf's start_background_task or
     /// continue_task can't set it, and a continue that isn't the user's clears it.
     var includesMessages: Bool
     /// The template of the schedule that queued it (the Morning brief), kept

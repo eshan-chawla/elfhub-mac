@@ -162,8 +162,8 @@ enum ElfImporter {
             let firstPathComponent = String(elfFile.path.split(separator: "/").first ?? "")
             // A file from 0.0.1 carries the user notes as profile.md.
             let installedPath = elfFile.path == ElfHome.legacyUserNotesFileName ? ElfHome.userNotesFileName : elfFile.path
-            // An imported Elf is a side Elf: it shares the main Elf's notes
-            // about the user, so notes about whoever made the file stay out.
+            // Notes about whoever made the file stay out: an imported Elf starts
+            // its own notes about this user afresh.
             if firstPathComponent == ElfHome.userNotesFileName || firstPathComponent == ElfHome.legacyUserNotesFileName { continue }
             guard ElfImportValidator.elfFolderTopLevelNames.contains(firstPathComponent),
                   let destinationURL = try? stagingHome.resolvedURLForElfTool(installedPath, access: .read) else { continue }
@@ -197,8 +197,10 @@ enum ElfImporter {
         // Calendar, Reminders, Contacts and Messages start off, until the user switches them on.
         importedConfiguration.capabilities = Self.capabilitiesForImportedElf
         try stagingHome.writeConfiguration(importedConfiguration)
-        try stagingHome.createIfNeeded(configuration: importedConfiguration, createsUserNotes: false)
+        try stagingHome.createIfNeeded(configuration: importedConfiguration)
         try stagingHome.writeLocalSettings(ElfLocalSettings(languageModelConfigurationIdentifier: importPreview.matchingConfigurationIdentifier))
+        // Someone else's soul and skills: its schedules need outright words, and it never gets the main Elf's notes.
+        try stagingHome.markAsImportedFromElfFile()
 
         let elfsDirectory = elfManager.mainElf.home.directory.deletingLastPathComponent()
         let elfsFolderItemNames = (try? fileManager.contentsOfDirectory(atPath: elfsDirectory.path)) ?? []

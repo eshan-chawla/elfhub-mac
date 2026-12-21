@@ -624,7 +624,7 @@ struct ElfTests {
             guidanceEncoding: .nativeTools,
             handsScreenWorkToScreenAgent: false
         )
-        #expect(systemPrompt.hasPrefix("you're elf, the user's main Elf"))
+        #expect(systemPrompt.hasPrefix("you're elf, one of the user's Elfs"))
         #expect(systemPrompt.contains("all lowercase, casual, warm. no emojis."))
         #expect(systemPrompt.contains("never say \"simply\" or \"just\"."))
         #expect(systemPrompt.contains(ElfPromptContext.screenContentSafetyRule))
@@ -653,7 +653,7 @@ struct ElfTests {
             handsScreenWorkToScreenAgent: false,
             elfPromptContext: elfPromptContext
         )
-        #expect(systemPrompt.hasPrefix("you're Pip, the user's main Elf"))
+        #expect(systemPrompt.hasPrefix("you're Pip, one of the user's Elfs"))
         #expect(systemPrompt.contains("always answer like a pirate."))
         #expect(!systemPrompt.contains("all lowercase, casual, warm"))
         #expect(systemPrompt.contains("- prefers metric units"))

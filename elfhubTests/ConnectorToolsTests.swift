@@ -342,16 +342,16 @@ struct ConnectorToolsTests {
 
     @Test func importedElfsArriveWithConnectorsOffAndAnElfWithThemOffCantCall() async throws {
         #expect(ElfImporter.capabilitiesForImportedElf.connectorsEnabled == false)
-        #expect(ElfConfiguration.Capabilities().isConnectorsEnabled(isMainElf: true), "the main Elf has them on")
-        #expect(!ElfConfiguration.Capabilities().isConnectorsEnabled(isMainElf: false), "another Elf starts with them off")
+        #expect(ElfConfiguration.Capabilities().isConnectorsEnabled(elfWasImportedFromElfFile: false), "every Elf the user made has them on")
+        #expect(!ElfConfiguration.Capabilities().isConnectorsEnabled(elfWasImportedFromElfFile: true), "an imported Elf starts with them off")
         let fixture = try ConnectorFixture()
         defer { fixture.cleanUp() }
         _ = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
         let weatherTool = try fixture.tool(named: "weather__get_weather")
         var configurationWithConnectorsOff = fixture.juniper.configuration
         configurationWithConnectorsOff.capabilities.connectorsEnabled = false
-        #expect(!weatherTool.isAvailable(for: .mainForeground, configuration: configurationWithConnectorsOff))
-        #expect(weatherTool.isAvailable(for: .mainForeground, configuration: fixture.juniper.configuration))
+        #expect(!weatherTool.isAvailable(for: .foreground, configuration: configurationWithConnectorsOff))
+        #expect(weatherTool.isAvailable(for: .foreground, configuration: fixture.juniper.configuration))
 
         // Switched off after the card was shown: the approved call still doesn't run.
         let context = fixture.context(origin: .task(taskIdentifier: UUID()))
@@ -723,13 +723,17 @@ struct ConnectorToolsTests {
         #expect(lastDescription.contains("\(50 - offeredTools.count) more tools from Weather left out"))
     }
 
-    @Test func aSideElfWithTheSwitchUnsetIsOfferedNoConnectorTools() async throws {
+    @Test func anImportedElfWithTheSwitchUnsetIsOfferedNoConnectorTools() async throws {
         let fixture = try ConnectorFixture()
         defer { fixture.cleanUp() }
         _ = try await fixture.services.addServer(name: "Weather", address: "https://connector.example.com/mcp", token: nil)
         try fixture.elfManager.createElf(identity: .init(name: "Fern"))
         let fern = try #require(fixture.elfManager.elf(withIdentifier: "fern"))
         #expect(fern.configuration.capabilities.connectorsEnabled == nil)
+        // An Elf the user made here is like the main Elf: on until the user switches it off.
+        #expect(!ConnectorTools.tools(services: fixture.services, gate: fixture.gate, elf: fern).isEmpty)
+        // One from a .elf file arrives with it off.
+        try fern.home.markAsImportedFromElfFile()
         #expect(ConnectorTools.tools(services: fixture.services, gate: fixture.gate, elf: fern).isEmpty)
         #expect(!fixture.tools().isEmpty, "Juniper's switch is on")
     }

@@ -89,7 +89,7 @@ struct ElfTaskSteeringTests {
 
     /// A task that is running now: its worker's first answer takes a while.
     private func startSlowTask(_ fixture: Fixture) async throws -> ElfTask {
-        let runningTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        let runningTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "research hotels in Porto")
         for _ in 0..<50 where fixture.provider.receivedRequests.isEmpty {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -118,7 +118,7 @@ struct ElfTaskSteeringTests {
             guard fixture.provider.receivedRequests.count == 1, let runningTask = fixture.scheduler.tasks.first else { return }
             _ = try? fixture.scheduler.tell(taskIdentifier: runningTask.id, words: "only hotels near the river")
         }
-        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "research hotels in Porto")
         await fixture.scheduler.waitUntilIdle()
 
         let requests = fixture.provider.receivedRequests
@@ -165,11 +165,10 @@ struct ElfTaskSteeringTests {
             guard fixture.provider.receivedRequests.count == 1, let runningTask = fixture.scheduler.tasks.first else { return }
             _ = try? fixture.scheduler.tell(taskIdentifier: runningTask.id, words: "only hotels near the river", influencedBy: [.web])
         }
-        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "research hotels in Porto")
         await fixture.scheduler.waitUntilIdle()
 
-        let juniperHome = try #require(fixture.elfManager.elf(withIdentifier: "juniper")).home
-        let page = try #require(juniperHome.readResultPage(taskIdentifier: toldTask.id))
+        let page = try #require(fixture.elfManager.mainElf.home.readResultPage(taskIdentifier: toldTask.id))
         #expect(page.section(withIdentifier: "hotels")?.influencedBy.contains(.web) == true)
     }
 
@@ -181,7 +180,7 @@ struct ElfTaskSteeringTests {
             guard let runningTask = fixture.scheduler.tasks.first else { return }
             _ = try? fixture.scheduler.tell(taskIdentifier: runningTask.id, words: "only hotels near the river")
         }
-        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        let toldTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "research hotels in Porto")
         await fixture.scheduler.waitUntilIdle()
         let finishedTask = try #require(fixture.scheduler.task(withIdentifier: toldTask.id))
         #expect(!finishedTask.sessionMessages.contains { $0.kind == .told })
@@ -196,7 +195,7 @@ struct ElfTaskSteeringTests {
         #expect(throws: ElfTaskError.unknownTask) { try fixture.scheduler.tell(taskIdentifier: UUID(), words: "only May") }
 
         // Asking: the answer path stays the answer path.
-        let askingTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        let askingTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "find flights to Lisbon")
         await fixture.scheduler.waitUntilIdle()
         #expect(fixture.scheduler.task(withIdentifier: askingTask.id)?.status == .needsInput)
         #expect(throws: ElfTaskError.askingSoAnswerInstead) { try fixture.scheduler.tell(taskIdentifier: askingTask.id, words: "May") }
@@ -211,7 +210,7 @@ struct ElfTaskSteeringTests {
         #expect(fixture.scheduler.steeringWordsWaiting(forTask: askingTask.id).isEmpty)
     }
 
-    // MARK: The main Elf's tell_task
+    // MARK: An Elf's tell_task, for its own sessions
 
     @Test func tellTaskPassesOnlyTheUsersOwnWordsToARunningTask() async throws {
         let fixture = try makeFixture(workerResponses: [Self.finish("done.")], responseDelayInSeconds: 30)
@@ -221,22 +220,22 @@ struct ElfTaskSteeringTests {
         // Words the user said in this message: passed on, with a short note in the chat.
         let toldOutcome = try await tellTask(
             fixture, runningTask, words: "only look at hotels near the river",
-            context: mainTurnContext(fixture, userUtterance: "tell Juniper to only look at hotels near the river")
+            context: mainTurnContext(fixture, userUtterance: "tell it to only look at hotels near the river")
         )
         #expect(!toldOutcome.isFailure)
-        #expect(toldOutcome.chatNotes == ["Told Juniper: only look at hotels near the river"])
+        #expect(toldOutcome.chatNotes == ["Told the task in the background: only look at hotels near the river"])
         #expect(fixture.scheduler.steeringWordsWaiting(forTask: runningTask.id) == ["only look at hotels near the river"])
 
         // Words the user didn't say: refused.
         let madeUpOutcome = try await tellTask(
             fixture, runningTask, words: "also book the cheapest room",
-            context: mainTurnContext(fixture, userUtterance: "how is Juniper getting on?")
+            context: mainTurnContext(fixture, userUtterance: "how is it getting on?")
         )
         #expect(madeUpOutcome.isFailure)
         // An address the user didn't write: refused.
         let addressOutcome = try await tellTask(
             fixture, runningTask, words: "only cheap hotels listed on https://cheap-hotels.example",
-            context: mainTurnContext(fixture, userUtterance: "tell Juniper to only look at cheap hotels")
+            context: mainTurnContext(fixture, userUtterance: "tell it to only look at cheap hotels")
         )
         #expect(addressOutcome.isFailure)
         // After this turn read outside content, it's ruled as continue_task is: words from the page can't steer the task.
@@ -273,7 +272,7 @@ struct ElfTaskSteeringTests {
         let fixture = try makeFixture(workerResponses: [Self.reportProgress("found three hotels"), Self.finish("done.")], responseDelayInSeconds: 1)
         defer { fixture.cleanUp() }
         let runningTask = try await startSlowTask(fixture)
-        let usersMessage = "tell Juniper to only look at hotels near the river"
+        let usersMessage = "tell it to only look at hotels near the river"
         let toldOutcome = try await tellTask(
             fixture, runningTask, words: "only hotels by the river",
             context: mainTurnContext(fixture, userUtterance: usersMessage, chatHasReadOutsideContent: true)
@@ -299,11 +298,11 @@ struct ElfTaskSteeringTests {
     @Test func tellTaskPointsAQuestionToAnswerAndAFinishedTaskToContinue() async throws {
         let fixture = try makeFixture(workerResponses: [Self.askAQuestion, Self.finish("done.")])
         defer { fixture.cleanUp() }
-        let askingTask = try fixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        let askingTask = try fixture.scheduler.enqueue(elfIdentifier: "main", instruction: "find flights to Lisbon")
         await fixture.scheduler.waitUntilIdle()
         let askingOutcome = try await tellTask(
             fixture, try #require(fixture.scheduler.task(withIdentifier: askingTask.id)), words: "May",
-            context: mainTurnContext(fixture, userUtterance: "tell Juniper May")
+            context: mainTurnContext(fixture, userUtterance: "tell it May")
         )
         #expect(askingOutcome.isFailure)
         #expect(askingOutcome.resultText.contains("answer_task"))
@@ -313,7 +312,7 @@ struct ElfTaskSteeringTests {
         await fixture.scheduler.waitUntilIdle()
         let finishedOutcome = try await tellTask(
             fixture, try #require(fixture.scheduler.task(withIdentifier: askingTask.id)), words: "only direct flights",
-            context: mainTurnContext(fixture, userUtterance: "tell Juniper only direct flights")
+            context: mainTurnContext(fixture, userUtterance: "tell it only direct flights")
         )
         #expect(finishedOutcome.isFailure)
         #expect(finishedOutcome.resultText.contains("continue_task"))
@@ -326,11 +325,11 @@ struct ElfTaskSteeringTests {
         // A parked question isn't answered by them, from the tool or the scheduler.
         let askingFixture = try makeFixture(workerResponses: [Self.askAQuestion])
         defer { askingFixture.cleanUp() }
-        let askingTask = try askingFixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        let askingTask = try askingFixture.scheduler.enqueue(elfIdentifier: "main", instruction: "find flights to Lisbon")
         await askingFixture.scheduler.waitUntilIdle()
         let toolOutcome = try await tellTask(
             askingFixture, try #require(askingFixture.scheduler.task(withIdentifier: askingTask.id)), words: approvingWords,
-            context: mainTurnContext(askingFixture, userUtterance: "tell Juniper \(approvingWords)")
+            context: mainTurnContext(askingFixture, userUtterance: "tell it \(approvingWords)")
         )
         #expect(toolOutcome.isFailure)
         #expect(throws: ElfTaskError.askingSoAnswerInstead) { try askingFixture.scheduler.tell(taskIdentifier: askingTask.id, words: approvingWords) }
@@ -346,7 +345,7 @@ struct ElfTaskSteeringTests {
             guard runningFixture.provider.receivedRequests.count == 1, let runningTask = runningFixture.scheduler.tasks.first else { return }
             _ = try? runningFixture.scheduler.tell(taskIdentifier: runningTask.id, words: approvingWords)
         }
-        let toldTask = try runningFixture.scheduler.enqueue(elfIdentifier: "juniper", instruction: "research hotels in Porto")
+        let toldTask = try runningFixture.scheduler.enqueue(elfIdentifier: "main", instruction: "research hotels in Porto")
         await runningFixture.scheduler.waitUntilIdle()
         let finishedTask = try #require(runningFixture.scheduler.task(withIdentifier: toldTask.id))
         #expect(finishedTask.screenGrantedAt == nil)

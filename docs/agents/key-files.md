@@ -85,8 +85,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainElfMemoryEditor` (writes additions with
   their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit; its
   `MainElfMemoryEditOutcome` tells a change from nothing to note and from no room).
-- **`MainElfMemoryTools.swift`** (~260 lines) — The main Elf's `remember` and `forget` tools (group memory, main Elf in the user's turn
-  only): `MainElfMemoryRequest` (whole-word remember and forget wording), `MainElfMemoryForgetting` (which list lines `about` matches,
+- **`MainElfMemoryTools.swift`** (~260 lines) — Every Elf's `remember` and `forget` tools (group memory, the Elf answering in the
+  user's turn only, on its own user.md): `MainElfMemoryRequest` (whole-word remember and forget wording), `MainElfMemoryForgetting` (which list lines `about` matches,
   at most 5) and the two tools, which write user.md through `ElfChangeLog` using the validator and editor above.
 - **`ErrorReporting.swift`** (~478 lines) — Error reports, pure: `ErrorReportSettings`, `ErrorReportEligibility` (which errors are offered,
   once-per-launch signature), `ErrorReportRedactor` (keys, tokens, secret fields, emails, names, home folders, addresses, phone and personal
@@ -252,6 +252,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and spend limits; marked turns as their question only; answer cleaned and capped at 4,000; saved only while nothing it was made from
   changed; a stale summary rebuilt; `saveUserEditedSummary`) and `ElfStreamFoldPlan` (the rules, without side effects). Wired by
   CompanionManager only outside the unit-test host.
+- **`MainElfNotesCopy.swift`** (~70 lines) — Once, at the switch to per-Elf notes (`sideElfsGotMainMemoryCopy`): each Elf that read
+  the main Elf's user.md (no user.md of its own, not imported from a .elf file) gets a copy of it, the keeper's source comments left
+  out, through its `ElfChangeLog`; the flag is set only when every copy was written. An unmarked Elf with its web saved off is taken
+  for an import from before imports were marked (`mayHaveBeenImportedBeforeImportsWereMarked`: marked, no copy). Called by
+  CompanionManager outside the test host.
 - **`SelectedElfStore.swift`** (~105 lines) — Which Elf the user is talking to, the one source every way in reads (typing,
   push-to-talk, hands-free, Services, a Shortcut with no Elf picked): `select` (refused with `.workIsRunning` while a turn or screen work
   runs, `.noSuchElf` off the roster), remembered under `selectedElfIdentifier`, back to the main Elf when the remembered or selected Elf is
@@ -835,14 +840,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   popover list, `ElfPageVersionsList`), Save as PDF, Show in Finder; the "Open in browser" bar).
 - **`ElfManager.swift`** (~285 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
-  Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
-- **`ElfPromptAssembler.swift`** (~380 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
-  manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
-  user's settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) →
-  hand-off rule (`foregroundHandOffRuleForMainElf` / `…WithItsWebOff` / `…ForSideElf` (+ `…WithItsWebOff`, `…WithoutTools`): answer
-  from what it knows, hand the web, several files or many steps to a background task, then stop; a worker with folders and the web,
-  `webOrFoldersRuleForWorkers`) → `writingRules` →
-  `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
+  Elfs go to the Trash; every new Elf gets a starter user.md), `ElfManagerError`, and an Elf's prompt (`promptContext(for:)`, its own
+  home, the main Elf's by default, read off the main actor).
+- **`ElfPromptAssembler.swift`** (~330 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: `.foreground`, any
+  Elf the user picked to talk to, and a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the
+  user's settings → its own notes about the user (its user.md) → skills index + bodies → own notes index (50) → hand-off rule
+  (`foregroundHandOffRule` / `…WithItsWebOff` (+ `followUpRule`), `…WithTaskTags`, `…WithoutTools`: answer from what it knows, hand
+  the web, several files or many steps to a background copy of itself with start_background_task, then stop; a worker with folders and
+  the web, `webOrFoldersRuleForWorkers`) → `writingRules` → `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a
+  home with `reading(home:role:)`).
 - **`ElfChangeLog.swift`** (~635 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
   granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
@@ -1199,20 +1205,19 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfEffectApprovalCardView.swift`** (~150 lines) — `ElfEffectApprovalCardView` (the card in the chat and on a parked task's row: plain
   words, the payload with hidden characters shown, Allow / Always allow with what it covers / Don't allow) and the Elf page's
   `ElfAlwaysAllowedSection` ("Stop allowing", reloaded on appear, on activation and on every change).
-- **`ElfTaskTools.swift`** (~875 lines) — The main elf's manager tools (main foreground only): `continue_task` (a finished session by
-  its id, with a follow-up: the same admission as assign_task, `admitHandOff`; unknown id → list_tasks; repairs and unfinished tasks
-  refused with the scheduler's words, before the user-words gate), `tell_task` (the user's own words to a running session, gated as
-  continue_task; `ElfTaskScheduler.tell`), `assign_task` (by name or alias, or
-  "yourself" for a background copy; one hand-off per Elf per turn: the same call again returns its task, other work joins it while
-  queued or fails back to the model; after this turn or the chat read a file, page or an elf's report it needs the user's own message
-  — naming the Elf or a word of the instruction, and after this turn's reading also an outright ask (a work word not among
-  `wordsThatCarryNoWork`), unless all it read is the report of the session continue_task continues; never an address the user didn't
-  write (`refusalUnlessTheUserAskedForBackgroundWork`, `TaskRequest`; `wordsThatCarryNoWork` leaves out words that ask after work,
-  such as task, status, page or screen); refused when the Elf has no
-  model for background work or it's at a spend limit, `backgroundWorkRefusal`; reports go to the chat it came from; takes the chat's
-  excerpt and marks, `handOff` → `HandOffOutcome`), a side elf's
-  `start_background_task` (`sideElfHandOffTool`: always itself, side foreground only, the same checks), `list_tasks`, `check_task` (both mark the turn file-influenced),
-  `cancel_task` and `answer_task` (short task ids; the answer must be in the user's words and carries the chat's mark).
+- **`ElfTaskTools.swift`** (~815 lines) — Every Elf's tools for its own background work while it answers the user (`.foreground`
+  only; workers have none): `start_background_task` (always a background copy of itself, never another Elf; one hand-off per Elf per
+  turn: the same call again returns its task, other work joins it while queued or fails back to the model; after this turn or the chat
+  read a file, page or an elf's report it needs the user's own message — "yourself" or a word of the instruction, and after this turn's
+  reading also an outright ask (a work word not among `wordsThatCarryNoWork`), unless all it read is the report of the session
+  continue_task continues; never an address the user didn't write (`refusalUnlessTheUserAskedForBackgroundWork`, `TaskRequest`;
+  `wordsThatCarryNoWork` leaves out words that ask after work, such as task, status, page or screen); refused when the Elf has no model
+  for background work or it's at a spend limit, `backgroundWorkRefusal`; reports go to the chat it came from; takes the chat's excerpt
+  and marks, `handOff` → `HandOffOutcome`), `continue_task` (a finished session by its id, with a follow-up: the same admission,
+  `admitHandOff`; repairs and unfinished tasks refused with the scheduler's words, before the user-words gate), `tell_task` (the user's
+  own words to a running session, gated as continue_task; `ElfTaskScheduler.tell`), `list_tasks`, `check_task` (both mark the turn
+  file-influenced), `cancel_task` and `answer_task` (short task ids; the answer must be in the user's words and carries the chat's
+  mark). Each finds only the answering Elf's own sessions (`ownTask`, `ownTasks`; another's id is "no task of yours").
 - **`ElfTaskReporting.swift`** (~480 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote

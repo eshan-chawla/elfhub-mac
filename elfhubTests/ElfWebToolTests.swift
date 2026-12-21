@@ -296,7 +296,7 @@ struct ElfWebToolTests {
             pageFetcher: FakeWebPageFetcher(), webSearchProvider: FakeWebSearchProvider(results: [])
         ))
         let configuration = toolContext.elf.configuration
-        for foregroundRole in [ElfPromptRole.mainForeground, .sideElfForeground] {
+        for foregroundRole in [ElfPromptRole.foreground] {
             let offeredToolNames = toolRegistry.toolDefinitions(for: foregroundRole, configuration: configuration).map(\.name)
             #expect(!offeredToolNames.contains("web_search"), "\(foregroundRole)")
             #expect(!offeredToolNames.contains("fetch_page"), "\(foregroundRole)")
@@ -329,11 +329,10 @@ struct ElfWebToolTests {
     @Test func outsideToolsHaveTheWebOnlyForBackgroundSessionsOfAnElfWithItOn() {
         #expect(CompanionManager.offersWebTools(role: .backgroundWorker(taskInstruction: "x"), isWebEnabled: true))
         #expect(!CompanionManager.offersWebTools(role: .backgroundWorker(taskInstruction: "x"), isWebEnabled: false))
-        #expect(!CompanionManager.offersWebTools(role: .mainForeground, isWebEnabled: true))
-        #expect(!CompanionManager.offersWebTools(role: .sideElfForeground, isWebEnabled: true))
+        #expect(!CompanionManager.offersWebTools(role: .foreground, isWebEnabled: true))
     }
 
-    @Test func aForegroundTurnsToolsHaveNoWebForTheMainElfOrASideElf() throws {
+    @Test func aForegroundTurnsToolsHaveNoWebForTheMainElfOrAnotherElf() throws {
         let (sideElfToolContext, cleanUp) = try makeToolContext()
         defer { cleanUp() }
         let sideElf = sideElfToolContext.elf
@@ -347,12 +346,12 @@ struct ElfWebToolTests {
             ElfToolRegistry(tools: CompanionTurnPipeline.elfToolsForTurn(
                 role: role,
                 elf: elf,
-                mainElfManagerTools: { [] },
+                backgroundTaskTools: { [] },
                 outsideTools: { toolElf, toolRole in CompanionManager.outsideTools(for: toolElf, role: toolRole, makeWebTools: { webTools }) },
                 foregroundOnlyTools: { _ in [] }
             ))
         }
-        for (foregroundRole, foregroundElf) in [(ElfPromptRole.mainForeground, mainElf), (.sideElfForeground, sideElf)] {
+        for (foregroundRole, foregroundElf) in [(ElfPromptRole.foreground, mainElf), (.foreground, sideElf)] {
             let foregroundRegistry = turnToolRegistry(role: foregroundRole, elf: foregroundElf)
             #expect(foregroundRegistry.tool(named: "web_search") == nil, "\(foregroundRole)")
             #expect(foregroundRegistry.tool(named: "fetch_page") == nil, "\(foregroundRole)")

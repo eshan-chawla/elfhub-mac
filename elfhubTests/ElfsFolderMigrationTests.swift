@@ -130,10 +130,9 @@ struct UserNotesRenameTests {
 
         let elfManager = ElfManager(elfsDirectory: elfsDirectory)
         let sideElf = try #require(elfManager.elf(withIdentifier: "juniper"))
-        // The renamed user.md is then moved into the Elf's files in the same roster load.
-        let movedNotesURL = sideElfDirectory.appendingPathComponent("files/notes-about-you.md")
-        #expect(try String(contentsOf: movedNotesURL, encoding: .utf8).contains("likes tea"))
-        #expect(!FileManager.default.fileExists(atPath: sideElf.home.userNotesURL.path))
+        // The renamed user.md stays the Elf's own notes: every Elf keeps its own now.
+        #expect(sideElf.home.readUserNotes().contains("likes tea"))
+        #expect(!FileManager.default.fileExists(atPath: sideElfDirectory.appendingPathComponent("files/notes-about-you.md").path))
         #expect(!FileManager.default.fileExists(atPath: sideElfDirectory.appendingPathComponent("profile.md").path))
     }
 
@@ -151,41 +150,18 @@ struct UserNotesRenameTests {
         return (elfsDirectory, sideElfDirectory)
     }
 
-    @Test func aSideElfsOwnNotesMoveOnceThroughTheChangeLogAndAnUndoSticks() throws {
-        let (elfsDirectory, _) = try makeSideElfFolder(userNotes: "# user\n\n## About you\n- likes tea\n")
-        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
-        let elfManager = ElfManager(elfsDirectory: elfsDirectory)
-        let sideElf = try #require(elfManager.elf(withIdentifier: "juniper"))
-        #expect(sideElf.home.pathOfMovedSideElfUserNotes() == "files/notes-about-you.md")
-        let changeLog = ElfChangeLog(home: sideElf.home)
-        let moveEntry = try #require(changeLog.entries().first)
-        #expect(moveEntry.operation == .rename)
-        #expect(moveEntry.path == "user.md" && moveEntry.renamedToPath == "files/notes-about-you.md")
-        #expect(moveEntry.origin == .hub)
-
-        try changeLog.undo(entryIdentifier: moveEntry.id, force: false)
-        elfManager.reloadRoster()
-        #expect(FileManager.default.fileExists(atPath: sideElf.home.userNotesURL.path), "an undone move is not done again")
-        #expect(sideElf.home.pathOfMovedSideElfUserNotes() == nil)
-    }
-
-    @Test func aSideElfsStarterOnlyNotesAreRemovedWithoutAChangeLogEntry() throws {
-        let (elfsDirectory, _) = try makeSideElfFolder(userNotes: ElfHome.starterUserNotes)
-        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
-        let sideElf = try #require(ElfManager(elfsDirectory: elfsDirectory).elf(withIdentifier: "juniper"))
-        #expect(!FileManager.default.fileExists(atPath: sideElf.home.userNotesURL.path))
-        #expect(ElfChangeLog(home: sideElf.home).entries().isEmpty)
-        #expect(sideElf.home.pathOfMovedSideElfUserNotes() == nil)
-        #expect(FileManager.default.fileExists(atPath: sideElf.home.sideElfUserNotesMovedMarkerURL.path))
-    }
-
-    @Test func anExistingNotesAboutYouFileIsNeverOverwritten() throws {
-        let (elfsDirectory, sideElfDirectory) = try makeSideElfFolder(userNotes: "- likes tea\n", existingNotesAboutYou: "my own file\n")
-        defer { try? FileManager.default.removeItem(at: elfsDirectory) }
-        let sideElf = try #require(ElfManager(elfsDirectory: elfsDirectory).elf(withIdentifier: "juniper"))
-        #expect(try String(contentsOf: sideElfDirectory.appendingPathComponent("files/notes-about-you.md"), encoding: .utf8) == "my own file\n")
-        #expect(try String(contentsOf: sideElfDirectory.appendingPathComponent("files/notes-about-you-2.md"), encoding: .utf8) == "- likes tea\n")
-        #expect(sideElf.home.pathOfMovedSideElfUserNotes() == "files/notes-about-you-2.md")
+    @Test func anotherElfsOwnNotesStayWhereTheyAre() throws {
+        for userNotes in ["# user\n\n## About you\n- likes tea\n", ElfHome.starterUserNotes] {
+            let (elfsDirectory, sideElfDirectory) = try makeSideElfFolder(userNotes: userNotes, existingNotesAboutYou: "my own file\n")
+            defer { try? FileManager.default.removeItem(at: elfsDirectory) }
+            let elfManager = ElfManager(elfsDirectory: elfsDirectory)
+            let sideElf = try #require(elfManager.elf(withIdentifier: "juniper"))
+            elfManager.reloadRoster()
+            #expect(sideElf.home.readUserNotes() == userNotes)
+            #expect(ElfChangeLog(home: sideElf.home).entries().isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: sideElf.home.sideElfUserNotesMovedMarkerURL.path))
+            #expect(try String(contentsOf: sideElfDirectory.appendingPathComponent("files/notes-about-you.md"), encoding: .utf8) == "my own file\n")
+        }
     }
 
     @Test func theMainElfsNotesAreNeverMoved() throws {

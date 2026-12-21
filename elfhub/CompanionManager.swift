@@ -766,12 +766,9 @@ final class CompanionManager: ObservableObject {
         providerConfigurationStore: providerConfigurationStore,
         screenActionCoordinator: screenActionCoordinator,
         companionEventBus: companionEventBus,
-        elfPromptContextProvider: { [weak self] in
-            guard let self else { return .starter }
-            return await self.elfManager.promptContext(canWorkInBackground: { [weak self] elf in self?.canWorkInBackground(elf) ?? false })
-        },
+        elfPromptContextProvider: { [elfManager] answeringElf in await elfManager.promptContext(for: answeringElf) },
         elfForToolsProvider: { [elfManager] in elfManager.mainElf },
-        mainElfManagerToolsProvider: { [weak self] in
+        backgroundTaskToolsProvider: { [weak self] in
             guard let self else { return [] }
             return ElfTaskTools.tools(
                 elfManager: self.elfManager,
@@ -783,23 +780,13 @@ final class CompanionManager: ObservableObject {
             ) + MainElfMemoryTools.tools()
         },
         outsideToolsProvider: { [weak self] elf, turnRole in self?.outsideTools(for: elf, role: turnRole) ?? [] },
-        sideElfHandOffToolsProvider: { [weak self] in
-            guard let self else { return [] }
-            return [ElfTaskTools.sideElfHandOffTool(
-                scheduler: self.elfTaskScheduler,
-                conversationHandOffProvider: { [weak self] originConversationIdentifier in
-                    self?.conversationHandOffForBackgroundTask(originConversationIdentifier: originConversationIdentifier) ?? .none
-                },
-                backgroundWorkRefusal: { [weak self] handingElf in self?.refusalForBackgroundWork(of: handingElf) }
-            )]
-        },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
             return [
                 ScheduleTool(
                     scheduleRunner: self.elfScheduleRunner,
                     elfManager: self.elfManager,
-                    isForMainElf: elf.isMainElf,
+                    elfWasImportedFromElfFile: elf.wasImportedFromElfFile,
                     companionEventBus: self.companionEventBus
                 ),
                 // Exact old turns of this Elf's own stream, never another's.
@@ -813,8 +800,10 @@ final class CompanionManager: ObservableObject {
                 taskTitles: self.taskTitlesForStreamHistory()
             )
         },
-        mainElfStatusProvider: { [weak self] conversationIdentifier in self?.mainElfStatusUpdate(conversationIdentifier: conversationIdentifier) },
-        onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
+        elfStatusProvider: { [weak self] elfIdentifier, conversationIdentifier in
+            self?.elfStatusUpdate(forElfWithIdentifier: elfIdentifier, conversationIdentifier: conversationIdentifier)
+        },
+        onElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
@@ -1065,7 +1054,7 @@ final class CompanionManager: ObservableObject {
     /// before in the chat the request came from (the elf's own chat when
     /// the user talked to it, else the one open), and that chat's
     /// outside-content mark. One place for every hand-off: a side elf's long
-    /// request, assign_task and a side elf's start_background_task.
+    /// request and start_background_task.
     func conversationHandOffForBackgroundTask(originConversationIdentifier: UUID?) -> ElfTaskConversationHandOff {
         let originConversation = originConversationIdentifier
             .flatMap(textChatViewModel.streamIdentifier(forConversationIdentifier:))
@@ -1207,25 +1196,32 @@ final class CompanionManager: ObservableObject {
         )
     }
 
-    /// What the main elf should hear about background work before the
+    /// What an Elf should hear about its own background work before the
     /// user's next message: results not yet told, work under way, questions.
-    /// `conversationIdentifier` is the chat the turn is in: a recent session's
-    /// title from outside content is shown only there (ElfStatusBlock).
-    private func mainElfStatusUpdate(conversationIdentifier: UUID?) -> ElfMainStatusUpdate? {
-        let allTasks = elfTaskScheduler.tasks
+    /// Never another Elf's sessions. `conversationIdentifier` is the chat the
+    /// turn is in: a recent session's title from outside content is shown
+    /// only there (ElfStatusBlock).
+    private func elfStatusUpdate(forElfWithIdentifier elfIdentifier: String, conversationIdentifier: UUID?) -> ElfMainStatusUpdate? {
+        Self.elfStatusUpdate(
+            forElfWithIdentifier: elfIdentifier, among: elfTaskScheduler.tasks, conversationIdentifier: conversationIdentifier, now: Date()
+        )
+    }
+
+    /// The status block an Elf's turn reads: only its own sessions, never another Elf's.
+    static func elfStatusUpdate(
+        forElfWithIdentifier elfIdentifier: String, among everyElfsTasks: [ElfTask], conversationIdentifier: UUID?, now: Date
+    ) -> ElfMainStatusUpdate? {
+        let allTasks = everyElfsTasks.filter { $0.elfIdentifier == elfIdentifier }
         let unreportedFinishedTasks = allTasks.filter { ($0.status == .done || $0.status == .failed) && !$0.reportedToUser }
         return ElfStatusBlock.update(
             unreportedFinishedTasks: unreportedFinishedTasks,
             runningTasks: allTasks.filter { $0.status == .running || $0.status == .queued },
             tasksWaitingForAnswers: allTasks.filter { $0.status == .needsInput },
             // So a follow-up can continue the session it follows (continue_task).
-            recentlyEndedTasks: ElfStatusBlock.recentlyEndedSessions(among: allTasks, now: Date()),
+            recentlyEndedTasks: ElfStatusBlock.recentlyEndedSessions(among: allTasks, now: now),
             currentConversationIdentifier: conversationIdentifier,
-            elfNameForIdentifier: { [elfManager] elfIdentifier in
-                elfIdentifier == ElfManager.mainElfIdentifier
-                    ? "a background copy of you"
-                    : ElfTaskTools.elfName(forIdentifier: elfIdentifier, in: elfManager)
-            }
+            // Only its own sessions are listed: each is a background copy of it.
+            elfNameForIdentifier: { _ in "a background copy of you" }
         )
     }
 
@@ -2616,6 +2612,8 @@ final class CompanionManager: ObservableObject {
                     moveToTrash: { legacyFolderURL in try FileManager.default.trashItem(at: legacyFolderURL, resultingItemURL: nil) }
                 )
             }
+            // Every Elf keeps its own notes now: the ones that read the main Elf's get a copy of them once.
+            MainElfNotesCopy.copyMainElfNotesOnce(elfManager: elfManager, userDefaults: .standard)
         }
         // A downloaded model chosen for either layer loads in the background
         // now, so the first recording or sentence doesn't wait for it.

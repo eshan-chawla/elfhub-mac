@@ -2,15 +2,15 @@
 //  ElfTaskTools.swift
 //  elfhub
 //
-//  The main elf's tools as manager: assigning work to an elf by name (or to
-//  a background copy of itself), continuing a finished session with a
-//  follow-up, listing, checking, cancelling and
-//  answering tasks, and searching the chats saved on this Mac. Only the
-//  main elf, answering the user, has them — side elfs and workers never
-//  assign work to another elf (no elf-to-elf chains). A side elf the user
-//  is talking to has one tool of its own here: handing work to a
-//  background copy of itself. Either way a task takes the last exchanges
-//  of the chat it came from, and that chat's outside-content mark.
+//  Every Elf's tools for its own background work, while it answers the
+//  user: handing work to a background copy of itself
+//  (start_background_task), continuing a finished session with a
+//  follow-up, telling a running one the user's words, and listing,
+//  checking, cancelling and answering its sessions. Each sees and steers
+//  only its own sessions: no Elf hands work to another Elf, or sees,
+//  starts or steers another's. Workers have none of them. A task takes
+//  the last exchanges of the chat it came from, and that chat's
+//  outside-content mark.
 //
 
 import Foundation
@@ -23,8 +23,7 @@ enum ElfTaskTools {
         backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
     ) -> [ElfTool] {
         [
-            AssignTaskTool(
-                elfManager: elfManager,
+            StartBackgroundTaskTool(
                 scheduler: scheduler,
                 conversationHandOffProvider: conversationHandOffProvider,
                 backgroundWorkRefusal: backgroundWorkRefusal
@@ -47,15 +46,17 @@ enum ElfTaskTools {
         ]
     }
 
-    /// A side elf's own hand-off, for the turn the user is talking to it in.
-    static func sideElfHandOffTool(
-        scheduler: ElfTaskScheduler,
-        conversationHandOffProvider: @escaping (UUID?) -> ElfTaskConversationHandOff,
-        backgroundWorkRefusal: @escaping (Elf) -> String? = { _ in nil }
-    ) -> ElfTool {
-        HandOffToABackgroundCopyTool(
-            scheduler: scheduler, conversationHandOffProvider: conversationHandOffProvider, backgroundWorkRefusal: backgroundWorkRefusal
-        )
+    /// One of the answering Elf's own sessions by its short id, or nil: another Elf's session is as good as unknown
+    /// to it, so no Elf sees or steers another's work.
+    static func ownTask(withShortIdentifier shortIdentifier: String, scheduler: ElfTaskScheduler, context: ElfToolContext) -> ElfTask? {
+        guard let foundTask = scheduler.task(withShortIdentifier: shortIdentifier),
+              foundTask.elfIdentifier == context.elf.id else { return nil }
+        return foundTask
+    }
+
+    /// The answering Elf's own sessions, in the scheduler's order.
+    static func ownTasks(scheduler: ElfTaskScheduler, context: ElfToolContext) -> [ElfTask] {
+        scheduler.tasks.filter { $0.elfIdentifier == context.elf.id }
     }
 
     /// What a hand-off came to.
@@ -222,10 +223,7 @@ enum ElfTaskTools {
     }
 
     static let thisTurnsTaskAlreadyStartedRefusalEnd = "this turn's task; put both in one instruction."
-    static let missingElfOrInstructionRefusal = "give the Elf's name and the instruction."
-    /// How assign_task's refusal for a name it doesn't know starts; the
-    /// rest names the Elfs there are, for the model.
-    static let unknownElfRefusalStart = "there's no Elf called "
+    static let missingInstructionRefusal = "give the instruction."
 
     nonisolated static let backgroundWorkNeedsTheUsersOwnAskRefusal = "only the user can start that, in their own words: ask them to say what to do, such as \"\(TaskRequest.backgroundWorkExampleRequest)\"."
 
@@ -271,16 +269,18 @@ enum ElfTaskTools {
         if thisTurnReadOutsideContent && !userAskedOutright {
             return backgroundWorkNeedsTheUsersOwnAskRefusal
         }
-        // The elf the user is talking to is called by its name, so naming it says nothing about this work.
+        // The elf the user is talking to is called by its name, so naming it says nothing about this work; "yourself"
+        // asks for a background copy of it.
         let namesTheAssignedElf = assignedElf.id != context.elf.id
             ? TaskRequest.userNames(assignedElf, userUtterance: userUtterance)
-            : assignedElf.id == ElfManager.mainElfIdentifier && UtteranceWords.words(in: userUtterance).contains("yourself")
+            : UtteranceWords.words(in: userUtterance).contains("yourself")
         let sharesAWordWithTheInstruction = TaskRequest.sharesAContentWord(userUtterance: userUtterance, instruction: instruction)
         return namesTheAssignedElf || sharesAWordWithTheInstruction ? nil : backgroundWorkNeedsTheUsersOwnAskRefusal
     }
 
+    /// Every hand-off goes to a background copy of the Elf answering.
     static func assigneeName(_ assignedElf: Elf) -> String {
-        assignedElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : assignedElf.configuration.identity.name
+        "a background copy of you"
     }
 
     /// What the model and the chat are told when more work joined the
@@ -288,23 +288,9 @@ enum ElfTaskTools {
     static func joinedTaskOutcome(_ joinedTask: ElfTask, instruction: String, assignedElf: Elf) -> ElfToolOutcome {
         ElfToolOutcome(
             resultText: "added that to task \(ElfStatusBlock.shortTaskIdentifier(joinedTask.id)), which \(assigneeName(assignedElf)) hasn't started yet.",
-            chatNotes: ["added \"\(instruction)\" to \(assigneeName(assignedElf))'s task"],
+            chatNotes: ["added \"\(instruction)\" to the task in the background"],
             createdTaskIdentifiers: [joinedTask.id]
         )
-    }
-
-    /// Words that mean "a background copy of you".
-    static let selfReferenceWords: Set<String> = ["main", "me", "myself", "yourself", "you", "self"]
-
-    /// The elf a name (or alias) stands for; "yourself" or the main elf's
-    /// own name mean a background copy of the main elf.
-    static func elf(named requestedName: String, in elfManager: ElfManager) -> Elf? {
-        let foldedRequestedName = ElfNameRules.foldedForComparison(requestedName)
-        if selfReferenceWords.contains(foldedRequestedName) { return elfManager.mainElf }
-        return elfManager.elfs.first { elf in
-            ([elf.configuration.identity.name] + elf.configuration.identity.aliases)
-                .contains { ElfNameRules.foldedForComparison($0) == foldedRequestedName }
-        }
     }
 
     static func elfName(forIdentifier elfIdentifier: String, in elfManager: ElfManager) -> String {
@@ -328,87 +314,25 @@ enum ElfTaskTools {
         return "- task \(ElfStatusBlock.shortTaskIdentifier(elfTask.id)) · \(elfName) · \(elfTask.status.rawValue) · \(standInWords)"
     }
 
+    /// Only the Elf's own sessions are ever listed, so each is its own work in the background.
     private static func elfIdentifierDisplayName(_ elfIdentifier: String, elfManager: ElfManager) -> String {
-        elfIdentifier == ElfManager.mainElfIdentifier ? "you (in the background)" : elfName(forIdentifier: elfIdentifier, in: elfManager)
+        "you (in the background)"
     }
 }
 
-private protocol MainElfOnlyTool: ElfTool {}
-extension MainElfOnlyTool {
+/// A tool every Elf has while it answers the user, never a background worker.
+private protocol ForegroundOnlyTaskTool: ElfTool {}
+extension ForegroundOnlyTaskTool {
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        role == .mainForeground
+        role == .foreground
     }
 }
 
-private struct AssignTaskTool: MainElfOnlyTool {
-    let elfManager: ElfManager
-    let scheduler: ElfTaskScheduler
-    let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
-    let backgroundWorkRefusal: (Elf) -> String?
-    let group = ElfToolGroup.tasks
-    let resultFeedsBackToModel = false
-    let definition = LanguageModelToolDefinition(
-        name: "assign_task",
-        description: "Hand longer work (research, writing, several steps) to one of your Elfs to do in the background, or to \"yourself\" for a background copy of you. They report back when done; tell the user in a few words who's on it.",
-        inputSchema: [
-            "type": "object",
-            "properties": [
-                "elf": ["type": "string", "description": "the Elf's name, or \"yourself\""],
-                "instruction": ["type": "string", "description": "what to do, as you'd tell them"],
-                "context": ["type": "string", "description": "anything from the conversation they need to know"],
-            ],
-            "required": ["elf", "instruction"],
-        ]
-    )
-
-    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
-        let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
-        guard let requestedElfName = arguments.string("elf"),
-              let instruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
-            return .failure(ElfTaskTools.missingElfOrInstructionRefusal)
-        }
-        guard let assignedElf = ElfTaskTools.elf(named: requestedElfName, in: elfManager) else {
-            let otherElfNames = elfManager.elfs.filter { $0.id != ElfManager.mainElfIdentifier }.map(\.configuration.identity.name)
-            let knownNamesText = otherElfNames.isEmpty ? "you have no other Elfs yet; use \"yourself\"." : "your Elfs are " + otherElfNames.joined(separator: ", ") + ", or \"yourself\"."
-            return .failure(ElfTaskTools.unknownElfRefusalStart + "\(requestedElfName). " + knownNamesText)
-        }
-        do {
-            let handOffOutcome = try ElfTaskTools.handOff(
-                to: assignedElf,
-                instruction: instruction,
-                contextFromMain: arguments.string("context") ?? "",
-                wasAssignedByMainElf: true,
-                scheduler: scheduler,
-                conversationHandOffProvider: conversationHandOffProvider,
-                backgroundWorkRefusal: backgroundWorkRefusal,
-                context: context
-            )
-            let assignedTask: ElfTask
-            switch handOffOutcome {
-            case let .alreadyStarted(alreadyAssignedTaskIdentifier):
-                return ElfToolOutcome(resultText: "already assigned.", createdTaskIdentifiers: [alreadyAssignedTaskIdentifier])
-            case let .addedToQueuedTask(joinedTask):
-                return ElfTaskTools.joinedTaskOutcome(joinedTask, instruction: instruction, assignedElf: assignedElf)
-            case let .refused(refusal):
-                return .failure(refusal)
-            case let .started(startedTask):
-                assignedTask = startedTask
-            }
-            let assigneeName = ElfTaskTools.assigneeName(assignedElf)
-            return ElfToolOutcome(
-                resultText: "assigned task \(ElfStatusBlock.shortTaskIdentifier(assignedTask.id)) to \(assigneeName).",
-                chatNotes: ["assigned \"\(instruction)\" to \(assigneeName)"],
-                createdTaskIdentifiers: [assignedTask.id]
-            )
-        } catch {
-            return .failure("couldn't assign it: \(error.localizedDescription)")
-        }
-    }
-}
-
-/// A side elf the user is talking to hands longer work to a background
-/// copy of itself, in the same round: it never assigns another elf.
-private struct HandOffToABackgroundCopyTool: ElfTool {
+/// The Elf the user is talking to hands longer work to a background copy of
+/// itself, in the same round: it never hands work to another Elf. A hand-off
+/// after outside content needs the user's own words for it ("yourself", or a
+/// word of the instruction; outright after this turn read something).
+private struct StartBackgroundTaskTool: ForegroundOnlyTaskTool {
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
     let backgroundWorkRefusal: (Elf) -> String?
@@ -427,21 +351,17 @@ private struct HandOffToABackgroundCopyTool: ElfTool {
         ]
     )
 
-    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        role == .sideElfForeground
-    }
-
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let instruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
-            return .failure("give the instruction.")
+            return .failure(ElfTaskTools.missingInstructionRefusal)
         }
         do {
             let handOffOutcome = try ElfTaskTools.handOff(
                 to: context.elf,
                 instruction: instruction,
                 contextFromMain: arguments.string("context") ?? "",
-                wasAssignedByMainElf: false,
+                wasAssignedByMainElf: context.elf.isMainElf,
                 scheduler: scheduler,
                 conversationHandOffProvider: conversationHandOffProvider,
                 backgroundWorkRefusal: backgroundWorkRefusal,
@@ -471,9 +391,9 @@ private struct HandOffToABackgroundCopyTool: ElfTool {
 
 /// A follow-up to a finished session: it reopens that session (its own
 /// conversation, summary and brief) rather than starting a new one. The same
-/// checks as assign_task, and a continue counts as that elf's one hand-off
+/// checks as start_background_task, and a continue counts as that elf's one hand-off
 /// this turn.
-private struct ContinueTaskTool: MainElfOnlyTool {
+private struct ContinueTaskTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
@@ -482,7 +402,7 @@ private struct ContinueTaskTool: MainElfOnlyTool {
     let resultFeedsBackToModel = false
     let definition = LanguageModelToolDefinition(
         name: "continue_task",
-        description: "Continue a finished background task (done, stopped or couldn't finish) with a follow-up, by its id from [elfhub status] or list_tasks: the same Elf picks it up with everything it did so far. For new work, use assign_task. Tell the user in a few words who's on it.",
+        description: "Continue a finished background task (done, stopped or couldn't finish) with a follow-up, by its id from [elfhub status] or list_tasks: a background copy of you picks it up with everything it did so far. For new work, use start_background_task. Tell the user in a few words that you're on it.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -500,12 +420,10 @@ private struct ContinueTaskTool: MainElfOnlyTool {
               let instruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
             return .failure("give the task id and what to do next.")
         }
-        guard let continuedTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
-            return .failure("there's no task with that id. use list_tasks.")
+        guard let continuedTask = ElfTaskTools.ownTask(withShortIdentifier: shortIdentifier, scheduler: scheduler, context: context) else {
+            return .failure("there's no task of yours with that id. use list_tasks.")
         }
-        guard let workingElf = elfManager.elf(withIdentifier: continuedTask.elfIdentifier) else {
-            return .failure("the Elf for that task is gone. use assign_task for new work.")
-        }
+        let workingElf = context.elf
         // Why a session can't be continued is said before the user-words gate, so a turn
         // that read something still learns to wait for or answer it. This turn's own
         // queued task is the exception: more work may still join it.
@@ -553,7 +471,7 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                    !titleMark.isEmpty {
                     context.influencedBy.formUnion(titleMark)
                 }
-                let workerName = workingElf.id == ElfManager.mainElfIdentifier ? "a background copy of you" : workingElf.configuration.identity.name
+                let workerName = ElfTaskTools.assigneeName(workingElf)
                 // A title from outside content is named only in the chat the session came from
                 // (as it was before this continue moved its reports here), else by its id.
                 let sessionNameInTheNote = ElfStatusBlock.titleShown(for: continuedTask, inConversation: originConversationIdentifier) == .hidden
@@ -564,7 +482,7 @@ private struct ContinueTaskTool: MainElfOnlyTool {
                     ? ", \(ElfTaskScheduler.waitingForTheSchedulesCurrentRunText)" : ""
                 return ElfToolOutcome(
                     resultText: "continued task \(ElfStatusBlock.shortTaskIdentifier(reopenedTask.id)) with \(workerName)\(waitingNote).",
-                    chatNotes: ["\(workerName) carries on with \(sessionNameInTheNote)\(waitingNote)"],
+                    chatNotes: ["carrying on with \(sessionNameInTheNote) in the background\(waitingNote)"],
                     createdTaskIdentifiers: [reopenedTask.id]
                 )
             }
@@ -583,7 +501,7 @@ private struct ContinueTaskTool: MainElfOnlyTool {
 /// same ruling applies. It never answers a question (answer_task) or
 /// reopens a finished session (continue_task); what it passes approves
 /// nothing and changes nothing the task may use.
-private struct TellTaskTool: MainElfOnlyTool {
+private struct TellTaskTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
@@ -616,12 +534,10 @@ private struct TellTaskTool: MainElfOnlyTool {
               let words = arguments.string("words")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else {
             return .failure("give the task id and what to tell it.")
         }
-        guard let toldTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
-            return .failure("there's no task with that id. use list_tasks.")
+        guard let toldTask = ElfTaskTools.ownTask(withShortIdentifier: shortIdentifier, scheduler: scheduler, context: context) else {
+            return .failure("there's no task of yours with that id. use list_tasks.")
         }
-        guard let workingElf = elfManager.elf(withIdentifier: toldTask.elfIdentifier) else {
-            return .failure("the Elf for that task is gone.")
-        }
+        let workingElf = context.elf
         // Why it can't be told is said first, so the model learns the right path.
         if toldTask.kitRepairCommand != nil {
             return .failure(ElfTaskError.kitRepairCannotBeTold.localizedDescription)
@@ -668,24 +584,25 @@ private struct TellTaskTool: MainElfOnlyTool {
         let workerName = ElfTaskTools.assigneeName(workingElf)
         return ElfToolOutcome(
             resultText: "told task \(ElfStatusBlock.shortTaskIdentifier(toldTask.id)); \(workerName) reads it before its next step.",
-            chatNotes: ["Told \(workingElf.configuration.identity.name): \(words)"]
+            chatNotes: ["Told the task in the background: \(words)"]
         )
     }
 }
 
-private struct ListTasksTool: MainElfOnlyTool {
+private struct ListTasksTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let group = ElfToolGroup.tasks
     let resultFeedsBackToModel = true
     let definition = LanguageModelToolDefinition(
         name: "list_tasks",
-        description: "List your Elfs' background tasks: running, waiting for an answer, and recently finished.",
+        description: "List your background tasks: running, waiting for an answer, and recently finished.",
         inputSchema: ["type": "object", "properties": [:]]
     )
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
-        let listedTasks = scheduler.tasks.filter { !$0.status.isFinished } + scheduler.tasks.filter(\.status.isFinished).suffix(10)
+        let ownTasks = ElfTaskTools.ownTasks(scheduler: scheduler, context: context)
+        let listedTasks = ownTasks.filter { !$0.status.isFinished } + ownTasks.filter(\.status.isFinished).suffix(10)
         guard !listedTasks.isEmpty else { return ElfToolOutcome(resultText: "no tasks.") }
         // A task's summary, question and failure are an elf's words, which may carry what it read.
         context.influencedBy.insert(.file)
@@ -693,7 +610,7 @@ private struct ListTasksTool: MainElfOnlyTool {
     }
 }
 
-private struct CheckTaskTool: MainElfOnlyTool {
+private struct CheckTaskTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let group = ElfToolGroup.tasks
@@ -706,8 +623,8 @@ private struct CheckTaskTool: MainElfOnlyTool {
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         guard let shortIdentifier = ElfToolArguments(argumentsJSON: argumentsJSON).string("id"),
-              let checkedTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
-            return .failure("there's no task with that id. use list_tasks.")
+              let checkedTask = ElfTaskTools.ownTask(withShortIdentifier: shortIdentifier, scheduler: scheduler, context: context) else {
+            return .failure("there's no task of yours with that id. use list_tasks.")
         }
         var detailLines = [ElfTaskTools.summaryLine(for: checkedTask, elfManager: elfManager)]
         if !checkedTask.progressNotes.isEmpty {
@@ -722,7 +639,7 @@ private struct CheckTaskTool: MainElfOnlyTool {
     }
 }
 
-private struct CancelTaskTool: MainElfOnlyTool {
+private struct CancelTaskTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let group = ElfToolGroup.tasks
@@ -735,15 +652,15 @@ private struct CancelTaskTool: MainElfOnlyTool {
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         guard let shortIdentifier = ElfToolArguments(argumentsJSON: argumentsJSON).string("id"),
-              let cancelledTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
-            return .failure("there's no task with that id. use list_tasks.")
+              let cancelledTask = ElfTaskTools.ownTask(withShortIdentifier: shortIdentifier, scheduler: scheduler, context: context) else {
+            return .failure("there's no task of yours with that id. use list_tasks.")
         }
         scheduler.cancel(taskIdentifier: cancelledTask.id)
         return ElfToolOutcome(resultText: "cancelled task \(ElfStatusBlock.shortTaskIdentifier(cancelledTask.id)).")
     }
 }
 
-private struct AnswerTaskTool: MainElfOnlyTool {
+private struct AnswerTaskTool: ForegroundOnlyTaskTool {
     let elfManager: ElfManager
     let scheduler: ElfTaskScheduler
     let conversationHandOffProvider: (UUID?) -> ElfTaskConversationHandOff
@@ -761,9 +678,11 @@ private struct AnswerTaskTool: MainElfOnlyTool {
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
-        guard let shortIdentifier = arguments.string("id"), let answer = arguments.string("answer"),
-              let answeredTask = scheduler.task(withShortIdentifier: shortIdentifier) else {
+        guard let shortIdentifier = arguments.string("id"), let answer = arguments.string("answer") else {
             return .failure("give the task id and the answer.")
+        }
+        guard let answeredTask = ElfTaskTools.ownTask(withShortIdentifier: shortIdentifier, scheduler: scheduler, context: context) else {
+            return .failure("there's no task of yours with that id. use list_tasks.")
         }
         // A hands-free sentence never gives a task the screen (key, click or typing does).
         guard TaskRequest.wordsMayAnswer(

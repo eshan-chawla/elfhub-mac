@@ -206,7 +206,7 @@ struct ElfAgentLoopTests {
             systemPrompt: "you're an elf",
             userText: "note that I prefer metric",
             tools: GuidanceToolDefinitions.toolDefinitions()
-                + ElfToolRegistry.standard().toolDefinitions(for: .mainForeground, configuration: toolContext.elf.configuration)
+                + ElfToolRegistry.standard().toolDefinitions(for: .foreground, configuration: toolContext.elf.configuration)
         )
         return try await ElfAgentLoop.run(
             initialRequest: initialRequest,
@@ -268,7 +268,7 @@ struct ElfAgentLoopTests {
                 initialRequest: LanguageModelRequest(
                     systemPrompt: "you're an elf",
                     userText: "list my files",
-                    tools: ElfToolRegistry.standard().toolDefinitions(for: .mainForeground, configuration: toolContext.elf.configuration)
+                    tools: ElfToolRegistry.standard().toolDefinitions(for: .foreground, configuration: toolContext.elf.configuration)
                 ),
                 languageModelProvider: recordingProvider,
                 toolRegistry: ElfToolRegistry.standard(),

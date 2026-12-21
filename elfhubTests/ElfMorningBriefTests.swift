@@ -369,7 +369,7 @@ struct ElfMorningBriefTests {
         #expect(try await openTasksTool.run(argumentsJSON: "{}", context: toolContext).resultText == "no open tasks.")
         #expect(!ElfToolsThatOnlyRead.mayChangeSomething(toolName: ElfMorningBrief.openTasksToolName, argumentsJSON: "{}"))
         #expect(openTasksTool.isAvailable(for: .backgroundWorker(taskInstruction: ""), configuration: elfManager.mainElf.configuration))
-        #expect(!openTasksTool.isAvailable(for: .mainForeground, configuration: elfManager.mainElf.configuration))
+        #expect(!openTasksTool.isAvailable(for: .foreground, configuration: elfManager.mainElf.configuration))
     }
 
     // MARK: A brief left waiting

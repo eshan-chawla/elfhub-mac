@@ -571,31 +571,28 @@ struct ElfSettingsContent: View {
             onReset: { try elfEditor.resetSoulToStarter() }
         )
         .mainAppCard()
-        if elfEditor.isMainElf {
-            ElfMarkdownFileSection(
-                title: String(localized: "What your Elfs know about you", comment: "Main Elf settings: title of the user.md editor."),
-                fileName: "user.md",
-                explanation: String(
-                    localized: "Your personal preferences and what you've talked about, as your main Elf noted them. Every Elf reads these notes; only your main Elf writes them. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
-                    comment: "Main Elf settings: explanation of the user.md editor."
-                ),
-                savedText: elfEditor.profileText,
-                characterLimit: ElfHome.userNotesCharacterLimit,
-                editorHeight: 140,
-                onSave: { try elfEditor.saveProfile($0) },
-                resetButtonTitle: String(localized: "Clear…", comment: "Main Elf settings: button clearing user.md. Keep the “…”: the dialog swaps it for “?”."),
-                resetConfirmationMessage: String(
-                    localized: "This deletes every note in \(ElfHome.userNotesFileName).",
-                    comment: "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
-                ),
-                onReset: { try elfEditor.clearProfile() }
-            )
-            .mainAppCard()
-        } else {
-            SharedUserNotesNotice(
-                mainElfName: companionManager.elfManager.mainElf.configuration.identity.name,
-                movedOwnNotesPath: elfEditor.home.pathOfMovedSideElfUserNotes()
-            )
+        // Every Elf keeps its own notes about the user.
+        ElfMarkdownFileSection(
+            title: String(localized: "What this Elf knows about you", comment: "Elf settings: title of the user.md editor."),
+            fileName: "user.md",
+            explanation: String(
+                localized: "Your preferences and what you've talked about, as this Elf noted them. Only this Elf reads and writes these notes. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
+                comment: "Elf settings: explanation of the user.md editor."
+            ),
+            savedText: elfEditor.profileText,
+            characterLimit: ElfHome.userNotesCharacterLimit,
+            editorHeight: 140,
+            onSave: { try elfEditor.saveProfile($0) },
+            resetButtonTitle: String(localized: "Clear…", comment: "Main Elf settings: button clearing user.md. Keep the “…”: the dialog swaps it for “?”."),
+            resetConfirmationMessage: String(
+                localized: "This deletes every note in \(ElfHome.userNotesFileName).",
+                comment: "Main Elf settings: confirmation message before clearing user.md. File names in the arguments (user.md) are filled in by the app: never translated."
+            ),
+            onReset: { try elfEditor.clearProfile() }
+        )
+        .mainAppCard()
+        if let movedOwnNotesPath = elfEditor.home.pathOfMovedSideElfUserNotes() {
+            MovedOwnNotesNotice(movedOwnNotesPath: movedOwnNotesPath)
                 .mainAppCard()
         }
         ElfSkillsSection(elfEditor: elfEditor)
@@ -1820,7 +1817,7 @@ private struct ElfBehaviourSection: View {
                     comment: "Elf page: detail of a capability switch."
                 ),
                 isOn: Binding(
-                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier) },
+                    get: { elfEditor.elf.configuration.capabilities.isConnectorsEnabled(elfWasImportedFromElfFile: elfEditor.elf.wasImportedFromElfFile) },
                     set: { isConnectorsEnabled in try? elfEditor.updateCapabilities { $0.connectorsEnabled = isConnectorsEnabled } }
                 )
             )
@@ -2191,33 +2188,16 @@ private struct ElfSkillEditorSheet: View {
 
 // MARK: - Home folder and export
 
-/// On a side Elf's page, in place of a user.md editor: side Elfs share the
-/// main Elf's notes about the user and never keep their own.
-private struct SharedUserNotesNotice: View {
-    let mainElfName: String
-    /// Set when this Elf's own notes from an earlier version were moved into its files.
-    let movedOwnNotesPath: String?
+/// On the page of an Elf whose own notes an earlier version moved into its
+/// files (0.2.0, when every Elf shared the main Elf's): where they are now.
+private struct MovedOwnNotesNotice: View {
+    let movedOwnNotesPath: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                LayerFieldLabel(text: String(localized: "What it knows about you", comment: "Elf page: section heading."))
-                Text(verbatim: ElfHome.userNotesFileName)
-                    .font(DS.Typography.mono(size: 10))
-                    .foregroundColor(DS.Colors.textTertiary)
-                Spacer()
-            }
-            Text("This Elf reads \(mainElfName)'s notes about you, the same ones every Elf shares. Only \(mainElfName) writes them; see and edit them on \(mainElfName)'s page. They're never part of this Elf's export.")
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let movedOwnNotesPath {
-                Text("The notes this Elf kept itself in an earlier version are now in its files, as \(movedOwnNotesPath).")
-                    .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        Text("The notes this Elf kept itself in an earlier version are now in its files, as \(movedOwnNotesPath).")
+            .font(DS.Typography.interface(size: 11))
+            .foregroundColor(DS.Colors.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

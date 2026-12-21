@@ -528,24 +528,21 @@ struct AutomaticLessonTests {
     }
 
     /// Hands-free turns are foreground turns too (they reach this with the
-    /// main or side Elf's role), so they get the index and the tool; only
+    /// foreground role, whichever Elf answers), so they get the index and the tool; only
     /// background work (tasks, schedules, Shortcuts) never does.
     @Test func onlyTheUsersOwnForegroundTurnsGetLessons() {
         let catalog = [catalogEntry(createdSecondsAgo: 10, title: "export a PDF")]
         #expect(CompanionTurnPipeline.lessonsOfferedForTurn(
-            role: .mainForeground, modelCallsTools: true, catalog: catalog
-        ) == catalog)
-        #expect(CompanionTurnPipeline.lessonsOfferedForTurn(
-            role: .sideElfForeground, modelCallsTools: true, catalog: catalog
+            role: .foreground, modelCallsTools: true, catalog: catalog
         ) == catalog)
         #expect(CompanionTurnPipeline.lessonsOfferedForTurn(
             role: .backgroundWorker(taskInstruction: "export a PDF"), modelCallsTools: true, catalog: catalog
         ) == nil)
         #expect(CompanionTurnPipeline.lessonsOfferedForTurn(
-            role: .mainForeground, modelCallsTools: false, catalog: catalog
+            role: .foreground, modelCallsTools: false, catalog: catalog
         ) == nil)
         #expect(CompanionTurnPipeline.lessonsOfferedForTurn(
-            role: .mainForeground, modelCallsTools: true, catalog: []
+            role: .foreground, modelCallsTools: true, catalog: []
         ) == nil, "no lessons, no tool")
     }
 

@@ -54,7 +54,7 @@ struct RecallConversationTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        role == .mainForeground || role == .sideElfForeground
+        role == .foreground
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {

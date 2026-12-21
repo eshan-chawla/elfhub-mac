@@ -2,12 +2,13 @@
 //  MainElfMemoryTools.swift
 //  elfhub
 //
-//  The `remember` and `forget` tools: the main Elf changes user.md in the
-//  middle of a turn, only when the user's own words in that message ask, and
-//  only with words they said in it. Remembering is checked like the memory
-//  keeper's additions (a quote found in the user's message, no key or
-//  personal number); forgetting needs words copied from the user's message.
-//  Background workers, side Elfs and tasks never get them.
+//  The `remember` and `forget` tools: the Elf answering the user changes its
+//  own user.md in the middle of a turn, only when the user's own words in that
+//  message ask, and only with words they said in it. Remembering is checked
+//  like the memory keeper's additions (a quote found in the user's message,
+//  no key or personal number); forgetting needs words copied from the user's
+//  message. Every Elf has them for its own notes; background workers and
+//  tasks never get them.
 //
 
 import Foundation
@@ -77,14 +78,11 @@ enum MainElfMemoryTools {
         ]
     }
 
-    /// The checks both tools share, in order: a turn with the user, the main
-    /// Elf, notes switched on. Nil when all pass.
+    /// The checks both tools share, in order: a turn with the user, notes
+    /// switched on. Every Elf changes only its own user.md. Nil when all pass.
     fileprivate static func refusalBeforeChangingNotes(context: ElfToolContext) -> String? {
         guard case .turn = context.origin else {
             return "user.md is changed only while the user is talking to you."
-        }
-        guard context.elf.isMainElf else {
-            return "user.md is the main Elf's notes about the user: you can read them but not change them."
         }
         guard context.elf.configuration.behaviour.takesNotes else {
             return "taking notes about the user is switched off in your settings, so user.md can't be changed."
@@ -94,10 +92,10 @@ enum MainElfMemoryTools {
 }
 
 private extension ElfTool {
-    /// The main Elf answering the user, with notes switched on (with them
-    /// off, both tools would only refuse).
-    func isAvailableToTheMainElfAnsweringTheUser(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        role == .mainForeground && configuration.behaviour.takesNotes
+    /// Any Elf answering the user, with notes switched on (with them off,
+    /// both tools would only refuse).
+    func isAvailableToTheElfAnsweringTheUser(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
+        role == .foreground && configuration.behaviour.takesNotes
     }
 }
 
@@ -124,7 +122,7 @@ private struct RememberTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
+        isAvailableToTheElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -233,7 +231,7 @@ private struct ForgetTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
+        isAvailableToTheElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {

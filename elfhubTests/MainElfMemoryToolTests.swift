@@ -354,14 +354,13 @@ import Testing
         #expect(outcome.resultText == "nothing in user.md matches that.")
     }
 
-    @Test func theMemoryToolsAreForTheMainElfAnsweringTheUserOnly() async throws {
+    @Test func theMemoryToolsAreForAnElfAnsweringTheUserOnly() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         let configuration = fixture.elfManager.mainElf.configuration
         for tool in fixture.tools() {
             #expect(tool.group == .memory)
-            #expect(tool.isAvailable(for: .mainForeground, configuration: configuration))
-            #expect(!tool.isAvailable(for: .sideElfForeground, configuration: configuration))
+            #expect(tool.isAvailable(for: .foreground, configuration: configuration))
             #expect(!tool.isAvailable(for: .backgroundWorker(taskInstruction: "x"), configuration: configuration))
         }
         let taskContext = fixture.context(origin: .task(taskIdentifier: UUID()), userUtterance: "remember that I prefer aisle seats")

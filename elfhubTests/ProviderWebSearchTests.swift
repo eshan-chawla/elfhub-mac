@@ -175,7 +175,7 @@ struct ProviderWebSearchTests {
         defer { cleanUp() }
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("ok")], supportsProviderWebSearch: true)
         _ = try await runLoop(
-            provider: provider, tools: webToolsPreferringTheModelsOwnSearch(), toolContext: toolContext, role: .sideElfForeground
+            provider: provider, tools: webToolsPreferringTheModelsOwnSearch(), toolContext: toolContext, role: .foreground
         )
         let sentRequest = try #require(provider.receivedRequests.first)
         #expect(sentRequest.providerWebSearch == nil)

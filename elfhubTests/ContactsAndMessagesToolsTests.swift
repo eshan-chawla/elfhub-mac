@@ -228,8 +228,8 @@ struct ContactsAndMessagesToolsTests {
         #expect(tools(switches: MacDataToolSwitches(isCalendarOn: true, isRemindersOn: true), contactsDataSource: granted).isEmpty)
         #expect(tools(contactsDataSource: InMemoryContactsDataSource(accessStatus: .denied)).isEmpty)
         let registry = ElfToolRegistry(tools: tools(contactsDataSource: granted))
-        #expect(registry.availableTools(for: .mainForeground, configuration: ElfConfiguration(capabilities: .init(contactsEnabled: false))).isEmpty)
-        #expect(registry.availableTools(for: .mainForeground, configuration: ElfConfiguration(capabilities: .init())).count == 1)
+        #expect(registry.availableTools(for: .foreground, configuration: ElfConfiguration(capabilities: .init(contactsEnabled: false))).isEmpty)
+        #expect(registry.availableTools(for: .foreground, configuration: ElfConfiguration(capabilities: .init())).count == 1)
         // Off until the user switches them on; imported Elfs arrive with them off.
         let emptyDefaultsSuiteName = "contacts-switches-\(UUID().uuidString)"
         let emptyDefaults = UserDefaults(suiteName: emptyDefaultsSuiteName)!
@@ -449,17 +449,17 @@ struct ContactsAndMessagesToolsTests {
             elfManager: elfManager, scheduler: scheduler,
             conversationHandOffProvider: { _ in .none }, backgroundWorkRefusal: { _ in nil }
         ))
-        for toolName in ["assign_task", "continue_task"] {
+        for toolName in ["start_background_task", "continue_task"] {
             let schemaText = String(describing: try #require(taskTools.tool(named: toolName)).definition.inputSchema)
             #expect(!schemaText.lowercased().contains("messages"), "\(toolName) has no way to ask for Messages")
         }
-        let assignTool = try #require(taskTools.tool(named: "assign_task"))
+        let assignTool = try #require(taskTools.tool(named: "start_background_task"))
         let toolContext = ElfToolContext(
             elf: elfManager.mainElf, changeLog: ElfChangeLog(home: elfManager.mainElf.home), origin: .turn(conversationIdentifier: nil),
-            userUtterance: "have Juniper read my messages", turnEffectLedger: ElfTurnEffectLedger()
+            userUtterance: "read my messages in the background", turnEffectLedger: ElfTurnEffectLedger()
         )
         _ = try await assignTool.run(argumentsJSON: MacDataFixture.argumentsJSON([
-            "elf": "Juniper", "instruction": "read my messages", "include_messages": true, "includesMessages": true,
+            "instruction": "read my messages", "include_messages": true, "includesMessages": true,
         ]), context: toolContext)
         await scheduler.waitUntilIdle()
         let assignedTask = try #require(scheduler.tasks.first)
@@ -487,7 +487,7 @@ struct ContactsAndMessagesToolsTests {
             elfManager: elfManager, elfTaskScheduler: scheduler, firing: UnusedScheduleFiring(), notificationPoster: RecordingNotificationPoster(),
             sleeper: { _ in }, workspaceNotificationCenter: NotificationCenter()
         )
-        let scheduleSchemaText = String(describing: ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, isForMainElf: true).definition.inputSchema)
+        let scheduleSchemaText = String(describing: ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, elfWasImportedFromElfFile: false).definition.inputSchema)
         #expect(!scheduleSchemaText.lowercased().contains("messages"))
     }
 

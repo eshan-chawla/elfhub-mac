@@ -435,7 +435,7 @@ struct ElfResultPageTests {
         let refusal = try await runPageTool(["action": "add", "section": "plan", "markdown": "x"], in: foregroundContext)
         #expect(refusal.isFailure)
         #expect(UpdateResultPageTool().isAvailable(for: .backgroundWorker(taskInstruction: "x"), configuration: ElfConfiguration()))
-        #expect(!UpdateResultPageTool().isAvailable(for: .mainForeground, configuration: ElfConfiguration()))
+        #expect(!UpdateResultPageTool().isAvailable(for: .foreground, configuration: ElfConfiguration()))
         // The tool takes no task or path: its schema has none.
         let schemaProperties = try #require(UpdateResultPageTool().definition.inputSchema["properties"] as? [String: Any])
         #expect(Set(schemaProperties.keys) == ["action", "section", "markdown", "item", "status"])

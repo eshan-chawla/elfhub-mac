@@ -3,12 +3,13 @@
 //  elfhub
 //
 //  The elf's part of every system prompt, for each role an elf can play:
-//  the main elf (the user's manager of elfs), a side elf the user called
-//  by name, or an elf working on a task in the background. The order is
-//  fixed — who it is, its soul, the user's settings for it, its notes about
-//  the user, its skills, its kits, an index of its own notes, (main only) its fellow
-//  elfs, the writing rules, and last the screen-text safety rule — so
-//  nothing the user or the elf can edit comes after the app's own rules.
+//  the Elf the user picked, answering them, or an elf working on a task in
+//  the background. Every Elf answering the user has the same role. The order
+//  is fixed — who it is, its soul, the user's settings for it, its notes about
+//  the user, its skills, its kits, an index of its own notes, how it hands
+//  work to the background, the writing rules, and last the screen-text safety
+//  rule — so nothing the user or the elf can edit comes after the app's own
+//  rules.
 //  Pure, so every prompt it produces is unit-tested.
 //
 
@@ -16,21 +17,10 @@ import Foundation
 
 /// Which part an elf plays in a turn.
 nonisolated enum ElfPromptRole: Equatable, Sendable {
-    /// The main elf, answering the user directly.
-    case mainForeground
-    /// Another elf the user called by name, answering directly.
-    case sideElfForeground
-    /// An elf (or a copy of main) working on a task it was given.
+    /// The Elf the user picked, answering them directly (the main Elf or any other: one role for all).
+    case foreground
+    /// An elf working on a task it was given (in the background).
     case backgroundWorker(taskInstruction: String)
-}
-
-/// One of the user's other elfs, as the main elf is told about it.
-nonisolated struct ElfRosterEntry: Equatable, Sendable {
-    var name: String
-    var emoji: String
-    var description: String
-    var topSkillNames: [String]
-    var canWorkInBackground: Bool
 }
 
 nonisolated enum ElfPromptAssembler {
@@ -38,8 +28,7 @@ nonisolated enum ElfPromptAssembler {
     static func elfSections(
         role: ElfPromptRole,
         context: ElfPromptContext,
-        ownNotePaths: [String],
-        roster: [ElfRosterEntry]
+        ownNotePaths: [String]
     ) -> [String] {
         var elfSections = [identitySection(role: role, elfName: context.elfName, looksAtScreenOnRequest: context.looksAtScreenOnRequest)]
         if let soulSection = context.soulSection { elfSections.append(soulSection) }
@@ -50,9 +39,6 @@ nonisolated enum ElfPromptAssembler {
         if let ownNotesSection = ownNotesSection(ownNotePaths: ownNotePaths, preloadedNotes: context.preloadedNotes) {
             elfSections.append(ownNotesSection)
         }
-        if role == .mainForeground, let rosterSection = rosterSection(roster: roster) {
-            elfSections.append(rosterSection)
-        }
         if let handOffRule = handOffRule(role: role, context: context) {
             elfSections.append(handOffRule)
         }
@@ -61,43 +47,36 @@ nonisolated enum ElfPromptAssembler {
         return elfSections
     }
 
-    /// How a foreground elf works: it answers from what it knows, its notes
-    /// and a look at the screen, does screen work as before (the screen
-    /// part of the prompt names its tool only when it's offered),
-    /// and hands everything longer (the web, several files, many steps) to
-    /// a background task in the same round, then stops. The web is used
-    /// only in background sessions. In every main-foreground prompt, with
-    /// or without other elfs (the roster section is left out without them).
-    static let foregroundHandOffRuleForMainElf = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would. anything that needs the web (looking things up, the latest news, prices), several files or many steps: hand it with assign_task — to the Elf whose skills fit, else to yourself — say in a few words who's on it, and stop there."
-    /// The main elf whose own web the user switched off: a copy of itself
-    /// couldn't use it either, so web work goes to another elf or is
-    /// declined.
-    static let foregroundHandOffRuleForMainElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would. work that needs several files or many steps: hand it with assign_task — to the Elf whose skills fit, else to yourself. the user switched your own web off, so work that needs the web (looking things up, the latest news, prices) goes only to another Elf whose skills fit; if none does, say your web is off (the user can switch it on in your page). say in a few words who's on it, and stop there."
+    /// How a foreground Elf works: it answers from what it knows, its notes
+    /// and a look at the screen, does screen work as before (the screen part
+    /// of the prompt names its tool only when it's offered), and hands
+    /// everything longer (the web, several files, many steps) to a background
+    /// copy of itself in the same round, then stops. The web is used only in
+    /// background sessions. No Elf hands work to another Elf.
+    static let foregroundHandOffRule = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. anything that needs the web (looking things up, the latest news, prices), several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there."
+    /// An Elf whose web the user switched off: a copy of itself couldn't use
+    /// it either, so web work is declined.
+    static let foregroundHandOffRuleWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. work that needs several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there. the user switched your web off, so for work that needs it, say so (they can switch it on in your page)."
     /// A follow-up reopens the session it follows (its messages, summary and
-    /// brief come with it); the status block lists sessions that ended in the
-    /// last 24 hours with their ids. Only with tools: there's no tag for it.
-    static let followUpRuleForMainElf = "a follow-up to earlier work (a session listed in [elfhub status]) → continue_task with its id; new work → assign_task."
-    /// The main elf on a model that can't call tools hands work off with the
-    /// [ASSIGN_TASK] tag instead. Its prompt carries its notes, so its turns
-    /// have always read text: the tag starts work only when the user's own
-    /// message asks for it outright (`ElfTaskTools.handOff`), and a refused
-    /// tag is said in the reply.
-    static let handOffTagOnlyWhenAskedOutright = "a hand-off starts only when the user's own message asks for it outright (\"look into it in the background\", \"have Juniper research it\"), since you've read your notes and maybe other text; if they didn't, offer it instead and don't say anyone is on it."
-    static let foregroundHandOffRuleForMainElfWithTaskTags = foregroundHandOffRuleForMainElf
-        .replacingOccurrences(of: "hand it with assign_task", with: "hand it off with [ASSIGN_TASK:elf name:what to do]")
+    /// brief come with it); the status block lists the Elf's own sessions
+    /// that ended in the last 24 hours with their ids. Only with tools:
+    /// there's no tag for it.
+    static let followUpRule = "a follow-up to earlier work (a session listed in [elfhub status]) → continue_task with its id; new work → start_background_task."
+    /// An Elf on a model that can't call tools hands work off with the
+    /// [BACKGROUND_TASK] tag instead. Its prompt carries its notes, so its
+    /// turns have always read text: the tag starts work only when the user's
+    /// own message asks for it outright (`ElfTaskTools.handOff`), and a
+    /// refused tag is said in the reply.
+    static let handOffTagOnlyWhenAskedOutright = "a hand-off starts only when the user's own message asks for it outright (\"look into it in the background\", \"research it for me\"), since you've read your notes and maybe other text; if they didn't, offer it instead and don't say you're on it."
+    static let foregroundHandOffRuleWithTaskTags = foregroundHandOffRule
+        .replacingOccurrences(of: "with start_background_task", with: "with [BACKGROUND_TASK:what to do]")
         + " " + handOffTagOnlyWhenAskedOutright
-    static let foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags = foregroundHandOffRuleForMainElfWithItsWebOff
-        .replacingOccurrences(of: "hand it with assign_task", with: "hand it off with [ASSIGN_TASK:elf name:what to do]")
+    static let foregroundHandOffRuleWithItsWebOffWithTaskTags = foregroundHandOffRuleWithItsWebOff
+        .replacingOccurrences(of: "with start_background_task", with: "with [BACKGROUND_TASK:what to do]")
         + " " + handOffTagOnlyWhenAskedOutright
-    /// A side elf hands longer work to a background copy of itself with
-    /// start_background_task (its only task tool); screen work stays in the
-    /// foreground, as the main elf's does.
-    static let foregroundHandOffRuleForSideElf = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. anything that needs the web (looking things up, the latest news, prices), several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there."
-    /// A side elf on a model that can't call tools, so without
-    /// start_background_task: it promises nothing it can't do.
-    static let foregroundHandOffRuleForSideElfWithoutTools = "you don't use the web while you talk with the user. if something needs the web or long work, say so: the user can ask you to do it in the background."
-    /// A side elf whose web the user switched off.
-    static let foregroundHandOffRuleForSideElfWithItsWebOff = "you don't use the web while you talk with the user, and you don't do long work in this reply. answer from what you know, your notes and a look at the screen, and do screen work as you usually would: screen work never goes to a background task. work that needs several files or many steps: hand it to a background copy of you with start_background_task, say in a few words that you're on it, and stop there. the user switched your web off, so for work that needs it, say so (they can switch it on in your page)."
+    /// An Elf on a model that can't call tools and has no tags for tasks:
+    /// it promises nothing it can't do.
+    static let foregroundHandOffRuleWithoutTools = "you don't use the web while you talk with the user. if something needs the web or long work, say so: the user can ask you to do it in the background."
     /// A worker whose elf has the user's folders and the web, without
     /// "both" allowed: the first one it uses locks out the other
     /// (`ElfToolContext.beginUsing`).
@@ -108,15 +87,12 @@ nonisolated enum ElfPromptAssembler {
     /// one.
     private static func handOffRule(role: ElfPromptRole, context: ElfPromptContext) -> String? {
         switch role {
-        case .mainForeground:
-            if context.mainElfHandsOffWithTaskTags {
-                return context.elfHasTheWeb ? foregroundHandOffRuleForMainElfWithTaskTags : foregroundHandOffRuleForMainElfWithItsWebOffWithTaskTags
+        case .foreground:
+            if context.handsOffWithTaskTags {
+                return context.elfHasTheWeb ? foregroundHandOffRuleWithTaskTags : foregroundHandOffRuleWithItsWebOffWithTaskTags
             }
-            return (context.elfHasTheWeb ? foregroundHandOffRuleForMainElf : foregroundHandOffRuleForMainElfWithItsWebOff)
-                + " " + followUpRuleForMainElf
-        case .sideElfForeground:
-            guard context.offersSideElfHandOffTool else { return foregroundHandOffRuleForSideElfWithoutTools }
-            return context.elfHasTheWeb ? foregroundHandOffRuleForSideElf : foregroundHandOffRuleForSideElfWithItsWebOff
+            guard context.offersBackgroundTaskTool else { return foregroundHandOffRuleWithoutTools }
+            return (context.elfHasTheWeb ? foregroundHandOffRule : foregroundHandOffRuleWithItsWebOff) + " " + followUpRule
         case .backgroundWorker:
             let mustChooseWebOrFolders = context.elfHasTheWeb && context.hasUserFolderGrants && !context.allowsWebAndUserFoldersTogether
             return mustChooseWebOrFolders ? webOrFoldersRuleForWorkers : nil
@@ -135,12 +111,10 @@ nonisolated enum ElfPromptAssembler {
         // Earlier replies by other elfs are marked "[Name] " in the history.
         let bracketedNamesRule = " earlier replies marked with a name in brackets, like [Name], were said by that Elf, not you; never start your reply with a name in brackets."
         switch role {
-        case .mainForeground:
-            return "you're \(displayedName), the user's main Elf and manager of their Elfs — " + companionSituation + bracketedNamesRule
-        case .sideElfForeground:
-            return "you're \(displayedName), one of the user's Elfs. the user called you by name to talk to you directly — " + companionSituation + bracketedNamesRule
+        case .foreground:
+            return "you're \(displayedName), one of the user's Elfs; the user picked you to talk to — " + companionSituation + bracketedNamesRule
         case let .backgroundWorker(taskInstruction):
-            return "you're \(displayedName), one of the user's Elfs, working in the background on a task for the user (passed on by the main Elf, or asked of you directly). nobody is watching while you work: use your tools, keep notes of what you find, and finish with a short summary for the user. the task:\n" + taskInstruction
+            return "you're \(displayedName), one of the user's Elfs, working in the background on a task for the user (handed off from your chat with them, a schedule or a Shortcut). nobody is watching while you work: use your tools, keep notes of what you find, and finish with a short summary for the user. the task:\n" + taskInstruction
         }
     }
 
@@ -160,43 +134,23 @@ nonisolated enum ElfPromptAssembler {
         }
         return sectionLines.joined(separator: "\n")
     }
-
-    private static func rosterSection(roster: [ElfRosterEntry]) -> String? {
-        guard !roster.isEmpty else { return nil }
-        var sectionLines = ["your Elfs — the user's other Elfs, who you can hand work to:"]
-        for rosterEntry in roster {
-            let nameWithEmoji = rosterEntry.emoji.isEmpty ? rosterEntry.name : "\(rosterEntry.emoji) \(rosterEntry.name)"
-            var rosterLine = "- " + nameWithEmoji
-            let trimmedDescription = rosterEntry.description.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedDescription.isEmpty { rosterLine += ": " + trimmedDescription }
-            if !rosterEntry.topSkillNames.isEmpty { rosterLine += " (skills: " + rosterEntry.topSkillNames.joined(separator: ", ") + ")" }
-            if !rosterEntry.canWorkInBackground { rosterLine += " — can't work in the background" }
-            sectionLines.append(rosterLine)
-        }
-        return sectionLines.joined(separator: "\n")
-    }
 }
 
 // MARK: - Prompt context
 
 /// What the model is told about who it is: its name, soul, the user's
-/// preferences for it, its notes about the user, its skills, its own files
-/// and (for the main elf) its fellow elfs. Pure, so the prompt it produces
-/// is unit-tested.
+/// preferences for it, its notes about the user, its skills and its own
+/// files. Pure, so the prompt it produces is unit-tested.
 nonisolated struct ElfPromptContext: Equatable, Sendable {
     var elfName: String
     var soulText: String
-    /// What the Elfs know about the user: the main Elf's user.md.
+    /// What this Elf knows about the user: its own user.md.
     var profileText: String
-    /// True for a side Elf: it reads the main Elf's user.md and can't change it.
-    var userNotesAreSharedByTheMainElf = false
     var behaviour: ElfConfiguration.Behaviour
     var skills: [ElfSkill]
-    var role: ElfPromptRole = .mainForeground
+    var role: ElfPromptRole = .foreground
     /// The elf's own files, newest first ("files/trip.md").
     var ownNotePaths: [String] = []
-    /// The other elfs, for the main elf.
-    var roster: [ElfRosterEntry] = []
     /// For models without tool calling: its newest notes, whole.
     var preloadedNotes: [ElfPreloadedNote] = []
     /// The Elf sees the screen only when it calls look_at_screen (a model
@@ -212,12 +166,11 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// "Learn kit commands as Elfs work" (on by default): which way the
     /// kits section tells the Elf to save commands.
     var learnsKitCommandsAutomatically = true
-    /// Whether a side elf's turn offers start_background_task (its model
-    /// calls tools).
-    var offersSideElfHandOffTool = true
-    /// Whether the main elf's turn hands work off with the [ASSIGN_TASK]
-    /// tag (its model can't call tools).
-    var mainElfHandsOffWithTaskTags = false
+    /// Whether the turn offers start_background_task (its model calls tools).
+    var offersBackgroundTaskTool = true
+    /// Whether the turn hands work off with the [BACKGROUND_TASK] tag (its
+    /// model can't call tools).
+    var handsOffWithTaskTags = false
     /// The Elf's own web switch (on unless the user switched it off).
     var elfHasTheWeb = true
     /// Whether the user shared any of their folders with the Elf.
@@ -233,16 +186,14 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// How many of its own files the elf is shown by path.
     static let ownNotesIndexLimit = 50
 
-    /// Reads an elf's prompt context from its home folder. A side Elf
-    /// (`isMainElf: false`) gets the main Elf's notes about the user, since
-    /// only the main Elf keeps them.
-    static func reading(home: ElfHome, role: ElfPromptRole = .mainForeground, isMainElf: Bool = true) -> ElfPromptContext {
+    /// Reads an elf's prompt context from its home folder, its own notes about
+    /// the user (user.md) included: every Elf keeps its own.
+    static func reading(home: ElfHome, role: ElfPromptRole = .foreground) -> ElfPromptContext {
         let configuration = home.readConfiguration()
         return ElfPromptContext(
             elfName: configuration.identity.name,
             soulText: home.readSoul(),
-            profileText: isMainElf ? home.readUserNotes() : home.mainElfHomeBesideThis.readUserNotes(),
-            userNotesAreSharedByTheMainElf: !isMainElf,
+            profileText: home.readUserNotes(),
             behaviour: configuration.behaviour,
             skills: home.readSkills(),
             role: role,
@@ -264,7 +215,7 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
 
     /// The sections that open the system prompt.
     var promptSections: [String] {
-        ElfPromptAssembler.elfSections(role: role, context: self, ownNotePaths: ownNotePaths, roster: roster)
+        ElfPromptAssembler.elfSections(role: role, context: self, ownNotePaths: ownNotePaths)
     }
 
     var soulSection: String? {
@@ -291,11 +242,7 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
             return !trimmedLine.isEmpty && !trimmedLine.hasPrefix("#")
         }
         guard hasNotes else { return nil }
-        if userNotesAreSharedByTheMainElf {
-            return "what you know about the user (the main Elf's notes in its user.md, shared with every Elf; you can't change them — keep anything of your own under files/). use them naturally, never recite them:\n"
-                + trimmedProfile
-        }
-        return "what you know about the user (your own notes in user.md, shared with the user's other Elfs). use them naturally, never recite them:\n"
+        return "what you know about the user (your own notes in user.md). use them naturally, never recite them:\n"
             + trimmedProfile
     }
 
