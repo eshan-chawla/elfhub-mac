@@ -43,7 +43,7 @@ nonisolated enum KitCommandRunEffect: ElfEffectKindDefinition {
         /// The kit's sites and apps, as written in its files.
         let websiteHosts: [String]
         let applicationBundleIdentifiers: [String]
-        /// In the command's own order, then any others by name: exactly what runs.
+        /// The inputs the command declares, in its order: exactly what runs.
         let inputs: [Input]
         /// The kit's files when the card was asked: a change after refuses the run.
         let kitFingerprint: String
@@ -67,7 +67,7 @@ nonisolated enum KitCommandRunEffect: ElfEffectKindDefinition {
     /// hidden characters are shown on the card rather than refused.
     static let runsCommands = false
 
-    /// The payload for one run of a command, its inputs in the command's order.
+    /// The payload for one run of a command: its declared inputs, in its order.
     static func payload(
         command: KitCommand,
         of kit: Kit,
@@ -77,12 +77,11 @@ nonisolated enum KitCommandRunEffect: ElfEffectKindDefinition {
         kitFingerprint: String,
         showsPage: Bool
     ) -> Payload {
-        let declaredInputNames = command.inputs.map(\.name)
-        let orderedInputNames = declaredInputNames.filter { inputValues[$0] != nil }
-            + inputValues.keys.filter { !declaredInputNames.contains($0) }.sorted()
-        let orderedInputs = orderedInputNames.map { inputName in
-            let declaredInput = command.inputs.first { $0.name == inputName } ?? KitCommandInput(name: inputName, description: "")
-            return Input(name: inputName, value: inputValues[inputName] ?? "", isSecret: declaredInput.isSecret)
+        // Only the inputs the command declares, in its order: any other never reaches its script, so it's
+        // neither shown on the card nor kept with a parked task.
+        let orderedInputs = command.inputs.compactMap { declaredInput -> Input? in
+            guard let inputValue = inputValues[declaredInput.name] else { return nil }
+            return Input(name: declaredInput.name, value: inputValue, isSecret: declaredInput.isSecret)
         }
         return Payload(
             kitSlug: commandReference.kitSlug,

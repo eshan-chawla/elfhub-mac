@@ -158,15 +158,22 @@ nonisolated struct KitCommandInput: Equatable, Sendable {
     var declaredFormat: String? = nil
 
     /// A value the approval card shows masked: a Kit Spec input whose format
-    /// says password or secret, or one named like a password, token, PIN or
-    /// key (Kit Spec says kits must not ask for passwords; one that does is
-    /// still never shown).
+    /// says password or secret, or one named like a password, passcode,
+    /// secret, token, API key, one-time code or PIN ("pin", "pin-code",
+    /// "pin_number"; never "pin-a-post"). Kit Spec says kits must not ask for
+    /// passwords; one that does is still never shown.
     var isSecret: Bool {
         if let declaredFormat, ["password", "secret"].contains(declaredFormat.lowercased()) { return true }
-        let nameParts = Set(name.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init))
-        let secretNameParts: Set<String> = ["password", "passwd", "passcode", "passphrase", "secret", "token", "pin", "otp", "apikey"]
-        if !nameParts.isDisjoint(with: secretNameParts) { return true }
-        return nameParts.contains("api") && nameParts.contains("key")
+        let nameWords = name
+            .replacingOccurrences(of: #"([a-z0-9])([A-Z])"#, with: "$1 $2", options: .regularExpression)
+            .lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+        let secretWords: Set<String> = ["password", "passwd", "passphrase", "passcode", "secret", "token", "apikey", "otp"]
+        if !Set(nameWords).isDisjoint(with: secretWords) { return true }
+        let joinedNameWords = " " + nameWords.joined(separator: " ") + " "
+        if joinedNameWords.contains(" api key ") || joinedNameWords.contains(" one time code ") { return true }
+        return [["pin"], ["pin", "code"], ["pin", "number"]].contains(nameWords)
     }
 
     var isOptional: Bool {

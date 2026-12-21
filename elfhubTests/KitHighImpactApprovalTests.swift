@@ -256,7 +256,12 @@ struct KitHighImpactApprovalTests {
         let schemaInputs = try #require(KitSpecFormat.inputs(fromInputSchema: inputSchema))
         #expect(schemaInputs.first?.isSecret == true)
         #expect(KitCommandInput(name: "to", description: "who").isSecret == false)
-        #expect(KitCommandInput(name: "api-token", description: "").isSecret == true)
+        for secretName in ["password", "passcode", "client-secret", "api-token", "api-key", "apikey", "otp", "one-time-code", "pin", "pin-code", "pin_number"] {
+            #expect(KitCommandInput(name: secretName, description: "").isSecret, "\(secretName)")
+        }
+        for plainName in ["pin-a-post", "spinner", "topic", "message", "pinned-post"] {
+            #expect(!KitCommandInput(name: plainName, description: "").isSecret, "\(plainName)")
+        }
     }
 
     @Test func dontAllowRunsNothingAndTellsTheElfPlainly() async throws {
@@ -425,6 +430,37 @@ struct KitHighImpactApprovalTests {
         #expect(outcome.isFailure)
         #expect(backgroundContext.parkedEffectApproval == nil)
         #expect(fixture.launcher.environments.isEmpty)
+    }
+
+    @Test func inputsTheCommandDoesntDeclareNeverReachTheCardOrAParkedTask() async throws {
+        let fixture = try KitApprovalFixture()
+        defer { fixture.cleanUp() }
+        var inputs = Self.sendInputs
+        inputs["token"] = "tok-undeclared-1234"
+        // In a turn: not on the card, not passed to the script.
+        let toolContext = fixture.approvalFixture.foregroundContext()
+        let tool = fixture.kitTool()
+        let running = Task { @MainActor in
+            try await tool.run(argumentsJSON: KitApprovalFixture.argumentsJSON("messenger/send", inputs: inputs), context: toolContext)
+        }
+        let waitingCard = try await fixture.approvalFixture.waitForWaitingCard()
+        #expect(!waitingCard.request.exactPayload.contains("token"))
+        #expect(fixture.approvalFixture.gate.answer(requestIdentifier: waitingCard.id, with: .allowOnce, source: .click))
+        _ = try await running.value
+        #expect(fixture.launcher.environments.first?["ELFHUB_INPUT_TOKEN"] == nil)
+
+        // In the background: the parked request keeps nothing of it.
+        let backgroundContext = fixture.approvalFixture.backgroundContext()
+        let parkedOutcome = try await fixture.kitTool().run(
+            argumentsJSON: KitApprovalFixture.argumentsJSON("messenger/send", inputs: inputs),
+            context: backgroundContext
+        )
+        #expect(parkedOutcome.endsTheRun)
+        let parkedRequest = try #require(backgroundContext.parkedEffectApproval)
+        let storedPayload = try #require(parkedRequest.structuredPayload.decoded(as: KitCommandRunEffect.Payload.self))
+        #expect(storedPayload.inputs.map(\.name) == ["to", "message"])
+        #expect(!String(decoding: parkedRequest.structuredPayload.encodedValue, as: UTF8.self).contains("tok-undeclared-1234"))
+        #expect(!parkedRequest.exactPayload.contains("token"))
     }
 
     @Test func aRunRefusedBeforeItStartedIsLoggedAndToldAsNotDone() async throws {
