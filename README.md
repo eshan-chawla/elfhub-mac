@@ -33,7 +33,7 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 - **It sees what you see — when it needs to.** Your Elf asks for a look at the display under your mouse when your question is about the screen, and you can draw on the screen to show it something. Nothing is sent otherwise, except while it does a screen task for you and to a model that can't use tools, which gets a screenshot with each question.
 - **Points and annotates.** A pointer appears right on the element it means; highlights, circles, arrows, underlines and notes are drawn on screen in the Elf's orange, stroke by stroke as it speaks, on any monitor. Marks stay until the page changes or you press Esc, follow the page as you scroll, and change when you ask ("move the arrow to Cancel").
 - **Cards on your screen.** Ask by voice and a checklist, table, chart or picture opens as a card you can drag anywhere, until you close it.
-- **Keep as lesson.** Keep a reply that drew and replay it later — the same voice over a still of the screen, personal numbers blacked out, nothing sent.
+- **Lessons.** A reply that drew is kept on your Mac as a lesson. Ask to see it again and it replays — the same voice over a still of the screen, personal numbers blacked out, nothing sent; ask something similar and your Elf redraws the steps on your screen as it is now, with "Play the original" under its reply. Pin the ones you want to keep for good; the oldest others make room past 200 MB.
 - **Writes it down.** Steps, commands and code go into a floating notepad, line by line as it talks — selectable, copyable as text or Markdown, and saved with the chat.
 
 ### Act on your Mac — with your say-so

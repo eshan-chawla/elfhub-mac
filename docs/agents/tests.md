@@ -37,7 +37,18 @@ One entry per test file, with what it covers.
   other; stopping the active one); a whole replay reading only the lesson's own files once and playing only their bytes; the replay
   files name no model, voice or network; the lesson screen from placed marks; the chat's Keep as lesson, waiting for speech, nothing
   drawn, no screenshot, Delete all chats letting go of held lessons and the chat on screen, keeping for a deleted chat doing nothing
-  and saying so, two keeps at once with room for one, only the last five replies held)
+  and saying so, two keeps at once with room for one, only the last five replies held; with "Keep drawn answers as lessons" off)
+- `AutomaticLessonTests` (automatic lessons: kept once the reply finishes speaking with its title and app, unpinned; the switch on by
+  default and remembered; off, only the press keeps one, pinned; over the per-lesson cap not kept and nothing said; Save chats off
+  keeps it in memory only; Pin and Unpin saved without moving the chat; the oldest unpinned lessons make room (size and count),
+  pinned never, only pinned → not kept and nothing said, the dropped lesson's files and record gone; older lessons decode as pinned;
+  titles from the user's words; index matching by meaningful words and inflections, stop words alone matching nothing, same app first,
+  newest next, at most 3; the index fenced with ids, titles, apps and dates, never sentences; only foreground, non-hands-free turns
+  with tools and lessons get them; an Elf's catalog from its own chats, none from a deleted chat; the lesson tool: replay records the
+  use and hands back no words, no id takes this chat's newest, an unknown id is a plain error, build_on fenced with the sentences and
+  mark labels and marking `.file`, its words never backing `remember`; the tool counted as only reading; the index file names no model,
+  voice or network; "Play the original" under a reply that built on one, a replayed lesson opening and starting only after the reply's
+  voice, once; a removed lesson leaving no link; `.elf` export leaving lesson uses out)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
   5 s pass, labels and notes appearing whole with no animation,

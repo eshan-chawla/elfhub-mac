@@ -169,7 +169,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sentence in the elf's name (`ElfVoicePreview`).
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
-- **`MainAppSettingsViews.swift`** (~1285 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
+- **`MainAppSettingsViews.swift`** (~1340 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
   updates, with the tour and setup (Take the tour, or Resume the tour and Start over; Redo onboarding…) under More; Models (`ModelsSettingsContent`,
   ModelsSettingsView.swift); Providers and keys (`ProvidersAndKeysSettingsContent`); Usage and limits (`UsageAndLimitsSettingsContent`,
   hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`); Tools and capabilities — acting on your screen (Take actions with
@@ -212,7 +212,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~580 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~1,170 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+- **`ChatConversationStore.swift`** (~1,240 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
   `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
   store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
   reveal in Finder, history turns for the model); a reply's `keptLesson` and the lesson files beside the chat
@@ -265,7 +265,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~2,380 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~2,470 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
@@ -715,9 +715,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SavedScreenGuidance.swift`** (~170 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views;
   `displayLocalShape` (also used by lessons).
-- **`SavedLesson.swift`** (~615 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept;
-  decoding accepts only `SavedLessonFileNames`), `SavedLessonLimits` (12 MB a lesson, 200 MB in all), `SavedLessonTextTiming`, the
-  held material (`ReplyLessonScreen`, `ReplySpeechRecording`, `LessonSentenceMaterial`, `ReplyLessonMaterial`), `SavedLessonKeeper`
+- **`SavedLesson.swift`** (~675 lines) — Lessons (Show S5): `SavedLesson` / `SavedLessonMark` / `SavedLessonSentence` (what's kept,
+  with its title, app and pin — an older lesson decodes as pinned; decoding accepts only `SavedLessonFileNames`), `SavedLessonLimits`
+  and `SavedLessonCaps` (12 MB a lesson, 200 MB and 100 lessons in all), `SavedLessonTextTiming`, the
+  held material (`ReplyLessonScreen` with its app, `ReplySpeechRecording` with chained finished handlers, `LessonSentenceMaterial`,
+  `ReplyLessonMaterial` with its title), `SavedLessonKeeper`
   (masks again, compacts audio, caps) and `SavedLessonAudioCompressor` (AVFoundation, measured in memory: compressed audio kept, WAV →
   raw AAC only while chats are saved, ADTS recognised, file type hints, leftover work folders removed at launch).
 - **`SavedLessonReplay.swift`** (~460 lines) — `LessonFileReading` and `SavedLessonFiles` (a lesson's own files, read once),
@@ -725,13 +727,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`AVAudioPlayer` from the stored bytes, next clip prepared, finish reported), `SavedLessonReplayCoordinator` (one replay at a time)
   and `SavedLessonReplayPlayer` (play / pause / stop, sentences moving on when their time and clip are both done, run identifier).
   No model, voice or network.
-- **`SavedLessonViews.swift`** (~335 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept) and
-  `SavedLessonReplayCard` (the replay inside the reply from its `SavedLessonFiles`, readable labels, with Remove; stopped when its
-  window hides, `WindowHiddenObserver`).
-- **`TextChatViewModel+Lessons.swift`** (~225 lines) — `ReplyLessonOffer`; holding the last five replies' material, keeping (one at a
-  time, chat still in the store, both caps, save, record on the reply), dropping all on Delete all chats, removing a lesson, and
-  `ChatLessonFileReader`.
-- **`TextChatView.swift`** (~3,245 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`SavedLessonViews.swift`** (~480 lines) — `KeepLessonRow` ("Keep as lesson" and why it couldn't be kept, while lessons aren't
+  kept automatically), `KeptLessonRow` (Replay lesson / Hide lesson, Pin / Unpin), `PlayTheOriginalLessonRow` and
+  `SavedLessonReplayCard` (the replay inside the reply from its `SavedLessonFiles`, readable labels, with Remove on its own reply
+  only; starts on a request only once its window is visible; stopped when its window hides, `WindowHiddenObserver`).
+- **`SavedLessonIndex.swift`** (~275 lines) — Bringing lessons back: `SavedLessonCatalogEntry`, `SavedLessonUse` (a reply's replay
+  or build-on, saved on it), `SavedLessonSpace` (which unpinned lessons make room, oldest first), `SavedLessonIndex` (titles from the
+  user's own words, word-overlap matching with same-app ranking, at most 3, and the fenced prompt section of ids, titles, apps and
+  dates), `LessonUseForTurn` and `LessonTool` (`lesson(id, mode)`: replay records it, build_on returns the Elf's own earlier words
+  fenced and marks the turn `.file`). No model, voice or network.
+- **`TextChatViewModel+Lessons.swift`** (~460 lines) — `ReplyLessonOffer`, `ReplyLessonCard` / `ReplyLessonCardKey`,
+  `ReplyLessonLink`; holding the last five replies' material and keeping it automatically once it finishes speaking (switch on) or on
+  the press (pinned), one at a time (chat still in the store, caps, making room by dropping the oldest unpinned lessons' files and
+  records in place, save, record on the reply; automatic failures silent), Pin / Unpin in place, the lesson catalog per Elf, replay
+  cards shown and started on request (a replayed lesson after the reply's voice), dropping all on Delete all chats, removing a
+  lesson, and `ChatLessonFileReader`.
+- **`TextChatView.swift`** (~3,355 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   the chat a Shortcut's run reports in (`conversationIdentifierForShortcutRun`, `recordShortcutRunStarted`),
   a Services quote placed in the composer, unsent, and a message sent with it marked as outside content (`OutgoingChatMessage`),
   What's new's Try it example placed the same way as plain words, unsent (`placeExampleInComposer`),

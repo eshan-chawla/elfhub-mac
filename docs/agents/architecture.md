@@ -1484,9 +1484,11 @@
   elfhub's marks); both have a Before / After switch (`BeforeAfterPicker`), and clicking opens `ScreenshotViewerSheet` over the chat
   with the same switch. Saving, screenshots and deletion are in Settings › Privacy and permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
-- **Lessons** (Show S5; `SavedLesson.swift`, `SavedLessonReplay.swift`, `SavedLessonViews.swift`, `TextChatViewModel+Lessons.swift`):
-  a reply that drew on the screen can be kept as a lesson — the user's choice, "Keep as lesson" under the reply (`KeepLessonRow`),
-  never automatic. `CompanionTurnPipeline` hands the chat `TurnResult.lessonScreen` (`ReplyLessonScreen.make`: the guidance
+- **Lessons** (Show S5; `SavedLesson.swift`, `SavedLessonReplay.swift`, `SavedLessonViews.swift`, `SavedLessonIndex.swift`,
+  `TextChatViewModel+Lessons.swift`): a reply that drew on the screen is kept as a lesson automatically once it finishes speaking,
+  while "Keep drawn answers as lessons" is on (Settings › Privacy and permissions, on by default,
+  `ChatConversationStore.isKeepingDrawnAnswersAsLessonsEnabled`); off, only "Keep as lesson" under the reply (`KeepLessonRow`) keeps
+  one, as before, and that lesson is pinned (the user chose it). `CompanionTurnPipeline` hands the chat `TurnResult.lessonScreen` (`ReplyLessonScreen.make`: the guidance
   capture's `imageData` — the masked, privacy-filtered image the model saw, never `comparisonImageData` — with the reply's pointer and
   marks on that display, display-local, each `SavedLessonMark` keeping its label, emphasis and `spokenCue`; nil when nothing was drawn
   or for models without vision), whatever "Save screenshots with chats" says. A spoken reply's `StreamingReplyPresenter` keeps a
@@ -1496,7 +1498,11 @@
   finishes when the utterance ends (`startUtterance(using:onUtteranceEnded:)`, said through or stopped). `CompanionManager` puts it
   on `TurnResult.replySpeechRecording`. `TextChatViewModel.completeExchange` holds both (`ReplyLessonMaterial`) in memory for the
   last `maximumRepliesHoldingLessonMaterial` (5) replies that drew; deleting the chat lets them go; nothing is held after a relaunch.
-  The button waits for the reply to finish speaking (`ReplyLessonOffer.waitingForSpeech`). Keeps run one at a time
+  The automatic keep and the button both wait for the reply to finish speaking (`ReplyLessonOffer.waitingForSpeech`;
+  `ReplySpeechRecording.addFinishedHandler`). Each lesson stores a title — the user's own words that led to the reply (a Services
+  quote's lines left out), on one line, cut at a word to about 80 characters (`SavedLessonIndex.title`) — the app whose ordinary
+  window was under the first mark or the pointer (`CompanionTurnPipeline.appNameUnderGuidanceOnScreen`; never elfhub's own or a
+  privacy-blocked app), its date, and `isPinned` (a lesson saved before this decodes as pinned). Keeps run one at a time
   (`lessonKeepingQueueTail`: each waits for the one before to store its files, so two can't pass the total cap on the same space).
   Keeping (`SavedLessonKeeper.makeLesson`) runs the screenshot through the personal-number masker again (`defaultScreenshotMasker`,
   following the user's switch; only its output is stored), turns each sentence's audio compact with AVFoundation alone
@@ -1507,10 +1513,13 @@
   are removed at launch, `removeLeftoverWorkFolders`), and times each sentence by its stored audio's played length, or by its words
   (`SavedLessonTextTiming`, 2.5 words a second, at least 1 s) when no audio was kept (voice off, Apple's voice, a sentence cut off).
   `audioFileExtension(guessedFrom:)` tells ADTS (`FF F1`/`FF F9`, layer bits 00) from an MP3 frame. Caps
-  (`SavedLessonLimits`): 12 MB a lesson, 200 MB for all lessons on disk and in memory; over either, the reply says why
-  (`SavedLessonKeeper.KeepFailure.explanation`) and nothing already kept is removed. A reply whose marks had no screenshot says a
-  lesson can't be kept for it. A reply whose chat is no longer in the store (deleted, alone or with Delete all chats) is never kept:
-  the press does nothing and says so (`KeepFailure.chatDeleted`), so a deleted chat can't be saved back. Settings › Delete all chats
+  (`SavedLessonLimits`, `SavedLessonCaps`): 12 MB a lesson (over it, not kept), 200 MB and 100 lessons for all lessons on disk and in
+  memory; a keep that would pass either drops the oldest unpinned lessons first (`SavedLessonSpace.lessonsToDrop`: their files and
+  their `keptLesson`, changed in place so their chats keep their place and time, `changeConversationInPlace` /
+  `ChatConversationStore.replaceConversationInPlace`), never a pinned one; when only pinned lessons fill it the new one isn't kept. A
+  press says why it wasn't kept (`SavedLessonKeeper.KeepFailure.explanation`); an automatic keep says nothing. A reply whose marks
+  had no screenshot can't be kept. A reply whose chat is no longer in the store (deleted, alone or with Delete all chats) is never
+  kept (the press says so, `KeepFailure.chatDeleted`), so a deleted chat can't be saved back. Settings › Delete all chats
   goes through `TextChatViewModel.deleteAllConversations`, which also lets go of every held lesson and starts the chat on screen
   afresh. The lesson is saved on the reply (`StoredChatMessage.keptLesson`, decoded with `try?`, never sent to a model, cleared by
   `ElfExporter.conversationWithOnlyExchanges`) and its files under `Conversations/Lessons/<conversation id>/<lesson id>/`
@@ -1519,7 +1528,9 @@
   memory for the session while "Save chats" is off (written out if it's turned on); `deleteConversation` and `deleteAllConversations`
   remove them, and the replay card's Remove (asks first) removes one. At launch `removeOrphanedLessonFolders` removes UUID-named
   folders under Lessons whose chat has no file, and (chats saved, so loaded) lesson folders no reply keeps. Settings' "Delete saved
-  screenshots" leaves lessons (its dialog says so) and its size counts only the Screenshots folder. `SavedLessonReplayCard` is built
+  screenshots" leaves lessons (its dialog says so) and its size counts only the Screenshots folder. Under a reply with a lesson,
+  `KeptLessonRow` offers Replay lesson (opens the card below and plays it; Hide lesson closes it) and Pin / Unpin (in place).
+  `SavedLessonReplayCard` is built
   from a `SavedLessonFiles` value loaded once through a `LessonFileReading` reader (`ChatLessonFileReader`), asked only for the
   lesson's own screenshot and clip names; everything it shows and plays comes from that value. It replays inside the reply: the
   screenshot, the marks through the overlay's own `ScreenAnnotationShapeView` (Annotation Orange — what an Elf drew; labels and notes
@@ -1539,7 +1550,25 @@
   sentence as a new one, `startsNewSentence`, so a sentence said twice is two; live speech is unchanged), so each mark is drawn as its
   sentence is said (Reduce Motion: whole as it starts); a mark whose words no kept sentence holds is whole from the start; before
   playing and after the end every mark shows whole. Replay sends nothing: no model, voice service or network
-  (`SavedLessonTests.aWholeReplayReadsOnlyTheLessonsOwnFilesAndPlaysOnlyTheirBytes`, and a source scan as a second check).
+  (`SavedLessonTests.aWholeReplayReadsOnlyTheLessonsOwnFilesAndPlaysOnlyTheirBytes`, and a source scan as a second check). A card
+  asked to play (Replay pressed, or a replay the Elf asked for) starts only once its window is visible, once per request
+  (`lessonCardsWaitingToStartReplay`, cleared when a new question begins).
+  Bringing lessons back (`SavedLessonIndex.swift`): before a turn, `CompanionTurnPipeline.lessonsOfferedForTurn` gives the user's own
+  foreground turns (main or side Elf, a model that calls tools, never a hands-free sentence, background task, scheduled or Shortcut
+  run) the lessons of the answering Elf's chats (`TextChatViewModel.lessonCatalog(forSpeakingElfIdentifier:)`: a side Elf's own
+  chat, or the main Elf's chats; a deleted chat's are gone). Code picks at most 3 whose title shares a meaningful word or an
+  inflection with the user's own words (`SavedLessonIndex.matchingEntries`: everyday and "show me again" words ignored; lessons on
+  the app in front first, then the newest) and adds after the user's words a section (`promptSection`) listing id, title, app and
+  date only, fenced as content, with when to use them — never a sentence or the screenshot; no section when none match. The
+  `lesson` tool (`LessonTool`, offered whenever the turn has lessons; counted as only reading for fallback restarts) takes `mode`
+  and an optional `id` (left out: this chat's newest lesson; an unknown id is a plain error). `replay` records the use
+  (`LessonUseForTurn` → `TurnResult.lessonUse` → `StoredChatMessage.lessonUse`, decoded with `try?`, never sent to a model, cleared
+  by `.elf` export) and hands the model no words; the chat opens that lesson's card under the reply and starts it once the reply's
+  own voice has finished (`openReplayedLesson`). `build_on` returns the lesson's sentences and mark labels fenced as the Elf's own
+  earlier explanation, never the user's words (consent and the tools judge only the user's message; the turn is marked `.file`, so
+  `remember` keeps only the user's own words and Always allow doesn't apply), and tells it to look at today's screen; "Play the
+  original" (`PlayTheOriginalLessonRow`) then opens the original's card under the reply (`ReplyLessonCard.linkedLesson`, without
+  Remove).
 - **Attachments (files in the chat)**: the composer takes images and documents — dropped on its box (`ChatAttachmentDropReader`; the
   box's edge turns blue while a file is over it; a drop's files and images are gathered first and added in one call, in the order
   dropped, so the notice names every one left out), pasted with Command + V while it has the keyboard (`ChatComposerPasteWatcher`: a
