@@ -1448,7 +1448,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~340 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` or Kit Spec's `kit-package`, version 1), `KitPackage` (layout, limits,
+- **`KitPackageLayout.swift`** (~50 lines) — Foundation only, because `scripts/kits/kit-registry.sh` compiles it (with
+  `ElfPackage.swift` and `ElfArchive.swift`) into the registry tool: a .kit's layout and limits (25 MB, 1,000 files, 20 MB in all, 5 MB
+  a file, visible paths inside kit/) and `validatedFiles`, the import's checks the tool's `check` uses too.
+- **`KitPackage.swift`** (~330 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` or Kit Spec's `kit-package`, version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~650 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
@@ -1919,7 +1922,8 @@ One entry per subfolder; `scripts/README.md` describes how to run them.
   (`--check` writes nothing and exits 1 when it would change).
 - **`scripts/icon/`** — `make-app-icon.swift` and `make-menu-bar-icon.swift`, the only way the app icon sizes and the menu bar glyph are
   rebuilt.
-- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks` and `KitRegistryIndexReading`):
+- **`scripts/kits/`** — `kit-registry.sh` (runs `kit-registry.swift`, which compiles in `KitStaticChecks`, `KitRegistryIndexReading`
+  and `KitPackageLayout` with `ElfPackage` and `ElfArchive`):
   `--check` (a Kit Spec index against the schema's required fields) and `check` (and every package as elfhub verifies it) for the
   official kit registry repo, `index` for a registry in elfhub's own 0.2.0 format; `registry-template/` holds that format's first files.
 - **`scripts/strings/`** — `update-string-catalog.swift`: syncs `elfhub/Localizable.xcstrings` from the `.stringsdata` the unit-test build

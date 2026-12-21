@@ -380,41 +380,65 @@ func checkIndexAgainstSchema(indexURL: URL) -> Int {
     return problems.count
 }
 
-/// A .kit's manifest and files, after checking that its files are exactly the ones its manifest lists, each with
-/// its size and SHA-256. Paths are inside the kit (no "kit/").
-func packageContents(at packageURL: URL, displayName: String) -> (format: String, slug: String, version: String, files: [String: Data])? {
-    guard let manifestObject = (try? JSONSerialization.jsonObject(with: unzipOutput(["-p", packageURL.path, "manifest.json"]))) as? [String: Any],
-          let manifestFormat = manifestObject["format"] as? String,
-          [packageFormat, kitSpecPackageFormat].contains(manifestFormat),
-          let kitIdentity = manifestObject["kit"] as? [String: Any],
-          let manifestSlug = kitIdentity["slug"] as? String, let manifestVersion = kitIdentity["version"] as? String,
-          let manifestEntries = manifestObject["entries"] as? [[String: Any]] else {
-        print("BAD        \(displayName) isn't a .kit (its manifest.json doesn't read)")
+/// A .kit's manifest and files, after the checks elfhub gives a .kit on import (`KitPackageLayout.validatedFiles`,
+/// compiled in from the app: at most 1,000 files, 20 MB in all and 5 MB a file, no hidden path part, safe paths, no
+/// file squeezed past 100 to 1, and its files exactly the ones its manifest lists, each with its size and SHA-256).
+/// Paths are inside the kit (no "kit/").
+func packageContents(packageData: Data, displayName: String) -> (format: String, slug: String, version: String, files: [String: Data])? {
+    var manifestFormat = ""
+    var manifestSlug = ""
+    var manifestVersion = ""
+    let validatedFiles: [(path: String, data: Data)]
+    do {
+        validatedFiles = try KitPackageLayout.validatedFiles(packageData: packageData, manifestEntries: { manifestData in
+            guard let manifestObject = (try? JSONSerialization.jsonObject(with: manifestData)) as? [String: Any],
+                  let format = manifestObject["format"] as? String, [packageFormat, kitSpecPackageFormat].contains(format),
+                  let kitIdentity = manifestObject["kit"] as? [String: Any],
+                  let slug = kitIdentity["slug"] as? String, let version = kitIdentity["version"] as? String,
+                  let entryObjects = manifestObject["entries"] as? [[String: Any]] else {
+                throw ElfImportRejection.missingOrDamagedManifest
+            }
+            manifestFormat = format
+            manifestSlug = slug
+            manifestVersion = version
+            return try entryObjects.map { entryObject in
+                guard let path = entryObject["path"] as? String, let size = KitRegistryIndexReading.integerValue(entryObject["size"]),
+                      let sha256 = entryObject["sha256"] as? String else { throw ElfImportRejection.missingOrDamagedManifest }
+                return ElfPackageEntry(path: path, size: size, sha256: sha256)
+            }
+        })
+    } catch let rejection as ElfImportRejection {
+        print("BAD        \(displayName): \(packageRefusal(rejection)) — elfhub refuses it")
         return nil
-    }
-    let listedNames = Set(String(decoding: unzipOutput(["-Z1", packageURL.path]), as: UTF8.self)
-        .split(separator: "\n").map(String.init).filter { !$0.hasSuffix("/") })
-    let manifestPaths = manifestEntries.compactMap { $0["path"] as? String }
-    guard manifestPaths.count == manifestEntries.count, listedNames == Set(manifestPaths + ["manifest.json"]) else {
-        print("BAD        \(displayName)'s files aren't the ones its manifest lists")
+    } catch {
+        print("BAD        \(displayName) isn't a .kit elfhub reads")
         return nil
     }
     var kitFiles: [String: Data] = [:]
-    for manifestEntry in manifestEntries {
-        guard let entryPath = manifestEntry["path"] as? String, entryPath.hasPrefix("kit/"),
-              let entrySize = KitRegistryIndexReading.integerValue(manifestEntry["size"]),
-              let entrySHA256 = manifestEntry["sha256"] as? String else {
-            print("BAD        \(displayName) has a manifest entry outside kit/ or without its size and SHA-256")
-            return nil
-        }
-        let entryData = unzipOutput(["-p", packageURL.path, entryPath])
-        guard entryData.count == entrySize, sha256Hex(entryData) == entrySHA256 else {
-            print("BAD        \(displayName): \(entryPath) doesn't match its manifest")
-            return nil
-        }
-        kitFiles[String(entryPath.dropFirst("kit/".count))] = entryData
+    for validatedFile in validatedFiles where validatedFile.path.hasPrefix(KitPackageLayout.kitFolderPrefix) {
+        kitFiles[String(validatedFile.path.dropFirst(KitPackageLayout.kitFolderPrefix.count))] = validatedFile.data
     }
     return (manifestFormat, manifestSlug, manifestVersion, kitFiles)
+}
+
+/// Why elfhub refuses a package, for the registry's maintainer.
+func packageRefusal(_ rejection: ElfImportRejection) -> String {
+    let limits = KitPackageLayout.limits
+    switch rejection {
+    case .notAnElfFile, .madeByAnEarlyTestBuild: return "it isn't a zip elfhub reads"
+    case .missingOrDamagedManifest: return "its manifest.json doesn't read"
+    case .madeByANewerElfhub: return "its manifest is of a newer format"
+    case .tooManyEntries: return "it has more than \(limits.maximumEntryCount) files"
+    case .tooLarge:
+        return "it is over \(KitPackageLayout.maximumPackageBytes / 1_048_576) MB, its files over \(limits.maximumTotalBytes / 1_048_576) MB "
+            + "in all, a file over \(limits.maximumFileBytes / 1_048_576) MB, or a file is compressed more than "
+            + "\(ElfImportValidator.maximumCompressionRatio) to 1"
+    case let .unsupportedEntry(path): return "\(path) is stored in a way elfhub doesn't read (encrypted, a link or zip64)"
+    case let .unsafePath(path): return "\(path) has a name elfhub won't write"
+    case let .unexpectedEntry(path): return "\(path) doesn't belong in a .kit (outside kit/, or a hidden name)"
+    case let .duplicateEntry(path): return "\(path) appears twice"
+    case let .checksumMismatch(path): return "\(path) isn't the file its manifest lists"
+    }
 }
 
 /// `check` on a Kit Spec registry: --check, then every listed package as elfhub 0.3.0 will verify and add it.
@@ -435,12 +459,7 @@ func checkKitSpecRegistry(registryURL: URL) {
             problemCount += 1
             continue
         }
-        guard packageData.count <= 25 * 1024 * 1024 else {
-            print("BAD        \(registryEntry.file) is over 25 MB")
-            problemCount += 1
-            continue
-        }
-        guard let package = packageContents(at: packageURL, displayName: registryEntry.file) else {
+        guard let package = packageContents(packageData: packageData, displayName: registryEntry.file) else {
             problemCount += 1
             continue
         }

@@ -91,23 +91,14 @@ nonisolated enum KitImportProblem: LocalizedError, Equatable {
 
 nonisolated enum KitPackage {
     static let fileExtension = "kit"
-    static let kitFolderPrefix = "kit/"
+    // The layout and limits live in KitPackageLayout, which the registry tool compiles too.
+    static let kitFolderPrefix = KitPackageLayout.kitFolderPrefix
     /// A .kit larger than this isn't even read.
-    static let maximumPackageBytes = 25 * 1024 * 1024
-    static let limits = ElfImportValidator.PackageLimits(
-        maximumEntryCount: 1_000,
-        maximumTotalBytes: 20 * 1024 * 1024,
-        maximumFileBytes: 5 * 1024 * 1024
-    )
+    static let maximumPackageBytes = KitPackageLayout.maximumPackageBytes
+    static let limits = KitPackageLayout.limits
 
-    /// manifest.json, and visible files inside kit/ (no part of the path
-    /// starts with "." — so no .audit.json can come with it).
     static func isInTheLayout(_ path: String) -> Bool {
-        if path == KitPackageManifest.fileName { return true }
-        guard path.hasPrefix(kitFolderPrefix) else { return false }
-        let pathInsideKit = path.dropFirst(kitFolderPrefix.count)
-        let pathComponents = pathInsideKit.split(separator: "/", omittingEmptySubsequences: false)
-        return !pathComponents.isEmpty && pathComponents.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+        KitPackageLayout.isInTheLayout(path)
     }
 
     // MARK: Writing
@@ -178,10 +169,8 @@ nonisolated enum KitPackage {
         var packageManifest: KitPackageManifest?
         let validatedFiles: [(path: String, data: Data)]
         do {
-            validatedFiles = try ElfImportValidator.validatedFiles(
+            validatedFiles = try KitPackageLayout.validatedFiles(
                 packageData: packageData,
-                limits: limits,
-                isInTheLayout: isInTheLayout,
                 manifestEntries: { manifestData in
                     guard let decodedManifest = try? JSONDecoder().decode(KitPackageManifest.self, from: manifestData),
                           KitPackageManifest.readableFormatIdentifiers.contains(decodedManifest.format) else {

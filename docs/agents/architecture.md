@@ -3340,9 +3340,11 @@
     one with a newer version (merged as above). A check counts whether or not GitHub answered, so the registry is asked at most once a
     day; Settings shows when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
-    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` and `KitRegistryIndexReading` into `kit-registry.swift`)
+    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks`, `KitRegistryIndexReading` and `KitPackageLayout` with
+    `ElfPackage` and `ElfArchive` into `kit-registry.swift`)
     checks a Kit Spec `index.json` against the schema's required fields (`--check`) and every listed package as elfhub
-    verifies it, with the blocking rules (`check`); the elfhub-kits repo's own build writes that index. `index` still writes a
+    verifies it, with the blocking rules and a .kit's own limits (`check`; `KitPackageLayout.validatedFiles`, the import's code:
+    1,000 files, 20 MB in all, 5 MB a file, no hidden path part, no file squeezed past 100 to 1); the elfhub-kits repo's own build writes that index. `index` still writes a
     0.2.0-format `index.json` byte for byte as before and refuses a Kit Spec registry; `scripts/kits/registry-template/` holds
     that format's first files.
   - **Which kit tools a turn offers** (`KitToolOffer`, from `KitsForTurn.offer(for:)` with a `KitToolAsker`): decided once when a turn

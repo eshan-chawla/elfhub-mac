@@ -363,6 +363,72 @@ struct KitSpecRegistryTests {
         #expect(try KitRegistryClient.verifiedPackage(packageData: publishedPackage, registryEntry: undescribedRegistryEntry).registryEntry.version == "1.1.0")
     }
 
+    // MARK: The registry tool's limits
+
+    /// A package with its manifest listing every file, as a .kit is made.
+    private static func packageData(withKitFiles kitFiles: [(path: String, data: Data)], allowingAnyCompressionRatio: Bool = false) throws -> Data {
+        let entries = kitFiles.map { ElfPackageEntry(path: "kit/" + $0.path, size: $0.data.count, sha256: ElfImportValidator.sha256Hex($0.data)) }
+        let manifestObject: [String: Any] = [
+            "format": "kit-package", "formatVersion": 1,
+            "kit": ["slug": "linkedin", "name": "LinkedIn", "description": "", "version": "1.1.0"],
+            "entries": entries.map { ["path": $0.path, "size": $0.size, "sha256": $0.sha256] },
+            "totals": ["entryCount": entries.count, "byteCount": kitFiles.reduce(0) { $0 + $1.data.count }],
+        ]
+        let manifestData = try JSONSerialization.data(withJSONObject: manifestObject)
+        return try ElfArchive.zipData(
+            files: [ElfArchiveFileToWrite(path: "manifest.json", data: manifestData)]
+                + kitFiles.map { ElfArchiveFileToWrite(path: "kit/" + $0.path, data: $0.data) },
+            allowingAnyCompressionRatio: allowingAnyCompressionRatio
+        )
+    }
+
+    /// The checks a .kit gets on import live in code the registry tool compiles too, so `check` refuses what elfhub
+    /// would: more than 1,000 files, over 20 MB in all or 5 MB a file, a hidden path part, a file squeezed past 100 to 1.
+    @Test func theRegistryToolAndTheImportShareTheKitPackageLimits() throws {
+        let kitJSON = (path: "kit.json", data: Data(#"{"kitSpec":"0.1"}"#.utf8))
+        func manifestEntries(_ manifestData: Data) throws -> [ElfPackageEntry] {
+            let manifestObject = try #require(try JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+            let entryObjects = try #require(manifestObject["entries"] as? [[String: Any]])
+            return entryObjects.compactMap { entryObject in
+                guard let path = entryObject["path"] as? String, let size = entryObject["size"] as? Int,
+                      let sha256 = entryObject["sha256"] as? String else { return nil }
+                return ElfPackageEntry(path: path, size: size, sha256: sha256)
+            }
+        }
+        func refusal(_ packageData: Data) -> ElfImportRejection? {
+            do {
+                _ = try KitPackageLayout.validatedFiles(packageData: packageData, manifestEntries: manifestEntries)
+                return nil
+            } catch let rejection as ElfImportRejection {
+                return rejection
+            } catch {
+                return .notAnElfFile
+            }
+        }
+        #expect(refusal(try Self.packageData(withKitFiles: [kitJSON])) == nil)
+        let tooManyFiles = [kitJSON] + (1...1_000).map { (path: "notes/\($0).md", data: Data("\($0)".utf8)) }
+        #expect(refusal(try Self.packageData(withKitFiles: tooManyFiles)) == .tooManyEntries)
+        #expect(refusal(try Self.packageData(withKitFiles: [kitJSON, (path: "commands/x/.hidden", data: Data("x".utf8))]))
+                == .unexpectedEntry("kit/commands/x/.hidden"))
+        let squeezed = (path: "notes.md", data: Data(repeating: UInt8(ascii: "a"), count: 1_000_000))
+        #expect(refusal(try Self.packageData(withKitFiles: [kitJSON, squeezed], allowingAnyCompressionRatio: true)) == .tooLarge)
+        let overFiveMegabytes = (path: "big.md", data: Data(count: 5 * 1024 * 1024 + 1))
+        #expect(refusal(try Self.packageData(withKitFiles: [kitJSON, overFiveMegabytes], allowingAnyCompressionRatio: true)) == .tooLarge)
+        // The import uses exactly these.
+        #expect(KitPackage.limits.maximumEntryCount == 1_000)
+        #expect(KitPackage.limits.maximumTotalBytes == KitPackageLayout.limits.maximumTotalBytes)
+        #expect(KitPackage.maximumPackageBytes == KitPackageLayout.maximumPackageBytes)
+
+        // And so does the registry tool: its build compiles them in, and its Kit Spec check reads packages through them.
+        let repositoryRootURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let buildScript = try String(contentsOf: repositoryRootURL.appendingPathComponent("scripts/kits/kit-registry.sh"), encoding: .utf8)
+        for sharedFile in ["elfhub/KitPackageLayout.swift", "elfhub/ElfPackage.swift", "elfhub/ElfArchive.swift"] {
+            #expect(buildScript.contains("$repository_root/\(sharedFile)"), "\(sharedFile)")
+        }
+        let toolSource = try String(contentsOf: repositoryRootURL.appendingPathComponent("scripts/kits/kit-registry.swift"), encoding: .utf8)
+        #expect(toolSource.contains("KitPackageLayout.validatedFiles("))
+    }
+
     // MARK: Adding and updating
 
     @Test func aKitSpecKitIsAddedAsOfficialExactlyAsPublished() async throws {
