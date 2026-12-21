@@ -1394,6 +1394,11 @@ other events, the visibility helper only in tabs
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
+- `KitSpecSavingTests` (Elf saves in Kit Spec: a new kit for an app or site written as kit.json, SKILL.md and command.json; each kept
+  save a patch version and SKILL.md's list; an Elf's own spec command replaced, a command.json or spec kit it didn't write left alone;
+  no KIT.md beside a kit.json; a format-1 Elf kit stays format 1; a put-back removing the description files it created; effects from
+  kind and code, a recorded Send click declaring message; the schemas' shape; a save aimed at Chrome going to "Chrome — my commands";
+  Settings never showing two kits by one name; View code showing a spec command's files; save_command's input names and descriptions)
 - `KitSpecFormatTests` (Kit Spec 0.1 kits: the spec's minimal template and LinkedIn example read as kits and pass the automatic
   checks; unknown and vendor fields ignored; a kit or command elfhub can't read left out; required inputs from the schema's list; typed
   inputs for page code; chains and briefs; kit.json and command.json winning over KIT.md and COMMAND.md; a plain skill or broken kit.json

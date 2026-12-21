@@ -3086,9 +3086,20 @@
     kind's brief). Each description file is read only when exactly so named (`KitLibrary.exactlyNamedFileURL`: on a case-insensitive
     volume `Kit.JSON` is no kit.json, as for the check and a .kit). In a folder holding both, kit.json and each command.json win; a kit.json that doesn't parse is no kit (never a
     fall back to KIT.md), a command.json that doesn't parse or has a `format: file` input leaves that command out. Nothing is rewritten:
-    a spec kit is read as it is, its trust is the same fingerprint over every file, and Elfs don't save into it yet
-    (`Kit.reasonElfsDontChangeIt`; placement passes it by), nor into a format-1 kit's command folder holding a command.json,
-    parsing or not (`KitCommandSaver.describedByACommandJSONReason`, before anything is written; an unasked save's refusal stays quiet). Its commands run like format-1 ones, with Kit Spec's names alongside
+    a spec kit is read as it is and its trust is the same fingerprint over every file. Elfs save into a spec kit only when it is
+    their own (`.made-by-elf.json`; someone else's is `Kit.reasonElfsDontChangeIt`, placement passes it by), and only over a
+    command.json an Elf's kept save wrote (its SHA-256 in `KitCommandRunStats.elfWrittenCommandJSONSHA256`); never into a
+    format-1 kit's command folder holding a command.json, parsing or not, nor into a kit whose kit.json can't be read, nor a
+    command folder holding a COMMAND.md (`KitCommandSaver.describedByACommandJSONReason`, `unreadableKitJSONReason`,
+    `describedByACommandMarkdownReason`, before anything is written; an unasked save's refusal stays quiet), and a KIT.md is never
+    written beside a kit.json. **Elf saves in Kit Spec** (`KitSpecWriting.swift`): a new Elf kit for a site or app (one with
+    `targets`; a terminal-only kit, or an http page command, stays format 1) is written as kit.json (kitSpec "0.1", version 1.0.0,
+    no publisher), SKILL.md (the commands listed with their effects, the body kept on later saves) and per command command.json
+    with run.sh or run.js and notes.md; each kept save bumps the patch version. Effects are elfhub's (`KitDeclaredEffects`, never a
+    model's): page code reads and navigates, and fills and submits when it may change the page; a screen command navigates, fills
+    when it types, and a clicked control's or menu item's name sends a message (publishes for post, publish, share, tweet), deletes,
+    buys or submits (`ConsentPolicy.sensitiveEffect`); a terminal one reads, and reaches the network or local files as its check
+    found; the kit's are the union of its commands'. Kits on disk keep their format: a format-1 Elf kit stays format 1. Its commands run like format-1 ones, with Kit Spec's names alongside
     elfhub's (below), and its page code needs extension 1.14.0, which also names the object `kit`.
   - **Where a kit came from** is elfhub's own record, never what a file says (`KitLibrary.sourceFromRecords`): built-in only for a
     built-in kit's slug whose KIT.md is the one elfhub writes there and with no kit.json or command.json added (they'd be read instead;
@@ -3206,7 +3217,14 @@
     steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app forward and waits until it's
     in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or `--by dx,dy`) by DOM id, else
     role and title (plus `--near X,Y`, where the control was, so the same one of several with that name is found again; a drop target
-    has none), else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in another app brings it forward
+    has none; a DOM id keeps its role and title beside it, so the script says what the control is for its effects), else
+    `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`, `menu --app <bundle> 'Format' 'Font' 'Bold'` (2–6 titles;
+    a title equal to an input's value becomes that input); a pressed control (Accessibility's press) becomes a click by its role and
+    name, a set field a click, ⌘A and typing its text, a clipboard write followed by a paste (⌘V or a Paste menu item) typing that
+    text (`withClipboardPastesAsTyping`; one never pasted can't be repeated), and app switching (⌘Tab, ⌘`, ⌃arrows, F3) and steps in
+    the Dock, Stage Manager or Mission Control are left out; a browser_fill or browser_scroll_to (an element known only by the
+    outline's number) can't be repeated, since the receipt holds no stable locator. save_as and save_screen_steps take `steps`, the
+    numbers of the report's "steps it took" (numbered across joined sub-tasks) that did the job, so detours are left out; a step in another app brings it forward
     first, a page step on a site the command didn't open checks `page-address` first; a typed value equal to an input's becomes that
     input, any other becomes a new input (`text-1`, "what to type into “Subject”"), so typed text is never written; an address keeps
     its host and path; a path segment or query value that is an input's value becomes that input (a query value is compared with a
@@ -3220,8 +3238,10 @@
     rather than none); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`,
     an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
-    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
-    launch). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served, from
+    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in or official kits or someone else's
+    spec kit: a request naming one ("Chrome") goes to the Elfs' own "Chrome — my commands" unless they already have a kit by that
+    name. Settings › Kits never shows two kits by one name (a later one gets its folder's name after it, `KitSettingsText.shownNames`),
+    and View code shows a spec command's own files (command.json, code, notes; `KitLibrary.filesToView`). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served, from
     before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up its
     command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md only when
     the command adds a site or app, so an imported kit keeps its own; save_command, which passes `keepsEarlierDetails`, first carries
@@ -3562,7 +3582,11 @@
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right,
     --keys], hover, drag, keys, type, check frontmost / page-address / browser-extension-connected / browser-extension-user-scripts,
-    progress; elements by `--dom-id`, `--role`/`--title` (with `--near x,y`: of several controls with one role and name, the one within
+    progress, menu (an app's menu command by its path of 2–6 titles, `--app` required, no element; chosen through
+    `MenuBarCommandPerformer` only while that app's menu bar is in front, after the hard lines; a browser's menus refused as for the
+    screen agent; a third-party kit's item that logs out, locks, shuts down, restarts or sleeps the Mac refused, and the static check
+    blocks such a menu or keys line in any kit; Paste under a password field or Secure Event Input refused; its app level click when
+    the item only changes the view, else full); elements by `--dom-id`, `--role`/`--title` (with `--near x,y`: of several controls with one role and name, the one within
     24 points of `--near`, else none; without it the first), `--open-panel`, `--go-to-folder-field`) to `KitActServer`
     (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act). It accepts only this user's process
     running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch, never in the unit-test host.

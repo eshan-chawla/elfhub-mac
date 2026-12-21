@@ -1405,15 +1405,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
   `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter; `reasonElfsDontChangeIt`
   (built-in, official and Kit Spec kits).
-- **`KitSpecFormat.swift`** (~285 lines) — reading Kit Spec 0.1 kits, never writing them: `KitSpecFormat.kit` (kit.json and SKILL.md),
+- **`KitSpecFormat.swift`** (~285 lines) — reading Kit Spec 0.1 kits (writing is `KitSpecWriting.swift`'s): `KitSpecFormat.kit` (kit.json and SKILL.md),
   `command` (command.json with notes.md or brief.md; `format: file` inputs and unknown kinds left out), `inputs(fromInputSchema:)`,
   `typedInputValues` (a spec command's integer, number and boolean inputs as their types for page code), the spec's file names.
-- **`KitLibrary.swift`** (~1,160 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
+- **`KitSpecWriting.swift`** (~258 lines) — what an Elf's save writes into a Kit Spec kit: `KitDeclaredEffects` (a command's effects
+  from its kind and code, never asked of a model: typing fills, a control's name sends a message, publishes, deletes, buys or
+  submits), `KitSpecWriter` (command.json, kit.json with targets and the union of its commands' effects, SKILL.md listing the
+  commands with the body kept, the next patch version; pretty, sorted JSON).
+- **`KitLibrary.swift`** (~1,310 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`,
   `readKit` (kit.json / command.json before KIT.md / COMMAND.md), `sourceFromRecords`, `recordMadeByElf` (.made-by-elf.json), `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run
   counts in .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`),
   the check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
-  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
-  and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of the kit untouched),
+  (through a staging folder), `writeCommand`, `writeSpecCommand` (command.json, code, notes.md, kit.json and SKILL.md),
+  `filesToView` (View code: a spec command's command.json, code and notes), `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's folder, KIT.md
+  and .audit.json copied back, description files the backup lacks removed, the backup kept until the end; replaced items wait hidden beside the kits; the rest of the kit untouched),
   `keepEarlierVersion` (.versions/); official kits' `.official.json` (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`,
   `installOfficialKit` (which writes the record) with `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and
   the deleted ones in .removed-official.json (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
@@ -1426,11 +1431,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the review's instruction, request with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor`
   (`automaticFindings`: size first, then the static checks, off the main actor; then the model; one check per kit at a time;
   `KitAuditOutcome`).
-- **`KitRecording.swift`** (~825 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
-  action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
+- **`KitRecording.swift`** (~990 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+  action and its receipt; a pressed control as a click, a set field as click + ⌘A + type, a clipboard write and its paste as typing,
+  a menu item as a menu step; app switching and the Dock, Stage Manager and Mission Control never), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
-  `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~935 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+  `KitShell` (quoting; a DOM id with its role and name), `KitCommandPlacement` (which kit; a request naming a kit Elfs don't change
+  goes to "<Name> — my commands").
+- **`KitCommandSaver.swift`** (~1,080 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
   and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
   (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
@@ -1527,7 +1534,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
   (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
   the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,210 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+- **`KitScreenActionExecutor.swift`** (~1,310 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
   private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
