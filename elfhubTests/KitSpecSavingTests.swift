@@ -111,7 +111,7 @@ struct KitSpecSavingTests {
         #expect(commandJSON["doneWhen"] as? String == "the note is there")
 
         let skillMarkdown = try Self.text(atPath: "notes/SKILL.md", in: library)
-        #expect(skillMarkdown.hasPrefix("---\nname: notes\n"))
+        #expect(skillMarkdown.hasPrefix("---\nname: \"notes\"\n"))
         #expect(skillMarkdown.contains("kit-spec: \"0.1\""))
         #expect(skillMarkdown.contains("## Commands"))
         #expect(skillMarkdown.contains("- `new-note` (" + commandEffects.joined(separator: ", ") + "): Makes a new note with a title"))
@@ -253,6 +253,25 @@ struct KitSpecSavingTests {
         #expect(!Self.exists("notes/SKILL.md", in: library))
         #expect(!Self.exists("notes/kit.json", in: library))
         #expect(Self.exists("notes/KIT.md", in: library))
+    }
+
+    /// SKILL.md's frontmatter scalars are YAML double-quoted strings, so a name or description holding ": ", or
+    /// starting with "#" or "-", reads back as written (backslashes and quotes escaped).
+    @Test func skillFrontmatterScalarsAreDoubleQuoted() {
+        for kitName in [#"Ops: daily"#, "#team", "- lists", #"Say "hi" \ bye"#] {
+            let skillMarkdown = KitSpecWriter.skillMarkdown(kitSlug: "ops", kitName: kitName, kitDescription: "", commands: [], earlierSkillMarkdown: nil)
+            let frontmatterLines = skillMarkdown.components(separatedBy: "\n").prefix(8)
+            let descriptionLine = frontmatterLines.first { $0.hasPrefix("description: ") } ?? ""
+            #expect(descriptionLine.hasPrefix("description: \""), "\(kitName): \(descriptionLine)")
+            #expect(descriptionLine.hasSuffix("\""), "\(kitName): \(descriptionLine)")
+            #expect(frontmatterLines.contains("name: \"ops\""), "\(kitName)")
+            #expect(frontmatterLines.contains { $0.hasPrefix("compatibility: \"") }, "\(kitName)")
+            let escapedName = kitName.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            #expect(descriptionLine == "description: \"Commands your Elfs made for \(escapedName).\"", "\(kitName)")
+            let readBack = SkillFrontmatterParser.parse(skillMarkdown, keysToRead: ["name", "description"]).frontmatterValues
+            #expect(readBack["description"] == "Commands your Elfs made for \(kitName).", "\(kitName)")
+            #expect(readBack["name"] == "ops")
+        }
     }
 
     // MARK: Effects, worked out by elfhub

@@ -3095,7 +3095,8 @@
     `describedByACommandMarkdownReason`, before anything is written; an unasked save's refusal stays quiet), and a KIT.md is never
     written beside a kit.json. **Elf saves in Kit Spec** (`KitSpecWriting.swift`): a new Elf kit for a site or app (one with
     `targets`; a terminal-only kit, an http page command, or a screen command only on a site in a browser, stays format 1) is written as kit.json (kitSpec "0.1", version 1.0.0,
-    no publisher), SKILL.md (the commands listed with their effects, the body kept on later saves) and per command command.json
+    no publisher), SKILL.md (frontmatter scalars as YAML double-quoted strings; the commands listed with their effects, the body kept
+    on later saves) and per command command.json
     with run.sh or run.js and notes.md; each kept save bumps the patch version. Effects are elfhub's (`KitDeclaredEffects`, never a
     model's): page code reads and navigates, and fills and submits when it may change the page; a screen command navigates, fills
     when it types, and a clicked control's or menu item's name sends a message (publishes for post, publish, share, tweet), deletes,

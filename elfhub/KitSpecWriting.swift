@@ -214,9 +214,9 @@ nonisolated enum KitSpecWriter {
         let oneLineDescription = KitCommandWriter.oneLine(kitDescription.isEmpty ? "Commands your Elfs made for \(kitName)." : kitDescription)
         let frontmatter = [
             "---",
-            "name: \(kitSlug)",
-            "description: \(String(oneLineDescription.prefix(maximumDescriptionCharacters)))",
-            "compatibility: \(compatibilityLine)",
+            "name: \(yamlDoubleQuoted(kitSlug))",
+            "description: \(yamlDoubleQuoted(String(oneLineDescription.prefix(maximumDescriptionCharacters))))",
+            "compatibility: \(yamlDoubleQuoted(compatibilityLine))",
             "metadata:",
             "  kit-spec: \"\(specVersion)\"",
             "---",
@@ -242,6 +242,12 @@ nonisolated enum KitSpecWriter {
             bodySections = [Self.replacingCommandsSection(in: earlierBody, with: commandsSection)]
         }
         return frontmatter + "\n\n" + bodySections.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n") + "\n"
+    }
+
+    /// A YAML double-quoted string: a name or description holding ": " or starting with "#" or "-" reads back as
+    /// written. Backslashes and quotes are escaped; the text is one line already.
+    static func yamlDoubleQuoted(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     /// The body with its "## Commands" section (to the next "## " heading or the end) replaced, or the section added
