@@ -203,16 +203,16 @@ final class KitCommandSaver {
             }
         }
 
-        let backupURL: URL?
-        do {
-            backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
-            try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
-            // elfhub's own record of who made the kit, so its source never rests on what its KIT.md says.
-            if isNewKit { try library.recordMadeByElf(kitSlug: kit.slug) }
-        } catch {
+        func logCouldNotWrite(_ error: Error) {
             // elfhub's own sentence for the Elf, never the error's words (they can name a path with the user's name or a
             // kit's file names); those go only to this Mac's log.
             companionLogger.error("A kit save couldn't be written (\(kit.slug, privacy: .public)/\(draft.command.slug, privacy: .public)): \(error.localizedDescription, privacy: .private)")
+        }
+        let backupURL: URL?
+        do {
+            backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
+        } catch {
+            logCouldNotWrite(error)
             return .notSaved(reason: Self.couldNotWriteReason)
         }
         // Only what this save wrote is put back (its command's folder, KIT.md when it wrote it, and the check's record),
@@ -230,6 +230,15 @@ final class KitCommandSaver {
                 return .notSaved(reason: "\(reason) The kit couldn't be put back as it was; ask the user to look at it in Settings › Kits.")
             }
             return .notSaved(reason: reason)
+        }
+        do {
+            try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
+            // elfhub's own record of who made the kit, so its source never rests on what its KIT.md says.
+            if isNewKit { try library.recordMadeByElf(kitSlug: kit.slug) }
+        } catch {
+            // Part of the save may be on disk, unchecked, while the Elf is told nothing was saved: it is put back.
+            logCouldNotWrite(error)
+            return putBack(Self.couldNotWriteReason)
         }
         // The reviewing model's words, about code its author can steer: fenced for the Elf.
         func putBackForFailedCheck(_ failedAuditRecord: KitAuditRecord) -> KitSaveOutcome {

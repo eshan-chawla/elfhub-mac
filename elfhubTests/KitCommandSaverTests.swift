@@ -250,6 +250,24 @@ struct KitCommandSaverTests {
         #expect(library.readScript(of: try #require(KitCommandReference(kitSlug: "numbers", commandSlug: "tidy"))) == "echo tidy\n")
     }
 
+    @Test func aSaveWhoseRecordCantBeWrittenIsPutBack() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // A new kit's record that it was made by an Elf can't be written: a folder holds its name.
+        let kitFolderURL = library.directory.appendingPathComponent("numbers", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: kitFolderURL.appendingPathComponent(KitLibrary.madeByElfFileName, isDirectory: true), withIntermediateDirectories: true
+        )
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "tidy", description: "", inputs: [])
+
+        let outcome = await saver.save(Self.terminalDraft("tidy", script: "echo tidy\n"), request: request, intoKitSlug: "numbers")
+        #expect(Self.reasonNotSaved(outcome) == KitCommandSaver.couldNotWriteReason)
+        // The Elf is told nothing was saved, so nothing unchecked is left behind to run.
+        #expect(!FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent("commands/tidy").path))
+        #expect(library.readKit(slug: "numbers")?.command(withSlug: "tidy") == nil)
+    }
+
     @Test func anUnaskedSaveIntoACommandFolderWithACommandJSONStaysQuiet() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
