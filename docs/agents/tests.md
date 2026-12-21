@@ -51,7 +51,8 @@ One entry per test file, with what it covers.
   voice or network; "Play the original" under a reply that built on one, a replayed lesson opening and starting only after the reply's
   voice, once; a replay the Elf made while its chat isn't showing bringing the main window forward on that chat once the voice is
   said through (a faked presenter), never for a kept lesson, build_on, a chat showing, a gone lesson or after outside content (the tool
-  noting each kind read before it); the main window's page counting as the chat only on the chat section or an Elf's Chat tab; every
+  noting each kind read before it); the main window's page counting as the chat only on the chat section (or an ended tour's), and a
+  hosted page and the real `MainAppView` recording it (`recordsWhetherItShowsTheOpenChat`) as they appear and as the section changes; every
   way a reply's voice is cut off (push-to-talk, Esc, the voice off, hands-free speech, a new turn's utterance, driven through the real
   speech player) and a reply the user stopped neither starting the replay, bringing the window nor keeping the lesson; a reply said
   through after the next question began starting nothing; the voice telling said through from stopped; a failed write dropping no
@@ -868,8 +869,8 @@ One entry per test file, with what it covers.
   carry writes none)
 - `AskElfhubServiceTests` (a selection becomes `> ` lines in the composer with nothing sent or saved; blank lines and line endings; a
   blank selection changes nothing; cut at 8,000 characters with a quoted note, a huge selection cut before it's read, repeated
-  selections kept under the cap together; focus taken by a chat view shown later; a quote for an open side Elf's chat stays on its
-  page; typed text kept above; the quote judged on the text (emptied, Undo, edited); a sent message's own words leave quoted lines out;
+  selections kept under the cap together; focus taken by a chat view shown later; a quote goes to the selected Elf's stream, shown in
+  the chat section (`aQuoteGoesToTheSelectedElfsStream`); typed text kept above; the quote judged on the text (emptied, Undo, edited); a sent message's own words leave quoted lines out;
   such a turn's context has `.sharedText` and only the user's words; memory leaves out only a marked message's quoted lines and the mark is
   saved; the real send path (`typedTurnResponderForTests`) sends the quote marked and saves it marked; "Try again" on a saved quoting
   question still quotes outside text and can't make a schedule; the service reads the pasteboard's text; Info.plist declares both)
@@ -1201,10 +1202,10 @@ One entry per test file, with what it covers.
   day and session dividers)
 - `ElfProfileSheetTests` (the profile's sections are all there in their order, Background work among them; Clear history offers all, or
   older than a day, a week or a month, with each choice's cutoff; a clear is refused while a reply runs and says why, and one older than
-  a week keeps newer messages; the main Elf's profile uses its own memory keeper)
+  a week keeps newer messages; a summary that can't be read isn't offered for editing, and a summary save that fails says so while
+  one that works keeps the trimmed text; the main Elf's profile uses its own memory keeper)
 - `ElfSwitcherTests` (every Elf listed, main first, the selected one ticked, a badge that is only a count; a switch refused while a reply
-  runs says why and goes through once it ends; the window opens on the remembered Elf's stream; the main window never forces the main
-  Elf's stream)
+  runs says why and goes through once it ends; the window opens on the remembered Elf's stream)
 - `SelectedElfStoreTests` (the main Elf first, a pick remembered across launches, a remembered Elf that's gone falls back to main, no
   switch while work runs, the main Elf selected when the selected Elf is deleted or gone and not for an empty roster read)
 - `ElfProfilesTests` (another Elf's name typed to the main Elf is the main Elf's ordinary message; switching refused while a turn runs;

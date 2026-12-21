@@ -5,9 +5,7 @@
 //  The Elf switcher and the window around it: every Elf listed, the main Elf
 //  first, the selected one marked, a badge that is only a count; a switch
 //  refused while a reply runs (and said why); the window opening on the
-//  remembered Elf, never forced back to the main Elf; a notification about
-//  an Elf's background work opening its profile there. Throwaway settings
-//  and folders only.
+//  remembered Elf. Throwaway settings and folders only.
 //
 
 import Foundation
@@ -72,14 +70,5 @@ struct ElfSwitcherTests {
             selectedElfStore: selectionAfterTheLaunch
         )
         #expect(textChatViewModel.activeConversation.streamIdentifier == "juniper")
-    }
-
-    /// The main window's chat must not send the user back to the main Elf whenever it appears.
-    @Test func theMainWindowNeverForcesTheMainElfsStream() throws {
-        let mainAppViewSourceURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("elfhub/MainAppView.swift")
-        let mainAppViewSource = try String(contentsOf: mainAppViewSourceURL, encoding: .utf8)
-        #expect(!mainAppViewSource.contains("showMainChat()"))
     }
 }

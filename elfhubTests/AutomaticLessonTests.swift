@@ -12,8 +12,11 @@
 //  folders and defaults only.
 //
 
+import AppKit
+import Combine
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import elfhub
 
@@ -1049,6 +1052,40 @@ struct AutomaticLessonTests {
         #expect(showsTheOpenChat(.tutorial, isTutorialActive: false), "an ended walkthrough shows the chat")
     }
 
+    /// The flag lesson replays read (`isShowingConversation`) follows the page the main window shows: a hosted
+    /// MainAppView sets it as it appears, and it changes with the section.
+    @Test func theMainWindowSaysWhetherItShowsTheOpenChatAsItsPageChanges() async throws {
+        let shownSection = ShownMainWindowSection(section: .settings(.general))
+        let visibilityRecorder = MainWindowChatVisibilityRecorderForTests()
+        let hostedSectionPage = try HostedViewForTests(rootView: SectionPageForTests(shownSection: shownSection, visibilityRecorder: visibilityRecorder))
+        defer { hostedSectionPage.close() }
+        try await hostedSectionPage.waitUntil { !visibilityRecorder.isMainWindowShowingTheOpenChat && visibilityRecorder.recordCount == 1 }
+
+        shownSection.section = .chat
+        try await hostedSectionPage.waitUntil { visibilityRecorder.isMainWindowShowingTheOpenChat }
+        shownSection.section = .developer(.whatsNew)
+        try await hostedSectionPage.waitUntil { !visibilityRecorder.isMainWindowShowingTheOpenChat }
+        #expect(visibilityRecorder.recordCount == 3)
+
+        // The real window records it too, from the page it opens on.
+        let companionManager = CompanionManager.shared
+        defer { companionManager.isMainWindowShowingTheOpenChat = false }
+        let hostedChatWindow = try HostedViewForTests(rootView: MainAppView(
+            companionManager: companionManager,
+            initialSection: .chat,
+            showsPagesBeforeSetupForSnapshots: true
+        ))
+        try await hostedChatWindow.waitUntil { companionManager.isMainWindowShowingTheOpenChat }
+        hostedChatWindow.close()
+        let hostedSettingsWindow = try HostedViewForTests(rootView: MainAppView(
+            companionManager: companionManager,
+            initialSection: .settings(.general),
+            showsPagesBeforeSetupForSnapshots: true
+        ))
+        defer { hostedSettingsWindow.close() }
+        try await hostedSettingsWindow.waitUntil { !companionManager.isMainWindowShowingTheOpenChat }
+    }
+
     // MARK: - A reply whose voice was stopped
 
     /// How the reply's voice is cut off before it's said through. Each one
@@ -1267,5 +1304,76 @@ struct AutomaticLessonTests {
             drewMarks: false
         ).assistantMessageIdentifier
         #expect(textChatViewModel.lessonLink(forReplyWithIdentifier: replyIdentifier) == nil)
+    }
+}
+
+// MARK: - Hosting a view for the main window's chat visibility
+
+@MainActor
+private final class ShownMainWindowSection: ObservableObject {
+    @Published var section: MainAppSection
+    init(section: MainAppSection) { self.section = section }
+}
+
+@MainActor
+private final class MainWindowChatVisibilityRecorderForTests: MainWindowChatVisibilityRecording {
+    private(set) var recordCount = 0
+    var isMainWindowShowingTheOpenChat = false {
+        didSet { recordCount += 1 }
+    }
+}
+
+private struct SectionPageForTests: View {
+    @ObservedObject var shownSection: ShownMainWindowSection
+    let visibilityRecorder: MainWindowChatVisibilityRecorderForTests
+
+    var body: some View {
+        Color.clear
+            .recordsWhetherItShowsTheOpenChat(
+                MainWindowChatVisibility.showsTheOpenChat(
+                    sectionShownInDetail: shownSection.section,
+                    isSetupComplete: true,
+                    isTutorialActive: false
+                ),
+                in: visibilityRecorder
+            )
+    }
+}
+
+/// A view in a borderless window far off screen, so SwiftUI runs its updates as it would in a real window.
+@MainActor
+private final class HostedViewForTests<Content: View> {
+    private let offscreenWindow: NSWindow
+    private let hostingView: NSHostingView<Content>
+
+    init(rootView: Content) throws {
+        let windowSize = NSSize(width: 900, height: 700)
+        hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = NSRect(origin: .zero, size: windowSize)
+        offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: windowSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.isReleasedWhenClosed = false
+        offscreenWindow.contentView = hostingView
+        offscreenWindow.orderFrontRegardless()
+        hostingView.layoutSubtreeIfNeeded()
+    }
+
+    /// Lays the view out until `condition` holds, for at most two seconds (SwiftUI applies changes on its next pass).
+    func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while !condition() {
+            try #require(ContinuousClock.now < deadline, "the hosted view didn't update in time")
+            hostingView.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func close() {
+        offscreenWindow.orderOut(nil)
+        offscreenWindow.contentView = nil
     }
 }

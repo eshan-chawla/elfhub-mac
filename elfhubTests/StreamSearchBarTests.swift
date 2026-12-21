@@ -74,8 +74,8 @@ struct StreamSearchBarTests {
         // Asked before the Elf's newest page was even read (a search result or a notification click).
         let revealRefusal = await textChatViewModel.reveal(messageIdentifier: storedMessages[20].id, inElf: "juniper")
         #expect(revealRefusal == nil)
-        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: "juniper")
-        for _ in 0..<20 { await Task.yield() }
+        // The reveal merged the newest page before filling the gap; nothing is left to land after it.
+        await textChatViewModel.waitForNewestPage(ofStreamWithIdentifier: "juniper")
 
         #expect(textChatViewModel.activeConversation.streamIdentifier == "juniper")
         #expect(textChatViewModel.revealedMessageIdentifier == storedMessages[20].id)

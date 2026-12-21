@@ -49,6 +49,26 @@ enum MainWindowChatVisibility {
     }
 }
 
+/// Where the main window says whether its page shows the open chat (CompanionManager, which lesson replays ask).
+@MainActor
+protocol MainWindowChatVisibilityRecording: AnyObject {
+    var isMainWindowShowingTheOpenChat: Bool { get set }
+}
+
+extension CompanionManager: MainWindowChatVisibilityRecording {}
+
+extension View {
+    /// Keeps `recorder.isMainWindowShowingTheOpenChat` equal to `isShowingTheOpenChat`, from the first appearance on.
+    func recordsWhetherItShowsTheOpenChat(
+        _ isShowingTheOpenChat: Bool,
+        in recorder: some MainWindowChatVisibilityRecording
+    ) -> some View {
+        onChange(of: isShowingTheOpenChat, initial: true) { _, isNowShowingTheOpenChat in
+            recorder.isMainWindowShowingTheOpenChat = isNowShowingTheOpenChat
+        }
+    }
+}
+
 enum MainAppSection: Hashable {
     case chat
     /// The optional walkthrough; reachable from the sidebar only while it runs.
@@ -282,6 +302,8 @@ struct MainAppView: View {
             mainAppNavigation.open(requestedMainAppSection)
             companionManager.requestedMainAppSection = nil
         }
+        // A lesson replay the user asked for starts only where its chat shows.
+        .recordsWhetherItShowsTheOpenChat(isShowingTheOpenChat, in: companionManager)
         // An Elf's profile something asked for (a notification about its background work, "Switch model", an
         // imported Elf): the sheet, on the section named.
         .onReceive(companionManager.$requestedElfProfile) { requestedElfProfile in

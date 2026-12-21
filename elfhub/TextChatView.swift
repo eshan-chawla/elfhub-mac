@@ -508,6 +508,13 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
+    /// Until the stream's newest page, once asked for, has been read and merged into its window, and the steps asked for
+    /// before now have run.
+    func waitForNewestPage(ofStreamWithIdentifier streamIdentifier: String) async {
+        await newestPageLoadingByStreamIdentifier[streamIdentifier]?.value
+        await streamLibrary.waitForQueuedSteps(ofElf: streamIdentifier)
+    }
+
     /// The page before the first loaded message of the stream on screen (the user scrolled to the top).
     func loadOlderPage() async {
         let streamIdentifier = activeConversation.streamIdentifier
@@ -532,8 +539,7 @@ final class TextChatViewModel: ObservableObject {
     func reveal(messageIdentifier: UUID, inElf elfIdentifier: String) async -> SelectedElfStore.SelectionRefusal? {
         if let selectionRefusal = selectElf(withIdentifier: elfIdentifier) { return selectionRefusal }
         // The newest page is put in first, so the gap to the message is filled from where it starts.
-        await newestPageLoadingByStreamIdentifier[elfIdentifier]?.value
-        await streamLibrary.waitForQueuedSteps(ofElf: elfIdentifier)
+        await waitForNewestPage(ofStreamWithIdentifier: elfIdentifier)
         if loadedStreamWindow(forStreamIdentifier: elfIdentifier)?.messages.contains(where: { $0.id == messageIdentifier }) == true {
             revealedMessageIdentifier = messageIdentifier
             return nil

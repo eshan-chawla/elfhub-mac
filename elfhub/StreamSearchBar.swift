@@ -160,10 +160,15 @@ struct StreamSearchField: View {
         HStack(spacing: DS.Spacing.sm) {
             let searchFieldName = String(
                 localized: "Search every Elf",
-                comment: "The chat's top-band search field: its name for VoiceOver and the example shown while it is empty."
+                comment: "The chat's top-band search field: its name for VoiceOver."
+            )
+            let searchFieldExample = String(
+                localized: "hotel in Porto",
+                comment: "The chat's top-band search field: an example of words to search for, shown while it is empty."
             )
             TextField(searchFieldName, text: $searchModel.words, prompt: DS.noFieldPrompt)
-                .dsFieldExample(searchFieldName, isShown: searchModel.words.isEmpty)
+                .dsFieldExample(searchFieldExample, isShown: searchModel.words.isEmpty)
+                .accessibilityLabel(searchFieldName)
                 .dsFieldChrome(hasSearchGlyph: true, focusState: $isFieldFocused)
                 .autocorrectionDisabled()
                 .onSubmit {

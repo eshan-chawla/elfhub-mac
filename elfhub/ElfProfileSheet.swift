@@ -12,6 +12,7 @@
 //
 
 import SwiftUI
+import os
 
 // MARK: - Sections
 
@@ -171,9 +172,15 @@ struct ElfProfileSheet: View {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(ElfProfileSection.allCases) { profileSection in
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(profileSection.title)
-                                    .font(DS.Typography.headingSmall)
-                                    .foregroundColor(DS.Colors.textPrimary)
+                                HStack(spacing: DS.Spacing.xs) {
+                                    Text(profileSection.title)
+                                        .font(DS.Typography.headingSmall)
+                                        .foregroundColor(DS.Colors.textPrimary)
+                                    // What of the Elf reaches the language model, and where its files live.
+                                    if profileSection == .about {
+                                        SettingsInfoButton(explanation: Self.whatGoesToTheModelExplanation)
+                                    }
+                                }
                                 sectionContent(profileSection)
                             }
                             .id(profileSection)
@@ -198,6 +205,11 @@ struct ElfProfileSheet: View {
             elfEditor.reload()
         }
     }
+
+    static let whatGoesToTheModelExplanation = String(
+        localized: "An Elf's soul, its skills and its notes about you go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor.",
+        comment: "Elf profile › About: info button explaining what of the Elf is sent to the language model."
+    )
 
     @ViewBuilder
     private func sectionContent(_ profileSection: ElfProfileSection) -> some View {
@@ -316,6 +328,8 @@ struct ElfMemorySection: View {
     @AppStorage(MainElfMemorySettings.isEnabledKey) private var buildsMemoryFromChats = true
     @State private var summaryText = ""
     @State private var hasLoadedSummary = false
+    /// Why the summary couldn't be read: the editor stays off, so a save can't replace a summary the user never saw.
+    @State private var summaryReadProblem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -355,32 +369,87 @@ struct ElfMemorySection: View {
                 savedText: summaryText,
                 characterLimit: ElfStreamHistoryBuilder.maximumSummaryCharacters,
                 editorHeight: 120,
-                onSave: { editedSummaryText in saveSummary(editedSummaryText) },
+                onSave: { _ in },
                 resetButtonTitle: String(localized: "Clear summary…", comment: "Elf profile › Memory: button clearing the stream summary. Keep the “…”: the dialog swaps it for “?”."),
                 resetConfirmationMessage: String(
                     localized: "This empties the summary of earlier conversations. The messages themselves stay.",
                     comment: "Elf profile › Memory: confirmation before clearing the stream summary."
                 ),
-                onReset: { saveSummary("") }
+                onReset: {},
+                saveAsynchronously: { editedSummaryText in await saveSummary(editedSummaryText) },
+                resetAsynchronously: { await saveSummary("") }
             )
             .disabled(!hasLoadedSummary)
+            if let summaryReadProblem {
+                Text(summaryReadProblem)
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .task(id: elfEditor.elf.id) { await loadSummary() }
     }
 
-    private func loadSummary() async {
-        let elfIdentifier = elfEditor.elf.id
-        let storedSummary: ElfStreamSummary? = try? await companionManager.textChatViewModel.streamLibrary.perform(onStreamOf: elfIdentifier) { store in
-            try await store.summary()
+    /// The summary as stored, "" when there is none yet, or nil when it couldn't be read.
+    static func readSummaryText(elfIdentifier: String, streamLibrary: ElfStreamLibrary) async -> String? {
+        do {
+            let storedSummary: ElfStreamSummary? = try await streamLibrary.perform(onStreamOf: elfIdentifier) { store in
+                try await store.summary()
+            }
+            return storedSummary?.text ?? ""
+        } catch {
+            companionLogger.error("An Elf's conversation summary couldn't be read: \(error.localizedDescription, privacy: .public)")
+            return nil
         }
-        summaryText = storedSummary?.text ?? ""
+    }
+
+    /// Saves the user's edit; nil when it was saved, else what the editor says (the typed text stays in it).
+    static func saveEditedSummary(
+        _ editedSummaryText: String,
+        elfIdentifier: String,
+        elfStreamSummarizer: ElfStreamSummarizer
+    ) async -> String? {
+        let wasSaved = await elfStreamSummarizer.saveUserEditedSummary(editedSummaryText, elfIdentifier: elfIdentifier)
+        return wasSaved ? nil : String(
+            localized: "Couldn't save the summary. Your text is still here: try again.",
+            comment: "Elf profile › Memory: the edited summary of earlier conversations couldn't be saved."
+        )
+    }
+
+    private func loadSummary() async {
+        hasLoadedSummary = false
+        summaryReadProblem = nil
+        guard let storedSummaryText = await Self.readSummaryText(
+            elfIdentifier: elfEditor.elf.id,
+            streamLibrary: companionManager.textChatViewModel.streamLibrary
+        ) else {
+            summaryReadProblem = String(
+                localized: "Couldn't read the summary, so it can't be edited now. Close the profile and open it again to retry.",
+                comment: "Elf profile › Memory: the summary of earlier conversations couldn't be read; its editor stays off."
+            )
+            return
+        }
+        summaryText = storedSummaryText
         hasLoadedSummary = true
     }
 
-    private func saveSummary(_ editedSummaryText: String) {
+    private func saveSummary(_ editedSummaryText: String) async -> String? {
         let elfIdentifier = elfEditor.elf.id
-        summaryText = editedSummaryText
-        Task { await companionManager.elfStreamSummarizer.saveUserEditedSummary(editedSummaryText, elfIdentifier: elfIdentifier) }
+        if let saveProblem = await Self.saveEditedSummary(
+            editedSummaryText,
+            elfIdentifier: elfIdentifier,
+            elfStreamSummarizer: companionManager.elfStreamSummarizer
+        ) {
+            return saveProblem
+        }
+        // Shows what was kept (trimmed, within the cap).
+        if let savedSummaryText = await Self.readSummaryText(
+            elfIdentifier: elfIdentifier,
+            streamLibrary: companionManager.textChatViewModel.streamLibrary
+        ) {
+            summaryText = savedSummaryText
+        }
+        return nil
     }
 
     /// What the tooltip on a memory line says about where it came from: the chat, the day and,
@@ -460,12 +529,27 @@ private struct ElfMemoryKeeperStatus: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if buildsMemoryFromChats, memoryKeeper.isMemoryFull {
-                DSStatusBadge(text: String(localized: "Memory full", comment: "Main Elf page › Memory: badge when memory is full."), tone: .warning)
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(text: String(localized: "Memory full", comment: "Main Elf page › Memory: badge when memory is full."), tone: .warning)
+                    Text(String(
+                        localized: "New chats aren't added. Remove notes you no longer need in the editor below.",
+                        comment: "Elf profile › Memory: under the Memory full badge."
+                    ))
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if buildsMemoryFromChats, memoryKeeper.hasRepeatedFailures {
-                DSStatusBadge(
-                    text: String(localized: "Couldn't update", comment: "Main Elf page › Memory: badge after repeated failures."),
-                    tone: .warning
-                )
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(
+                        text: String(localized: "Couldn't update", comment: "Main Elf page › Memory: badge after repeated failures."),
+                        tone: .warning
+                    )
+                    Text("Check your model in Settings › Models.")
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             memoryLines(

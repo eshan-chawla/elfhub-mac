@@ -161,7 +161,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfPagesViews.swift`** (~350 lines) — Parts of an Elf's profile that aren't editor cards: `ElfPageHeader`, `ElfFilesSection` +
   `ElfFilePreviewSheet` (everything in an Elf's folder by folder, newest first, files the Elf changed marked, read-only preview, Show in
   Finder), `UserNotesLine` and `UserNotesSections` (user.md split into its memory sections for display).
-- **`ElfProfileSheet.swift`** (~600 lines) — An Elf's profile, from the switcher's gear, an imported Elf, a notification about its
+- **`ElfProfileSheet.swift`** (~680 lines) — An Elf's profile, from the switcher's gear, an imported Elf, a notification about its
   background work or "switch model": `ElfProfileSection` in order (About, Model and voice, Memory, Files, Skills, Schedules, Background
   work — every control the Work tab had: Stop, Tell it…, answer, page, details, Continue…, Delete… —, Permissions, Changes, then History,
   export and delete), `ElfProfileRequest` (which section to scroll to), `ElfMemorySection` (the Elf's own memory keeper status and

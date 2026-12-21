@@ -9036,6 +9036,23 @@
         }
       }
     },
+    "An Elf's soul, its skills and its notes about you go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor." : {
+      "comment" : "Elf profile › About: info button explaining what of the Elf is sent to the language model.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El alma de un Elf, sus habilidades y sus notas sobre ti van a tu modelo de lenguaje con cada pregunta que responde, igual que el resto de la conversación. Son archivos de texto normales en las carpetas de inicio de los Elfs: edítalos aquí o en cualquier editor de texto."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "किसी Elf की soul, उसकी स्किल और आपके बारे में उसके नोट्स हर सवाल के साथ आपके लैंग्वेज मॉडल को जाते हैं, बाकी बातचीत की तरह। ये Elfs के होम फ़ोल्डर में सादी फ़ाइलें हैं — इन्हें यहाँ या किसी भी टेक्स्ट एडिटर में बदलें।"
+          }
+        }
+      }
+    },
     "Another Elf has something for you" : {
       "comment" : "Elf switcher: VoiceOver label of the dot when another Elf has something waiting.",
       "localizations" : {
@@ -11941,6 +11958,23 @@
         }
       }
     },
+    "Check your model in Settings › Models." : {
+      "comment" : "Shown by ElfMemoryKeeperStatus in ElfProfileSheet.swift.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa tu modelo en Ajustes › Modelos."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सेटिंग्स › मॉडल में अपना मॉडल जाँचें।"
+          }
+        }
+      }
+    },
     "Checked “%@”: nothing new." : {
       "comment" : "Shortcuts result of Run schedule now when a watch saw no change.",
       "localizations" : {
@@ -14200,6 +14234,23 @@
         }
       }
     },
+    "Couldn't read the summary, so it can't be edited now. Close the profile and open it again to retry." : {
+      "comment" : "Elf profile › Memory: the summary of earlier conversations couldn't be read; its editor stays off.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el resumen, así que ahora no se puede editar. Cierra el perfil y vuelve a abrirlo para intentarlo de nuevo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सारांश पढ़ा नहीं जा सका, इसलिए अभी इसे बदला नहीं जा सकता। दोबारा कोशिश करने के लिए प्रोफ़ाइल बंद करके फिर खोलें।"
+          }
+        }
+      }
+    },
     "Couldn't read these keys from your Keychain. Unlock it, or add the keys again in Providers and keys." : {
       "comment" : "Usage and limits: balance check couldn't read several keys.",
       "localizations" : {
@@ -14321,6 +14372,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API की आपके Keychain में सेव नहीं हो सकी। उसे अनलॉक करें या Keychain Access जाँचें, फिर दोबारा कोशिश करें।"
+          }
+        }
+      }
+    },
+    "Couldn't save the summary. Your text is still here: try again." : {
+      "comment" : "Elf profile › Memory: the edited summary of earlier conversations couldn't be saved.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar el resumen. Tu texto sigue aquí: vuelve a intentarlo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सारांश सेव नहीं हो सका। आपका टेक्स्ट अभी यहीं है: फिर कोशिश करें।"
           }
         }
       }
@@ -20523,6 +20591,23 @@
         }
       }
     },
+    "hotel in Porto" : {
+      "comment" : "The chat's top-band search field: an example of words to search for, shown while it is empty.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hotel en Oporto"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पोर्टो में होटल"
+          }
+        }
+      }
+    },
     "How Elfs with the web on find pages. The service gets only the search words." : {
       "comment" : "Settings: caption of “Web search”.",
       "localizations" : {
@@ -25860,6 +25945,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "कभी नहीं देखा"
+          }
+        }
+      }
+    },
+    "New chats aren't added. Remove notes you no longer need in the editor below." : {
+      "comment" : "Elf profile › Memory: under the Memory full badge.",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se añaden chats nuevos. Quita las notas que ya no necesites en el editor de abajo."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नई चैट्स नहीं जोड़ी जातीं। नीचे एडिटर में वे नोट्स हटाएँ जिनकी अब ज़रूरत नहीं है।"
           }
         }
       }
@@ -34328,7 +34430,7 @@
       }
     },
     "Search every Elf" : {
-      "comment" : "The chat's top-band search field: its name for VoiceOver and the example shown while it is empty.",
+      "comment" : "The chat's top-band search field: its name for VoiceOver.",
       "localizations" : {
         "es" : {
           "stringUnit" : {

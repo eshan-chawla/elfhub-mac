@@ -1428,6 +1428,11 @@ struct ElfMarkdownFileSection: View {
     let resetButtonTitle: String
     let resetConfirmationMessage: String
     let onReset: () throws -> Void
+    /// For a save that has to wait (the stream summary): used in place of `onSave`, it returns a problem to show, and
+    /// the typed text stays in the editor until it is saved.
+    var saveAsynchronously: ((String) async -> String?)? = nil
+    /// The same for the reset button, used in place of `onReset`.
+    var resetAsynchronously: (() async -> String?)? = nil
 
     @State private var draftText: String?
     @State private var errorMessage: String?
@@ -1489,6 +1494,17 @@ struct ElfMarkdownFileSection: View {
         }
         .confirmationDialog(resetButtonTitle.replacingOccurrences(of: "…", with: "?"), isPresented: $isConfirmingReset) {
             Button(resetButtonTitle.replacingOccurrences(of: "…", with: ""), role: .destructive) {
+                if let resetAsynchronously {
+                    Task {
+                        if let resetProblem = await resetAsynchronously() {
+                            errorMessage = resetProblem
+                        } else {
+                            draftText = nil
+                            errorMessage = nil
+                        }
+                    }
+                    return
+                }
                 do {
                     try onReset()
                     draftText = nil
@@ -1503,6 +1519,19 @@ struct ElfMarkdownFileSection: View {
     }
 
     private func save() {
+        if let saveAsynchronously {
+            let textToSave = editedText
+            Task {
+                if let saveProblem = await saveAsynchronously(textToSave) {
+                    errorMessage = saveProblem
+                } else {
+                    // Only what was saved leaves the editor: typing since then stays a draft.
+                    if draftText == textToSave { draftText = nil }
+                    errorMessage = nil
+                }
+            }
+            return
+        }
         do {
             try onSave(editedText)
             draftText = nil

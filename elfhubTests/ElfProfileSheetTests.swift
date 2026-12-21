@@ -84,6 +84,54 @@ struct ElfProfileSheetTests {
         #expect(keptMessages.map(\.message.text) == ["from yesterday"])
     }
 
+    /// A summary that can't be read leaves the editor off (nil), so a save can't replace what the user never saw; an
+    /// empty stream reads as no summary yet, and a stored one as its text.
+    @Test func aSummaryThatCantBeReadIsNotOfferedForEditing() async throws {
+        let streamLibrary = ElfStreamLibrary(streamsDirectoryURL: nil, savesChats: false, now: { Date() })
+        #expect(await ElfMemorySection.readSummaryText(elfIdentifier: "juniper", streamLibrary: streamLibrary) == "")
+        try await streamLibrary.perform(onStreamOf: "juniper") { store in
+            try await store.saveSummary(ElfStreamSummary(
+                text: "- planning a trip to Porto",
+                coversThroughSequence: 0,
+                updatedAt: Date(),
+                wasEditedByUser: false,
+                isStale: false
+            ))
+        }
+        #expect(await ElfMemorySection.readSummaryText(elfIdentifier: "juniper", streamLibrary: streamLibrary) == "- planning a trip to Porto")
+        // A stream that can't be opened (here: a name that isn't a plain folder name).
+        #expect(await ElfMemorySection.readSummaryText(elfIdentifier: "not/a/folder", streamLibrary: streamLibrary) == nil)
+    }
+
+    /// A save reports whether it worked: nothing to show when it did, a problem (the text stays in the editor) when not.
+    @Test func aSummarySaveThatFailsSaysSo() async throws {
+        let userDefaultsSuiteName = "elfhub-tests-profile-summary-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: userDefaultsSuiteName))
+        defer { UserDefaults().removePersistentDomain(forName: userDefaultsSuiteName) }
+        let streamLibrary = ElfStreamLibrary(streamsDirectoryURL: nil, savesChats: false, now: { Date() })
+        let elfStreamSummarizer = ElfStreamSummarizer(
+            streamLibrary: streamLibrary,
+            languageModelProviderForElf: { _ in nil },
+            userDefaults: userDefaults,
+            now: { Date() }
+        )
+
+        let savedProblem = await ElfMemorySection.saveEditedSummary(
+            "  - booked the hotel  ",
+            elfIdentifier: "juniper",
+            elfStreamSummarizer: elfStreamSummarizer
+        )
+        #expect(savedProblem == nil)
+        #expect(await ElfMemorySection.readSummaryText(elfIdentifier: "juniper", streamLibrary: streamLibrary) == "- booked the hotel")
+
+        let failedProblem = await ElfMemorySection.saveEditedSummary(
+            "- booked the hotel",
+            elfIdentifier: "not/a/folder",
+            elfStreamSummarizer: elfStreamSummarizer
+        )
+        #expect(failedProblem?.isEmpty == false)
+    }
+
     @Test func theMainElfsProfileHasItsOwnMemoryKeeper() {
         let companionManager = CompanionManager.shared
         let mainElfsKeeper = companionManager.memoryKeeper(forElfWithIdentifier: ElfManager.mainElfIdentifier)

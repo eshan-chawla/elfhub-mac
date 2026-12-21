@@ -167,8 +167,10 @@ final class ElfStreamSummarizer {
     }
 
     /// The user's own edit of an Elf's summary (its profile's Memory): kept as they wrote it (within the cap), marked as
-    /// theirs so later folds keep their lines. What it covers and whether it is stale don't change.
-    func saveUserEditedSummary(_ text: String, elfIdentifier: String) async {
+    /// theirs so later folds keep their lines. What it covers and whether it is stale don't change. False when it couldn't
+    /// be saved (the profile says so and keeps the user's text in the editor).
+    @discardableResult
+    func saveUserEditedSummary(_ text: String, elfIdentifier: String) async -> Bool {
         let keptText = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ElfStreamHistoryBuilder.maximumSummaryCharacters))
         let editMoment = now()
         do {
@@ -184,8 +186,10 @@ final class ElfStreamSummarizer {
                     isStale: false
                 ))
             }
+            return true
         } catch {
             companionLogger.error("An edited conversation summary couldn't be saved: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
