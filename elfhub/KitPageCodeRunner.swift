@@ -725,6 +725,15 @@ final class KitPageCodeRunner {
         guard !kit.websiteHosts.isEmpty else {
             return Self.failed("\(commandReference) can't run: page code runs only on its kit's sites, and the \(kit.name) kit lists none.")
         }
+        // A Kit Spec command naming its `site` (in a kit of several) runs only there: every host check below, the page it
+        // opens, the tab in front and the address after the run, reads the kit's sites as that one.
+        var kit = kit
+        if !command.siteHost.isEmpty {
+            guard KitPageCodeRules.isOnKitSite(host: command.siteHost, siteHosts: kit.websiteHosts) else {
+                return Self.failed("\(commandReference)'s site (\(command.siteHost)) isn't one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))).")
+            }
+            kit.websiteHosts = [command.siteHost]
+        }
 
         var pageToOpen: URL?
         if !command.pageAddress.isEmpty {

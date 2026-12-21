@@ -371,6 +371,40 @@ struct KitPageCodeRunnerTests {
         }
     }
 
+    @Test func aKitSpecCommandsSiteNarrowsWhereItsCodeRuns() async {
+        var twoSiteKit = Self.linkedInKit
+        twoSiteKit.websiteHosts = ["www.linkedin.com", "news.example.com"]
+        var linkedInOnlyCommand = Self.pageCommand()
+        linkedInOnlyCommand.siteHost = "www.linkedin.com"
+
+        // A tab on the kit's other site gets no code.
+        let otherSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        otherSiteChannel.tabAddress = "https://news.example.com/today"
+        let otherSiteResult = await Self.run(otherSiteChannel, command: linkedInOnlyCommand, kit: twoSiteKit)
+        #expect(otherSiteResult.outcome == .failed)
+        #expect(otherSiteResult.summary.contains("news.example.com"), "\(otherSiteResult.summary)")
+        #expect(otherSiteChannel.sentFields.isEmpty)
+        // Nor is a page address there opened.
+        var addressOnOtherSite = linkedInOnlyCommand
+        addressOnOtherSite.pageAddress = "https://news.example.com/?q={query}"
+        let addressChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        #expect(await Self.run(addressChannel, command: addressOnOtherSite, kit: twoSiteKit).outcome == .failed)
+        #expect(addressChannel.openedAddresses.isEmpty)
+        #expect(addressChannel.sentFields.isEmpty)
+
+        // Its own site runs.
+        let ownSiteChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        #expect(await Self.run(ownSiteChannel, command: linkedInOnlyCommand, kit: twoSiteKit).outcome == .done)
+
+        // A site that isn't one of the kit's runs nowhere.
+        var offKitCommand = linkedInOnlyCommand
+        offKitCommand.siteHost = "www.example.net"
+        let offKitChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        offKitChannel.tabAddress = "https://www.example.net/"
+        #expect(await Self.run(offKitChannel, command: offKitCommand, kit: twoSiteKit).outcome == .failed)
+        #expect(offKitChannel.sentFields.isEmpty)
+    }
+
     @Test func aPrivateBrowserNoBrowserOrAWindowTheExtensionCantSeeGetsNoCode() async {
         let blockedChannel = FakeKitPageCodeChannel(clock: PageTestClock())
         blockedChannel.blockedBundleIdentifiers = ["com.google.Chrome"]

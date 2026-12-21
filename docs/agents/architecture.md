@@ -3464,7 +3464,8 @@
     `LiveKitPageCodeChannel`, none in the unit-test host): the code gets `elfhub` (and, from extension 1.14.0, the same frozen
     object as `kit`, in a function of its own so code declaring its own `kit` still runs); a Kit Spec command needs 1.14.0 (an older
     extension gets the reload words, nothing sent) and gets its integer, number and boolean inputs as JSON numbers and booleans
-    (`KitSpecFormat.typedInputValues`; the extension keeps only text, finite numbers and booleans); the kit must list `sites`; a `page:` address must be on them and not
+    (`KitSpecFormat.typedInputValues`; the extension keeps only text, finite numbers and booleans); the kit must list `sites` (a Kit Spec command's `site`, one of them,
+    narrows them to it for every host check of its run); a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With a
     `page:` and one connection from an extension at 1.8.0 or later (a connection that hasn't said its version yet — as right after
     elfhub starts — gets 2 s to send its hello), the extension opens the page itself ("openTab") in a tab of its own, never taking
