@@ -39,7 +39,9 @@
 //  What it can't see, and a declared effect covers (the check's review
 //  fails a Kit Spec kit whose declared effects understate its code): page
 //  code that builds its selectors or texts at run time (from inputs, by
-//  joining strings), a key press that sends (Return in a message box),
+//  joining strings), a control whose class or id names no job
+//  (`.btn-primary`, `#b3`) or that isn't marked as a control at all, a key
+//  press that sends (Return in a message box),
 //  scripts that reach a program through a variable, a function or another
 //  language's code, and screen steps that find their control by a DOM id or
 //  a point. So a format-1 kit (which declares nothing) is only as

@@ -3344,20 +3344,27 @@
   - **High-impact effects ask every run** (`KitEffectInference.swift`, `KitCommandRunApproval.swift`): a command's effects are
     what a Kit Spec command.json declares together with what elfhub reads in its code itself (`KitEffectInference.effects`, each
     finding with its rule and evidence): page code that may change its page (`KitPageCodeRules`) and names a control by a
-    high-impact word (a compared text, an aria-label/title/value/name/alt in a selector, a regular expression's words; send words
+    high-impact word (a compared text, an aria-label/title/value/name/alt in a selector, a regular expression's words, or the words
+    of a control's class, id or test id — `.msg-form__send-button`, `#delete-btn`, `[data-testid="tweetButton"]`, kebab, snake, BEM
+    and camel case split — only on a button, role=button or type=submit, or a token saying button/btn/cta/submit/action; send words
     from `WebCommitmentConsent` → message, its pay/buy/order/book/donate/transfer → purchase, post/publish/share/comment → publish,
     delete/remove/trash → delete, deactivating or closing an account and changing its password or email → account); a screen
-    command's `elfhub act` click, drag target or menu item named so, or ⌘⌫; a terminal script's rm, rmdir, unlink, srm, shred or
-    trash (also through xargs, find -exec and find -delete) on a path outside its scratch folder (anything but a plain relative
-    path or $TMPDIR), mail/mailx/sendmail, git push, npm/yarn/pnpm publish, gh … create/comment/delete, curl -X DELETE, an
-    osascript saying send or delete; an agent command's brief and description by the same words; a chain has its steps' effects.
-    It can't see selectors or texts built at run time, a Return that sends, controls found by DOM id or a point, or programs
+    command's `elfhub act` click, drag target or menu item named so, or ⌘⌫; a terminal script's (backslash-continued lines joined,
+    a heredoc read as the input of the command that opened it, or as commands for `sh <<EOF`; a `<<` in quotes or a comment
+    left alone) rm, rmdir, unlink, srm, shred or trash (also through xargs, find -exec and find -delete) on a path outside its
+    scratch folder (anything but a plain relative path, $TMPDIR, /tmp, /private/tmp or a variable set from mktemp, never with
+    ".."), mail/mailx/sendmail, git push, npm/yarn/pnpm publish, gh … create/comment/delete, curl -X DELETE, an osascript saying
+    send or delete; an agent command's brief and description by the same verbs in every form (sends, sent, posted, bought…,
+    never the nouns "messages" or "emails"); a chain has its steps' effects. It can't see selectors or texts built at run time,
+    a Return that sends, controls found by a DOM id alone (`--dom-id`) or a point, or programs
     reached through a variable or function — a declared effect covers those (the check's review fails a Kit Spec kit whose
     declared effects understate its code), so a format-1 kit is only as high-impact as its code plainly shows. publish,
     message, purchase, delete and account (`KitEffect.isHighImpact`) make a command ask on the approval card every run
     (`KitCommandRunEffect`, kind `kit-command-run`: plain words "Run a kit command that <effects>"; the card shows the kit, the
     command, its sites or apps, those effects and every input exactly as it runs, hidden characters as code points and a secret
-    input — Kit Spec format password/secret, or named like a password, token, PIN, OTP or API key — as "●●●● (hidden)"; no
+    input — Kit Spec format password/secret, or named, word by word, password, passcode, secret, token, API key, OTP or one-time
+    code, or PIN as the whole name, pin-code or pin_number — as "●●●● (hidden)"; only the inputs the command declares, so another
+    is never shown or kept with a parked card (it never reaches the script either); no
     Always allow and no spoken verb, so only a click or an exact typed answer). The `kit` tool asks before it runs one
     (`performAfterTheUsersYes`): in a turn the card waits and its own run is attached to it
     (`KitCommandRunPerformer.attach`, as connectors do), so an allowed run goes through the tool's usual path — never handed to
@@ -3365,10 +3372,12 @@
     done; a background task parks on the card (saved as carrying it out before it runs, like any kind) and its answer runs the
     command in the performer through the runner; an agent command, a chain's step or a secret input runs only while the user is
     here (a parked card would end the run or keep the secret on disk), and a kit repair (`ElfToolContext.isKitRepairRun`) never
-    runs one. The performer's precondition — the kit not turned off, the command there, its trust allowing it and its
-    fingerprint the card's (`KitHighImpactRunApproval`) — holds before it runs, and `KitCommandRunner.run` refuses a high-impact
-    command without that approval or with other inputs or files, for every caller (chains, the saver's trial runs, repairs,
-    "Set up for me"); built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
+    runs one. A run the tool refuses before it starts (action mode or Accessibility changed, the kit can't run now, no screen
+    agent) is marked as never started, so the card's log entry and the Elf say it wasn't done. The performer's precondition —
+    the kit not turned off, the command there, its trust allowing it and its fingerprint the card's — holds before it runs, and
+    `KitCommandRunner.run` refuses a high-impact command without the card's `KitHighImpactRunApproval` (that command, those
+    inputs, those files), for every caller (chains, the saver's trial runs, repairs, "Set up for me"), saying only that it
+    wasn't run and trying again the same way won't run it; built-in and official kits follow the same rule and have no high-impact command today. The gate writes the
     one action-log entry (kind and length, never the inputs), so the runner doesn't log an approved run again. Stopping a task
     stops its parked command's run (`stop(requestIdentifier:)`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the

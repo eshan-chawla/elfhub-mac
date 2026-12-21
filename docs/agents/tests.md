@@ -1434,14 +1434,18 @@ other events, the visibility helper only in tabs
   trash, curl -X DELETE, mail, git push, npm publish, gh comment, osascript send, and not scratch files, echo, comments or reads;
   screen steps' titles, menu items, drag onto Trash and ⌘⌫, not typed words, Bold or ⌘A; agent briefs; declared ∪ inferred and
   the high-impact subset for Kit Spec and format-1 commands; the rule and explanation recorded; the built-in Chrome kit and the
-  spec's example kits have none; Settings › Kits' effects line and tooltip)
+  spec's example kits have none; Settings › Kits' effects line and tooltip; a control's class, id or test id split into words,
+  not a content class; backslash continuations and heredocs (osascript, sh <<-END, not cat); mktemp, /tmp and $TMPDIR files
+  as scratch; brief verbs in every form, not "messages")
 - `KitHighImpactApprovalTests` (a high-impact kit command asks on the approval card: exact payload with hidden characters shown,
   no Always allow (typed "always allow" is this once), allow runs exactly the shown inputs, one action-log entry without the
   inputs, the next run asks again; a command without such effects runs with no card and its own entry; a secret input masked
   on the card (by name and by Kit Spec format) yet run as given; "Don't allow" runs nothing and tells the Elf plainly; files
   changed after the card refused even after a new passing check; the runner refuses without the approval or with other inputs or
   files; a kit repair never runs one; a background task parks, is saved as carrying it out before it runs, and runs exactly the
-  parked inputs once allowed; a background run doesn't park a secret input)
+  parked inputs once allowed; a background run doesn't park a secret input; secret names word by word (pin only whole, pin-code
+  or pin_number); an approval for another command refused; the refusal says it wasn't run and not to retry it that way;
+  undeclared inputs neither on the card nor in a parked request; a run refused before it started logged as not performed)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
