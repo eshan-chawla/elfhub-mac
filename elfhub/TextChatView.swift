@@ -274,6 +274,10 @@ final class TextChatViewModel: ObservableObject {
     /// Open replay cards that start playing as soon as they're on screen
     /// (Replay pressed, or the Elf replayed a lesson and finished speaking).
     @Published var lessonCardsWaitingToStartReplay: Set<ReplyLessonCardKey> = []
+    /// Brings the main window forward when the Elf replays a lesson the user
+    /// asked for and no chat window is on screen (CompanionManager; a fake in
+    /// tests). Weak: the manager owns this view model.
+    weak var lessonReplayWindowPresenter: LessonReplayWindowPresenting?
 
     init(companionManager: CompanionManager, chatConversationStore: ChatConversationStore) {
         self.companionManager = companionManager

@@ -2573,6 +2573,11 @@ final class CompanionManager: ObservableObject {
         bindElfNamesForDictation()
         bindSpendLimitNotices()
         bindLanguageModelSwitchNoticeActions()
+        // A lesson replay the user asked for brings the main window forward
+        // when no chat window is on screen; never in the test host.
+        if !Self.isRunningUnitTests {
+            textChatViewModel.lessonReplayWindowPresenter = self
+        }
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
@@ -4552,6 +4557,22 @@ final class CompanionManager: ObservableObject {
 /// A hands-free sentence goes through push-to-talk's take: the speech
 /// service, the held screenshot taken when the sentence ends (as at
 /// key-up), and its words handled as a turn.
+extension CompanionManager: LessonReplayWindowPresenting {
+    var isChatWindowOnScreen: Bool {
+        MainWindowPresenter.isMainWindowOnScreen || textChatWindowManager.isWindowOnScreen
+    }
+
+    /// As opening a chat from a link: the chat is the one open already (the
+    /// replay's turn ran in it), so only the window and its page come forward.
+    func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?) {
+        if let elfIdentifier, elfIdentifier != ElfManager.mainElfIdentifier {
+            showMainWindow(section: .elf(elfIdentifier))
+        } else {
+            showMainWindow(section: .chat)
+        }
+    }
+}
+
 extension CompanionManager: HandsFreeUtteranceSink {
     var isReadyForUtterance: Bool {
         !buddyDictationManager.isDictationInProgress

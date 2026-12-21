@@ -1001,12 +1001,12 @@ final class CompanionTurnPipeline {
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
             onScreenAgentProgress(.kitActivityChanged(kitActivity))
         }
-        // Kept lessons, for the user's own foreground turns only: the index
-        // below and the `lesson` tool, which records what the reply uses.
+        // Kept lessons, for the user's own foreground turns only (hands-free
+        // ones too): the index below and the `lesson` tool, which records what
+        // the reply uses.
         let lessonsForTurn = Self.lessonsOfferedForTurn(
             role: elfTurnSetup.role,
             modelCallsTools: usesNativeGuidanceTools && elfToolContextForTurn != nil,
-            userWordsMayAuthorizeScreenEffects: userWordsMayAuthorizeScreenEffects,
             catalog: elfToolContextForTurn.map { lessonCatalogProvider($0.id) } ?? []
         )
         let lessonUseForTurn = LessonUseForTurn()
@@ -1891,18 +1891,18 @@ final class CompanionTurnPipeline {
     }
 
     /// The kept lessons a turn may list and use: only the user's own
-    /// foreground turns (main or side Elf; never background work) with a
-    /// model that calls tools, never a hands-free sentence (words that may be
-    /// the room's), and only when there is a lesson. Nil: no index, no tool.
+    /// foreground turns (main or side Elf, hands-free ones included; never
+    /// background work — tasks, schedules, Shortcuts) with a model that calls
+    /// tools, and only when there is a lesson. Nil: no index, no tool. A
+    /// hands-free sentence loses nothing to them: replay sends nothing, and
+    /// build_on's words are fenced and mark the turn as having read a file.
     static func lessonsOfferedForTurn(
         role: ElfPromptRole,
         modelCallsTools: Bool,
-        userWordsMayAuthorizeScreenEffects: Bool,
         catalog: [SavedLessonCatalogEntry]
     ) -> [SavedLessonCatalogEntry]? {
         guard role == .mainForeground || role == .sideElfForeground,
               modelCallsTools,
-              userWordsMayAuthorizeScreenEffects,
               !catalog.isEmpty else { return nil }
         return catalog
     }

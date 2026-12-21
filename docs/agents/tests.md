@@ -43,12 +43,13 @@ One entry per test file, with what it covers.
   keeps it in memory only; Pin and Unpin saved without moving the chat; the oldest unpinned lessons make room (size and count),
   pinned never, only pinned → not kept and nothing said, the dropped lesson's files and record gone; older lessons decode as pinned;
   titles from the user's words; index matching by meaningful words and inflections, stop words alone matching nothing, same app first,
-  newest next, at most 3; the index fenced with ids, titles, apps and dates, never sentences; only foreground, non-hands-free turns
-  with tools and lessons get them; an Elf's catalog from its own chats, none from a deleted chat; the lesson tool: replay records the
+  newest next, at most 3; the index fenced with ids, titles, apps and dates, never sentences; only foreground turns (hands-free too)
+  with tools and lessons get them, a hands-free replay and build_on loosening nothing (`remember` still refuses the lesson's words); an Elf's catalog from its own chats, none from a deleted chat; the lesson tool: replay records the
   use and hands back no words, no id takes this chat's newest, an unknown id is a plain error, build_on fenced with the sentences and
   mark labels and marking `.file`, its words never backing `remember`; the tool counted as only reading; the index file names no model,
   voice or network; "Play the original" under a reply that built on one, a replayed lesson opening and starting only after the reply's
-  voice, once; a removed lesson leaving no link; `.elf` export leaving lesson uses out)
+  voice, once; a replay the Elf made while no chat window is on screen bringing the main window forward on that chat (a faked
+  presenter), never for a kept lesson, build_on, a chat on screen or a gone lesson; a removed lesson leaving no link; `.elf` export leaving lesson uses out)
 - `ScreenMarkTimelineTests` (Show S2: cues from tags and `with_words`, whole-word matching, marks waiting for their sentence and drawn as
   it is said, sharing a sentence in turn, already-said sentences whole, an interruption pausing the pen until the next turn ends or
   5 s pass, labels and notes appearing whole with no animation,

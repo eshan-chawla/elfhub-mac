@@ -21,6 +21,13 @@ final class TextChatWindowManager: NSObject, NSWindowDelegate {
         super.init()
     }
 
+    /// Whether the compact chat window is on screen now: open, not in the
+    /// Dock and not wholly covered or on another Space.
+    var isWindowOnScreen: Bool {
+        guard let window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
     func show() {
         if let window {
             window.makeKeyAndOrderFront(nil)

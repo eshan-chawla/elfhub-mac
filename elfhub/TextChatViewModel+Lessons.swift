@@ -42,6 +42,18 @@ struct ReplyLessonCardKey: Hashable {
     let card: ReplyLessonCard
 }
 
+/// The window a lesson replay the user asked for plays in. A replay starts
+/// only while its card's window is visible, so when the Elf replays a lesson
+/// while no chat window is on screen, the main window comes forward on that
+/// chat — as opening a chat from a link does.
+@MainActor
+protocol LessonReplayWindowPresenting: AnyObject {
+    /// Whether the main window or the compact chat window is on screen.
+    var isChatWindowOnScreen: Bool { get }
+    /// The main window, in front, on the chat (a side Elf's: its page).
+    func bringMainWindowForward(onConversationWithIdentifier conversationIdentifier: UUID, elfIdentifier: String?)
+}
+
 /// A reply that used a kept lesson through the `lesson` tool.
 enum ReplyLessonLink: Equatable {
     /// It replayed the lesson: its card opens under the reply.
@@ -367,6 +379,7 @@ extension TextChatViewModel {
         guard turnResult.lessonUse?.mode == .replay else { return }
         let lessonCardKey = ReplyLessonCardKey(replyIdentifier: recordedExchange.assistantMessageIdentifier, card: .linkedLesson)
         lessonCardsShowingReplay.insert(lessonCardKey)
+        bringChatForwardForRequestedReplay(of: recordedExchange)
         guard let speechRecording = turnResult.replySpeechRecording, !speechRecording.isFinished else {
             lessonCardsWaitingToStartReplay.insert(lessonCardKey)
             return
@@ -374,6 +387,21 @@ extension TextChatViewModel {
         speechRecording.addFinishedHandler { [weak self] in
             self?.lessonCardsWaitingToStartReplay.insert(lessonCardKey)
         }
+    }
+
+    /// Only for a replay the Elf made on the user's request (the `replay`
+    /// mode), of a lesson that still exists, in the chat that's open, while
+    /// no chat window is on screen: otherwise the card would wait unseen.
+    /// Keeping a lesson or building on one never takes the focus.
+    private func bringChatForwardForRequestedReplay(of recordedExchange: RecordedExchange) {
+        guard let lessonReplayWindowPresenter,
+              !lessonReplayWindowPresenter.isChatWindowOnScreen,
+              activeConversation.id == recordedExchange.conversationIdentifier,
+              case .replaying = lessonLink(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) else { return }
+        lessonReplayWindowPresenter.bringMainWindowForward(
+            onConversationWithIdentifier: recordedExchange.conversationIdentifier,
+            elfIdentifier: activeConversation.elfIdentifier
+        )
     }
 
     // MARK: Holding material

@@ -1554,8 +1554,8 @@
   asked to play (Replay pressed, or a replay the Elf asked for) starts only once its window is visible, once per request
   (`lessonCardsWaitingToStartReplay`, cleared when a new question begins).
   Bringing lessons back (`SavedLessonIndex.swift`): before a turn, `CompanionTurnPipeline.lessonsOfferedForTurn` gives the user's own
-  foreground turns (main or side Elf, a model that calls tools, never a hands-free sentence, background task, scheduled or Shortcut
-  run) the lessons of the answering Elf's chats (`TextChatViewModel.lessonCatalog(forSpeakingElfIdentifier:)`: a side Elf's own
+  foreground turns (main or side Elf, hands-free sentences included, a model that calls tools; never a background task, scheduled or
+  Shortcut run) the lessons of the answering Elf's chats (`TextChatViewModel.lessonCatalog(forSpeakingElfIdentifier:)`: a side Elf's own
   chat, or the main Elf's chats; a deleted chat's are gone). Code picks at most 3 whose title shares a meaningful word or an
   inflection with the user's own words (`SavedLessonIndex.matchingEntries`: everyday and "show me again" words ignored; lessons on
   the app in front first, then the newest) and adds after the user's words a section (`promptSection`) listing id, title, app and
@@ -1564,7 +1564,10 @@
   and an optional `id` (left out: this chat's newest lesson; an unknown id is a plain error). `replay` records the use
   (`LessonUseForTurn` → `TurnResult.lessonUse` → `StoredChatMessage.lessonUse`, decoded with `try?`, never sent to a model, cleared
   by `.elf` export) and hands the model no words; the chat opens that lesson's card under the reply and starts it once the reply's
-  own voice has finished (`openReplayedLesson`). `build_on` returns the lesson's sentences and mark labels fenced as the Elf's own
+  own voice has finished (`openReplayedLesson`); when neither the main window nor the compact chat window is on screen, the main window
+  comes forward on that chat, as from a link (`LessonReplayWindowPresenting`, CompanionManager; only for `replay`, never a kept
+  lesson or `build_on`), since a replay starts only while its card's window is visible. Hands-free loses nothing to the tool: replay
+  sends nothing and build_on's words are fenced and mark the turn. `build_on` returns the lesson's sentences and mark labels fenced as the Elf's own
   earlier explanation, never the user's words (consent and the tools judge only the user's message; the turn is marked `.file`, so
   `remember` keeps only the user's own words and Always allow doesn't apply), and tells it to look at today's screen; "Play the
   original" (`PlayTheOriginalLessonRow`) then opens the original's card under the reply (`ReplyLessonCard.linkedLesson`, without

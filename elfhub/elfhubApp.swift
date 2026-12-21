@@ -171,6 +171,13 @@ enum MainWindowPresenter {
         return window === mainWindow
     }
 
+    /// Whether the main window is on screen now: open, not in the Dock and
+    /// not wholly covered or on another Space.
+    static var isMainWindowOnScreen: Bool {
+        guard let mainWindow else { return false }
+        return mainWindow.isVisible && !mainWindow.isMiniaturized && mainWindow.occlusionState.contains(.visible)
+    }
+
     static func showMainWindow() {
         let mainWindow = mainWindow ?? makeMainWindow()
         self.mainWindow = mainWindow
