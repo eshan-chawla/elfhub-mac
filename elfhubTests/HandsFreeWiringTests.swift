@@ -214,10 +214,4 @@ struct HandsFreeWiringTests {
         #expect(!toolContext(userWordsMayAuthorizeScreenEffects: false).userWordsMayAuthorizeScreenEffects)
         #expect(toolContext(userWordsMayAuthorizeScreenEffects: true).userWordsMayAuthorizeScreenEffects)
     }
-
-    @Test func aHandsFreeTurnIsNeverHandedToABackgroundTask() {
-        // A task's worker would take its instruction as the user's words for consent.
-        #expect(!CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: true))
-        #expect(CompanionManager.mayHandSpokenTurnToABackgroundTask(cameFromHandsFree: false))
-    }
 }

@@ -36,7 +36,7 @@ struct ElfEffectApprovalGateTests {
                     history: [],
                     userText: context.userUtterance,
                     images: [],
-                    tools: toolRegistry.toolDefinitions(for: .mainForeground, configuration: fixture.juniper.configuration)
+                    tools: toolRegistry.toolDefinitions(for: .foreground, configuration: fixture.juniper.configuration)
                 ),
                 languageModelProvider: provider,
                 toolRegistry: toolRegistry,
@@ -733,7 +733,7 @@ struct ElfEffectApprovalGateTests {
         #expect(fixture.actionLog.loadEntries().count == 1)
     }
 
-    @Test func theMainElfCannotPassAnAnswerToACardThroughAnswerTask() async throws {
+    @Test func anElfCannotPassAnAnswerToACardThroughAnswerTask() async throws {
         let fixture = try EffectApprovalFixture()
         defer { fixture.cleanUp() }
         let (scheduler, _) = makeScheduler(fixture: fixture, scriptedResponses: [
@@ -744,12 +744,13 @@ struct ElfEffectApprovalGateTests {
 
         let answerTaskTool = try #require(ElfTaskTools.tools(
             elfManager: fixture.elfManager,
-            scheduler: scheduler,
-            savedConversationsProvider: { [] }
+            scheduler: scheduler
         ).first { $0.definition.name == "answer_task" })
+        // The parked session is Juniper's: only Juniper's own turn reaches it at all.
+        let juniper = try #require(fixture.elfManager.elf(withIdentifier: "juniper"))
         let mainContext = ElfToolContext(
-            elf: fixture.elfManager.mainElf,
-            changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
+            elf: juniper,
+            changeLog: ElfChangeLog(home: juniper.home),
             origin: .turn(conversationIdentifier: nil),
             userUtterance: "yes",
             turnEffectLedger: ElfTurnEffectLedger()

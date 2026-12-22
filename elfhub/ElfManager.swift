@@ -21,6 +21,9 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
     case invalidAlias(alias: String, problems: [ElfNameProblem])
     case tooManyAliases(limit: Int)
     case cannotDeleteMainElf
+    /// A reply is still running: its late writes (the reply, the summary, the memory keeper) could reach the stream
+    /// being removed.
+    case cannotDeleteWhileAReplyRuns
     case unknownElf(String)
     /// A new skill would land in a folder another skill already uses.
     case skillAlreadyExists(name: String)
@@ -43,6 +46,11 @@ nonisolated enum ElfManagerError: LocalizedError, Equatable {
             return String(
                 localized: "The main Elf can't be deleted. You can rename it instead.",
                 comment: "Error when the user tries to delete the main Elf."
+            )
+        case .cannotDeleteWhileAReplyRuns:
+            return String(
+                localized: "Not deleted: a reply is still running. Try again once it ends.",
+                comment: "Elf profile › Delete: refused (and the button disabled) while a reply runs."
             )
         case let .unknownElf(elfIdentifier):
             return String(localized: "There's no Elf called \(elfIdentifier).", comment: "Error when an Elf can't be found.")
@@ -132,38 +140,12 @@ final class ElfManager: ObservableObject {
             guard fileManager.fileExists(atPath: elfDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
             let elfHome = ElfHome(directory: elfDirectory)
             elfHome.moveLegacyUserNotesIfNeeded()
-            if elfIdentifier != Self.mainElfIdentifier {
-                moveSideElfUserNotesIntoFilesOnce(in: elfHome)
-            }
             rosterElfs.append(Elf(id: elfIdentifier, home: elfHome, configuration: elfHome.readConfiguration()))
         }
         elfs = rosterElfs.sorted { firstElf, secondElf in
             if firstElf.id == Self.mainElfIdentifier { return secondElf.id != Self.mainElfIdentifier }
             if secondElf.id == Self.mainElfIdentifier { return false }
             return firstElf.configuration.identity.name.localizedCaseInsensitiveCompare(secondElf.configuration.identity.name) == .orderedAscending
-        }
-    }
-
-    /// 0.1.0 gave every side Elf its own user.md; side Elfs now read the main
-    /// Elf's, so nothing reads or shows that file any more. Once per Elf, the
-    /// notes it holds move into its files through the change log (Undo puts
-    /// them back, and the marker keeps them there); a starter-only file held
-    /// nothing and is just removed. A failure leaves everything as it was and
-    /// is tried again at the next roster load.
-    private func moveSideElfUserNotesIntoFilesOnce(in elfHome: ElfHome) {
-        guard !FileManager.default.fileExists(atPath: elfHome.sideElfUserNotesMovedMarkerURL.path) else { return }
-        switch elfHome.ownUserNotesFileState() {
-        case .missing:
-            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: nil)
-        case .holdsNoNotes:
-            guard (try? elfHome.removeOwnUserNotesFile()) != nil else { return }
-            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: nil)
-        case .holdsNotes:
-            guard let freePath = elfHome.firstFreePathForSideElfNotes(),
-                  // `.hub`: a new Origin case could not be read by 0.1.0 or earlier builds.
-                  (try? ElfChangeLog(home: elfHome).recordRename(from: ElfHome.userNotesFileName, to: freePath, origin: .hub, influencedBy: [])) != nil
-            else { return }
-            try? elfHome.writeSideElfUserNotesMovedMarker(movedToPath: freePath)
         }
     }
 
@@ -183,8 +165,8 @@ final class ElfManager: ObservableObject {
         var trimmedIdentity = identity
         trimmedIdentity.name = identity.name.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmedIdentity.aliases = cleanedAliases
-        // A side Elf has no user.md of its own: it reads the main Elf's.
-        try elfHome.createIfNeeded(configuration: ElfConfiguration(identity: trimmedIdentity), createsUserNotes: false)
+        // Every Elf keeps its own notes about the user, starting from the starter user.md.
+        try elfHome.createIfNeeded(configuration: ElfConfiguration(identity: trimmedIdentity))
         reloadRoster()
         return elf(withIdentifier: elfIdentifier) ?? Elf(id: elfIdentifier, home: elfHome, configuration: elfHome.readConfiguration())
     }
@@ -271,26 +253,13 @@ final class ElfManager: ObservableObject {
 
     // MARK: Prompt
 
-    /// The main elf's part of the next prompt, read fresh from disk so edits
-    /// made outside the app count straight away. Read off the main actor so
-    /// a slow disk or many skills never hold up the interface.
-    func promptContext(canWorkInBackground: (Elf) -> Bool = { _ in true }) async -> ElfPromptContext {
-        let mainElfHome = mainElf.home
-        let otherElfs = elfs.filter { $0.id != Self.mainElfIdentifier }
-        let backgroundCapableElfIdentifiers = Set(otherElfs.filter(canWorkInBackground).map(\.id))
+    /// An Elf's part of the next prompt (the main Elf's when none is named), read fresh from disk so edits made
+    /// outside the app count straight away. Read off the main actor so a slow disk or many skills never hold up the
+    /// interface.
+    func promptContext(for answeringElf: Elf? = nil) async -> ElfPromptContext {
+        let answeringElfHome = (answeringElf ?? mainElf).home
         return await Task.detached(priority: .userInitiated) {
-            var mainElfPromptContext = ElfPromptContext.reading(home: mainElfHome)
-            // The main elf is told about its elfs, so it can hand them work.
-            mainElfPromptContext.roster = otherElfs.map { otherElf in
-                ElfRosterEntry(
-                    name: otherElf.configuration.identity.name,
-                    emoji: otherElf.configuration.identity.emoji,
-                    description: otherElf.configuration.identity.description,
-                    topSkillNames: Array(otherElf.home.readSkills().prefix(3).map(\.name)),
-                    canWorkInBackground: backgroundCapableElfIdentifiers.contains(otherElf.id)
-                )
-            }
-            return mainElfPromptContext
+            ElfPromptContext.reading(home: answeringElfHome)
         }.value
     }
 }

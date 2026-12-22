@@ -367,7 +367,7 @@ struct SavedLessonTests {
 
         let keptLesson = try #require(textChatViewModel.activeConversation.messages.last?.keptLesson)
         #expect(keptLesson.sentences.first?.audioFileName == "sentence-1.wav", "no transcoding, so no work file on disk")
-        #expect(textChatViewModel.lessonFileData(named: "sentence-1.wav", of: keptLesson) == waveData)
+        #expect(textChatViewModel.lessonFileData(named: "sentence-1.wav", of: keptLesson, replyIdentifier: recordedExchange.assistantMessageIdentifier) == waveData)
     }
 
     @Test func audioThatIsntAudioIsLeftOut() async {
@@ -403,7 +403,7 @@ struct SavedLessonTests {
         return try Data(contentsOf: waveFileURL)
     }
 
-    // MARK: - Storage beside the chat
+    // MARK: - Storage beside the reply, in its Elf's stream
 
     private func makeConversationWithKeptLesson(_ lesson: SavedLesson) -> ChatConversation {
         var conversation = ChatConversation()
@@ -413,33 +413,37 @@ struct SavedLessonTests {
         return conversation
     }
 
-    @Test func aLessonIsStoredInAFolderBesideItsChat() async throws {
+    @Test func aLessonIsStoredInAFolderBesideItsReply() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id))
+        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier))
 
         let lessonFolderURL = isolatedChatStorage.storageDirectoryURL
+            .appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true)
             .appendingPathComponent("Lessons", isDirectory: true)
-            .appendingPathComponent(conversation.id.uuidString, isDirectory: true)
+            .appendingPathComponent(conversation.messages[1].id.uuidString, isDirectory: true)
             .appendingPathComponent(keptLessonFiles.lesson.id.uuidString, isDirectory: true)
         let storedScreenshotURL = lessonFolderURL.appendingPathComponent(keptLessonFiles.lesson.screenshotFileName)
         #expect(try Data(contentsOf: storedScreenshotURL) == maskedScreenshotJPEGData)
 
-        let reloadedStore = isolatedChatStorage.makeStore()
-        let reloadedLesson = try #require(reloadedStore.conversation(withIdentifier: conversation.id)?.messages.last?.keptLesson)
-        // Dates come back to the millisecond.
+        // The lesson record travels with its reply message (its round trip, to the millisecond).
+        let reloadedLesson = try ChatConversationStore.makeJSONDecoder().decode(
+            SavedLesson.self,
+            from: ChatConversationStore.makeJSONEncoder().encode(keptLessonFiles.lesson)
+        )
         #expect(reloadedLesson.id == keptLessonFiles.lesson.id)
         #expect(reloadedLesson.marks == keptLessonFiles.lesson.marks)
         #expect(reloadedLesson.sentences == keptLessonFiles.lesson.sentences)
         #expect(reloadedLesson.sizeInBytes == keptLessonFiles.lesson.sizeInBytes)
+        let reloadedStore = isolatedChatStorage.makeStore()
         #expect(reloadedStore.lessonFileData(
             named: reloadedLesson.screenshotFileName,
             lessonIdentifier: reloadedLesson.id,
-            conversationIdentifier: conversation.id
+            replyIdentifier: conversation.messages[1].id,
+            streamIdentifier: conversation.streamIdentifier
         ) == maskedScreenshotJPEGData)
     }
 
@@ -450,155 +454,72 @@ struct SavedLessonTests {
         chatConversationStore.setSavingChatsEnabled(false)
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id))
+        #expect(chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier))
 
         #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.path),
                 "neither the chat nor its lesson reaches the disk")
         #expect(chatConversationStore.lessonFileData(
             named: keptLessonFiles.lesson.screenshotFileName,
             lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversation.id
+            replyIdentifier: conversation.messages[1].id,
+            streamIdentifier: conversation.streamIdentifier
         ) == maskedScreenshotJPEGData, "it replays for the rest of the session")
         #expect(chatConversationStore.lessonStorageSizeInBytes() == keptLessonFiles.lesson.sizeInBytes)
     }
 
-    @Test func turningSaveChatsOnWritesTheSessionsLessons() async throws {
+    @Test func clearingTheHistoryDeletesItsLessons() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
-        chatConversationStore.setSavingChatsEnabled(false)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier)
+        #expect(chatConversationStore.lessonStorageSizeInBytes() > 0)
 
-        chatConversationStore.setSavingChatsEnabled(true)
-        let reloadedStore = isolatedChatStorage.makeStore()
-        #expect(reloadedStore.lessonFileData(
-            named: keptLessonFiles.lesson.screenshotFileName,
-            lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversation.id
-        ) == maskedScreenshotJPEGData)
-    }
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
 
-    @Test func deletingTheChatDeletesItsLessons() async throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        let keptLessonFiles = try await makeKeptLesson().get()
-        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
-
-        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
-
-        let lessonsOfThisChatURL = isolatedChatStorage.storageDirectoryURL
+        let lessonsOfThisReplyURL = isolatedChatStorage.storageDirectoryURL
+            .appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true)
             .appendingPathComponent("Lessons", isDirectory: true)
-            .appendingPathComponent(conversation.id.uuidString, isDirectory: true)
-        #expect(!FileManager.default.fileExists(atPath: lessonsOfThisChatURL.path))
+            .appendingPathComponent(conversation.messages[1].id.uuidString, isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: lessonsOfThisReplyURL.path))
         #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
     }
 
-    @Test func deletingAChatKeptOnlyInMemoryForgetsItsLessons() async throws {
+    @Test func forgettingAStreamKeptOnlyInMemoryForgetsItsLessons() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingChatsEnabled(false)
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier)
 
-        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+        chatConversationStore.forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers: nil, inStream: conversation.streamIdentifier)
         #expect(chatConversationStore.lessonFileData(
             named: keptLessonFiles.lesson.screenshotFileName,
             lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversation.id
+            replyIdentifier: conversation.messages[1].id,
+            streamIdentifier: conversation.streamIdentifier
         ) == nil)
     }
 
-    @Test func deletingAllChatsDeletesEveryLesson() async throws {
+    @Test func removingALessonLeavesNothingOnDisk() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier)
 
-        chatConversationStore.deleteAllConversations()
-        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons").path))
-    }
-
-    @Test func lessonFoldersLeftWithoutTheirChatOrLessonAreRemovedAtLaunch() async throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        let keptLessonFiles = try await makeKeptLesson().get()
-        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
-
-        let lessonsRootURL = isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons", isDirectory: true)
-        let keptLessonFolderURL = lessonsRootURL
-            .appendingPathComponent(conversation.id.uuidString)
-            .appendingPathComponent(keptLessonFiles.lesson.id.uuidString)
-        let folderOfAChatThatIsGoneURL = lessonsRootURL
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent(UUID().uuidString)
-        let folderOfALessonThatIsGoneURL = lessonsRootURL
-            .appendingPathComponent(conversation.id.uuidString)
-            .appendingPathComponent(UUID().uuidString)
-        let folderThatIsntOursURL = lessonsRootURL.appendingPathComponent("Notes")
-        for folderURL in [folderOfAChatThatIsGoneURL, folderOfALessonThatIsGoneURL, folderThatIsntOursURL] {
-            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
-            try Data([0x01]).write(to: folderURL.appendingPathComponent("screenshot.jpg"))
-        }
-
-        isolatedChatStorage.makeStore().removeOrphanedLessonFolders()
-
-        #expect(!FileManager.default.fileExists(atPath: folderOfAChatThatIsGoneURL.deletingLastPathComponent().path))
-        #expect(!FileManager.default.fileExists(atPath: folderOfALessonThatIsGoneURL.path))
-        #expect(FileManager.default.fileExists(atPath: keptLessonFolderURL.path), "a kept lesson stays")
-        #expect(FileManager.default.fileExists(atPath: folderThatIsntOursURL.path), "only our own folders are touched")
-    }
-
-    @Test func withSaveChatsOffTheLessonsOfChatsOnDiskStay() async throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        let keptLessonFiles = try await makeKeptLesson().get()
-        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
-        chatConversationStore.setSavingChatsEnabled(false)
-
-        // Chats aren't loaded with Save chats off, but their files stay until the user deletes them.
-        isolatedChatStorage.makeStore().removeOrphanedLessonFolders()
-
-        #expect(isolatedChatStorage.makeStore().lessonFileData(
-            named: keptLessonFiles.lesson.screenshotFileName,
+        chatConversationStore.deleteLessonFiles(
             lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversation.id
-        ) == maskedScreenshotJPEGData)
-    }
-
-    @Test func removingALessonLeavesTheChat() async throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        let keptLessonFiles = try await makeKeptLesson().get()
-        var conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
-
-        chatConversationStore.deleteLessonFiles(lessonIdentifier: keptLessonFiles.lesson.id, conversationIdentifier: conversation.id)
-        conversation.recordKeptLesson(nil, assistantMessageIdentifier: conversation.messages[1].id)
-        chatConversationStore.save(conversation)
+            replyIdentifier: conversation.messages[1].id,
+            streamIdentifier: conversation.streamIdentifier
+        )
 
         #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
-        #expect(chatConversationStore.conversation(withIdentifier: conversation.id)?.messages.count == 2)
     }
 
     @Test func theTotalCapIsCheckedBeforeKeeping() async throws {
@@ -607,8 +528,7 @@ struct SavedLessonTests {
         let chatConversationStore = isolatedChatStorage.makeStore()
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier)
 
         let storedSize = chatConversationStore.lessonStorageSizeInBytes()
         #expect(storedSize == keptLessonFiles.lesson.sizeInBytes)
@@ -649,22 +569,13 @@ struct SavedLessonTests {
         let chatConversationStore = isolatedChatStorage.makeStore()
         let keptLessonFiles = try await makeKeptLesson().get()
         let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        chatConversationStore.save(conversation)
-        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, conversationIdentifier: conversation.id)
+        _ = chatConversationStore.saveLessonFiles(keptLessonFiles, replyIdentifier: conversation.messages[1].id, streamIdentifier: conversation.streamIdentifier)
         #expect(chatConversationStore.lessonFileData(
-            named: "../../\(conversation.id.uuidString).json",
+            named: "../../../stream.sqlite",
             lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversation.id
-        ) == nil, "the chat's own file, reached by climbing out of the lesson folder")
-    }
-
-    // MARK: - Never exported
-
-    @Test func anElfExportLeavesLessonsOut() async throws {
-        let keptLessonFiles = try await makeKeptLesson().get()
-        let conversation = makeConversationWithKeptLesson(keptLessonFiles.lesson)
-        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
-        #expect(exportedConversation.messages.allSatisfy { $0.keptLesson == nil })
+            replyIdentifier: conversation.messages[1].id,
+            streamIdentifier: conversation.streamIdentifier
+        ) == nil, "the stream's own database, reached by climbing out of the lesson folder")
     }
 
     // MARK: - Replay
@@ -1168,9 +1079,12 @@ struct SavedLessonTests {
         )
         let keptLesson = try #require(textChatViewModel.activeConversation.messages.last?.keptLesson)
         #expect(keptLesson.sentences.map(\.text) == ["First, click the Save button.", "If it asks, then press Cancel."])
-        #expect(textChatViewModel.lessonFileData(named: keptLesson.screenshotFileName, of: keptLesson) == maskedScreenshotJPEGData)
-        #expect(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier)?.messages.last?.keptLesson == keptLesson,
-                "the chat is saved with its lesson")
+        #expect(textChatViewModel.lessonFileData(named: keptLesson.screenshotFileName, of: keptLesson, replyIdentifier: replyIdentifier) == maskedScreenshotJPEGData)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+        let storedRecords = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }
+        #expect(storedRecords.last?.message.keptLesson == keptLesson, "the stream is saved with its lesson")
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .none, "kept once")
 
         textChatViewModel.removeLesson(forReplyWithIdentifier: replyIdentifier)
@@ -1213,40 +1127,41 @@ struct SavedLessonTests {
         #expect(textChatViewModel.lessonNotice(forReplyWithIdentifier: replyIdentifier) == SavedLessonKeeper.KeepFailure.noScreenshot.explanation)
     }
 
-    @Test func deletingAllChatsLetsGoOfHeldLessonsAndStartsANewChat() {
+    @Test func clearingTheHistoryLetsGoOfHeldLessons() async {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
 
-        textChatViewModel.deleteAllConversations()
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
 
-        #expect(chatConversationStore.conversations.isEmpty)
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: recordedExchange.assistantMessageIdentifier) == .none)
-        #expect(textChatViewModel.activeConversation.id != recordedExchange.conversationIdentifier, "the deleted chat isn't left on screen")
-        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty, "the cleared messages aren't left on screen")
     }
 
-    @Test func keepingALessonOfADeletedChatDoesNothingAndSaysSo() async {
+    @Test func keepingALessonOfADeletedReplyDoesNothingAndSaysSo() async {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         let recordedExchange = completeReplyThatDrew(in: textChatViewModel, screenshotJPEGData: unmaskedScreenshotJPEGData)
         let replyIdentifier = recordedExchange.assistantMessageIdentifier
-        // Deleted behind the chat's back, while its reply is still on screen.
-        chatConversationStore.deleteAllConversations()
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
 
         await textChatViewModel.keepLesson(
             forReplyWithIdentifier: replyIdentifier,
-            screenshotMasker: { $0 },
+            screenshotMasker: { screenshotJPEGData in
+                // Deleted while its lesson is being made.
+                _ = await textChatViewModel.deleteMessage(identifier: replyIdentifier)
+                return screenshotJPEGData
+            },
             audioCompressor: Self.twoSecondAudioCompressor
         )
 
-        #expect(chatConversationStore.conversations.isEmpty, "the deleted chat doesn't come back")
+        #expect(!textChatViewModel.activeConversation.messages.contains { $0.id == replyIdentifier }, "the deleted reply doesn't come back")
         #expect(chatConversationStore.lessonStorageSizeInBytes() == 0)
-        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("Lessons").path))
         #expect(textChatViewModel.lessonNotice(forReplyWithIdentifier: replyIdentifier) == SavedLessonKeeper.KeepFailure.chatDeleted.explanation)
         #expect(textChatViewModel.lessonOffer(forReplyWithIdentifier: replyIdentifier) == .none)
     }

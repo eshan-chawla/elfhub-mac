@@ -267,14 +267,16 @@ struct ElfSchedulePageTests {
         _ = try scheduler.enqueue(elfIdentifier: "juniper", instruction: schedule.instruction, origin: scheduledOrigin)
         await scheduler.waitUntilIdle()
 
-        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         let continueTool = try #require(toolRegistry.tool(named: "continue_task"))
         let arguments: [String: Any] = ["id": ElfStatusBlock.shortTaskIdentifier(firstRun.id), "instruction": "add two sources"]
+        // The schedule is Juniper's, so its runs are continued from Juniper's own turn.
+        let juniper = try #require(elfManager.elf(withIdentifier: "juniper"))
         let turnContext = ElfToolContext(
-            elf: elfManager.mainElf,
-            changeLog: ElfChangeLog(home: elfManager.mainElf.home),
+            elf: juniper,
+            changeLog: ElfChangeLog(home: juniper.home),
             origin: .turn(conversationIdentifier: nil),
-            userUtterance: "have Juniper add two sources to the morning prices",
+            userUtterance: "add two sources to the morning prices",
             turnEffectLedger: ElfTurnEffectLedger()
         )
         let continueOutcome = try await continueTool.run(
@@ -381,7 +383,7 @@ struct ElfSchedulePageTests {
             pagePath: ElfHome.schedulePagePath(scheduleIdentifier: schedule.id),
             influencedBy: []
         )
-        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init(), chats: [])
+        let packageFiles = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: .init())
         #expect(!packageFiles.contains { $0.path.contains("page") || $0.path.contains("schedules") })
         #expect(!packageFiles.contains { String(decoding: $0.data, as: UTF8.self).contains("the schedule's own findings") })
     }

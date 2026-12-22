@@ -131,7 +131,7 @@ struct KitToolOfferTests {
 
         /// The tool names a turn of the main Elf in the foreground offers
         /// from these kits, with the schedule, memory and screen tools.
-        func offeredToolNames(kitsForTurn: KitsForTurn, userMessage: String, role: ElfPromptRole = .mainForeground) -> [String] {
+        func offeredToolNames(kitsForTurn: KitsForTurn, userMessage: String, role: ElfPromptRole = .foreground) -> [String] {
             let offer = kitsForTurn.offer(for: .user(message: userMessage))
             let registry = ElfToolRegistry(tools: candidateTurnTools(kitsForTurn: kitsForTurn, offer: offer))
             return registry.toolDefinitions(for: role, configuration: elfManager.mainElf.configuration).map(\.name)
@@ -139,8 +139,8 @@ struct KitToolOfferTests {
 
         /// The tools TP-1 is about, put together the way a turn does.
         func candidateTurnTools(kitsForTurn: KitsForTurn, offer: KitToolOffer) -> [ElfTool] {
-            MainElfMemoryTools.tools(conversationTitleProvider: { _ in nil })
-                + [ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, isForMainElf: true)]
+            MainElfMemoryTools.tools()
+                + [ScheduleTool(scheduleRunner: scheduleRunner, elfManager: elfManager, elfWasImportedFromElfFile: false)]
                 + [LookAtScreenTool(screenLook: ScreenLookForTurn(
                     heldCaptures: [],
                     coordinateConvention: .imagePixels,
@@ -169,7 +169,7 @@ struct KitToolOfferTests {
         let kitsForTurn = fixture.kitsForTurn(learnsCommandsAutomatically: true, isActionModeEnabled: false, isExtensionConnected: false)
         let offer = kitsForTurn.offer(for: .user(message: "what's the capital of France?"))
         let registry = ElfToolRegistry(tools: fixture.candidateTurnTools(kitsForTurn: kitsForTurn, offer: offer))
-        let definitions = registry.toolDefinitions(for: .mainForeground, configuration: fixture.elfManager.mainElf.configuration)
+        let definitions = registry.toolDefinitions(for: .foreground, configuration: fixture.elfManager.mainElf.configuration)
 
         let plainTurnSize = definitions.map(Self.definitionSize).reduce(0, +)
 
@@ -250,19 +250,17 @@ struct KitToolOfferTests {
         defer { fixture.cleanUp() }
         let kitsForTurn = fixture.kitsForTurn()
 
-        #expect(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .mainForeground).contains("schedule"))
-        #expect(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .sideElfForeground).contains("schedule"))
+        #expect(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .foreground).contains("schedule"))
         #expect(!fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .backgroundWorker(taskInstruction: "x")).contains("schedule"))
     }
 
-    @Test func rememberAndForgetAreOfferedOnlyToTheMainElfsForegroundTurnWithNotesOn() throws {
+    @Test func rememberAndForgetAreOfferedOnlyToAForegroundTurnWithNotesOn() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let kitsForTurn = fixture.kitsForTurn()
         let memoryToolNames: Set<String> = ["remember", "forget"]
 
         #expect(Set(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi")).isSuperset(of: memoryToolNames))
-        #expect(Set(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .sideElfForeground)).isDisjoint(with: memoryToolNames))
         #expect(Set(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .backgroundWorker(taskInstruction: "x")))
             .isDisjoint(with: memoryToolNames))
 
@@ -277,7 +275,7 @@ struct KitToolOfferTests {
 
         #expect(CompanionTurnPipeline.offersLookAtScreen(modelSupportsVision: true, modelSupportsToolCalling: true, answeringElfHasTools: true))
         #expect(!CompanionTurnPipeline.offersLookAtScreen(modelSupportsVision: false, modelSupportsToolCalling: true, answeringElfHasTools: true))
-        #expect(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .sideElfForeground).contains("look_at_screen"))
+        #expect(fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi").contains("look_at_screen"))
         #expect(!fixture.offeredToolNames(kitsForTurn: kitsForTurn, userMessage: "hi", role: .backgroundWorker(taskInstruction: "x")).contains("look_at_screen"))
     }
 
@@ -328,7 +326,7 @@ struct KitToolOfferTests {
             initialRequest: LanguageModelRequest(
                 systemPrompt: "system",
                 userText: "list my kits",
-                tools: registry.toolDefinitions(for: .mainForeground, configuration: fixture.elfManager.mainElf.configuration)
+                tools: registry.toolDefinitions(for: .foreground, configuration: fixture.elfManager.mainElf.configuration)
             ),
             languageModelProvider: languageModelProvider,
             toolRegistry: registry,

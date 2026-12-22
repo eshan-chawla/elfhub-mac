@@ -22,42 +22,17 @@ struct SideElfTurnTests {
         )
     }
 
-    private func historyTurns(count: Int, speakingElfName: (Int) -> String?) -> [LanguageModelHistoryTurn] {
-        (1...count).map { turnNumber in
-            LanguageModelHistoryTurn(
-                userText: "question \(turnNumber)",
-                assistantText: "answer \(turnNumber)",
-                speakingElfName: speakingElfName(turnNumber)
-            )
-        }
-    }
-
-    @Test func aSideElfSeesOtherSpeakersPrefixed() {
-        let storedHistory = historyTurns(count: 3) { turnNumber in turnNumber == 2 ? "Juniper" : nil }
-        let juniperHistory = CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory)
-        #expect(juniperHistory.map(\.assistantText) == ["[Pip] answer 1", "answer 2", "[Pip] answer 3"])
-        let mainHistory = CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Pip", from: storedHistory)
-        #expect(mainHistory.map(\.assistantText) == ["answer 1", "[Juniper] answer 2", "answer 3"])
-    }
-
-    @Test func aSideElfGetsSixExchangesAndMainTen() {
-        let storedHistory = historyTurns(count: 12) { _ in nil }
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory).count == 6)
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Pip", from: storedHistory).count == 10)
-        #expect(CompanionTurnPipeline.historyTurns(forSpeakingElfName: "Juniper", mainElfName: "Pip", from: storedHistory).first?.userText == "question 7")
-    }
-
-    @Test func aSideElfWorksInItsOwnFolderWithItsOwnRoleAndRounds() {
+    @Test func everyElfWorksInItsOwnFolderWithTheSameRoleAndRounds() {
         let mainElf = elf("main", "Pip")
         let juniper = elf("juniper", "Juniper")
         let sideElfTurnSetup = CompanionTurnPipeline.elfTurnSetup(speakingElf: juniper, mainElf: mainElf)
         #expect(sideElfTurnSetup.elf?.id == "juniper")
-        #expect(sideElfTurnSetup.role == .sideElfForeground)
-        #expect(sideElfTurnSetup.maximumModelRounds == 4)
+        #expect(sideElfTurnSetup.role == .foreground)
+        #expect(sideElfTurnSetup.maximumModelRounds == 3)
         let mainTurnSetup = CompanionTurnPipeline.elfTurnSetup(speakingElf: nil, mainElf: mainElf)
         #expect(mainTurnSetup.elf?.id == "main")
-        #expect(mainTurnSetup.role == .mainForeground)
+        #expect(mainTurnSetup.role == .foreground)
         #expect(mainTurnSetup.maximumModelRounds == 3)
-        #expect(CompanionTurnPipeline.elfTurnSetup(speakingElf: mainElf, mainElf: mainElf).role == .mainForeground)
+        #expect(CompanionTurnPipeline.elfTurnSetup(speakingElf: mainElf, mainElf: mainElf).role == .foreground)
     }
 }

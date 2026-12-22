@@ -102,9 +102,9 @@ struct ElfToolTests {
         try await readInAnEarlierRound("user.md", in: sessionToolContext)
         let writeOutcome = try await runTool("write_file", ["path": "user.md", "content": "# user\n\n- metric"], in: sessionToolContext)
         #expect(writeOutcome.isFailure)
-        #expect(writeOutcome.resultText == "user.md is kept by the main Elf in conversation; write what you found under files/ and mention it in your summary.")
+        #expect(writeOutcome.resultText == "user.md is kept by you in conversation with the user; write what you found under files/ and mention it in your summary.")
         #expect(text(at: "user.md", in: home) == ElfHome.starterUserNotes)
-        #expect(try await runTool("delete_file", ["path": "./USER.md"], in: sessionToolContext).resultText.hasPrefix("user.md is kept by the main Elf"))
+        #expect(try await runTool("delete_file", ["path": "./USER.md"], in: sessionToolContext).resultText.hasPrefix("user.md is kept by you in conversation"))
     }
 
     @Test func saveSkillOnlyWhenTheUserAsked() {

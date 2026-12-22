@@ -441,27 +441,22 @@ struct ChatAttachmentTurnContentTests {
             ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which part?"])])
         })
         let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in provider })
-        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler, savedConversationsProvider: { [] }))
+        let toolRegistry = ElfToolRegistry(tools: ElfTaskTools.tools(elfManager: elfManager, scheduler: scheduler))
         let toolContext = CompanionTurnPipeline.turnToolContext(
             elf: elfManager.mainElf,
             conversationIdentifier: UUID(),
-            userText: "have Juniper go through this file in the background",
+            userText: "have a copy of yourself go through this file in the background",
             promptReadTextInfluence: [],
             turnCarriesAttachments: true,
             chatHasReadOutsideContent: false,
             turnEffectLedger: ElfTurnEffectLedger()
         )
-        let assignTaskTool = try #require(toolRegistry.tool(named: "assign_task"))
-        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: ["elf": "Juniper", "instruction": "go through the attached file"]), as: UTF8.self)
+        let assignTaskTool = try #require(toolRegistry.tool(named: "start_background_task"))
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: ["instruction": "go through the attached file"]), as: UTF8.self)
         let outcome = try await assignTaskTool.run(argumentsJSON: argumentsJSON, context: toolContext)
         #expect(!outcome.isFailure)
         let assignedTask = try #require(scheduler.tasks.first)
         #expect(assignedTask.influencedBy.contains(.attachment))
         await scheduler.waitUntilIdle()
-    }
-
-    @Test func aSideElfAnswersAMessageWithFilesInTheForegroundWhereTheFilesAre() {
-        #expect(CompanionManager.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: false))
-        #expect(!CompanionManager.mayHandLongRequestToBackgroundTask(messageCarriesAttachments: true))
     }
 }

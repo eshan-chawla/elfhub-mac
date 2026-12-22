@@ -112,7 +112,7 @@ struct ElfFolderGrantTests {
     @Test func grantsAreNeverExported() throws {
         let fixture = try makeFixture(allowsWriting: true)
         defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }
-        let packagedPaths = try ElfExporter.packageFiles(home: fixture.home, configuration: fixture.home.readConfiguration(), options: ElfExporter.Options(), chats: []).map(\.path)
+        let packagedPaths = try ElfExporter.packageFiles(home: fixture.home, configuration: fixture.home.readConfiguration(), options: ElfExporter.Options()).map(\.path)
         #expect(!packagedPaths.contains { $0.contains("access.json") })
         #expect(throws: ElfHomeError.self) { try fixture.home.resolvedURLForElfTool("access.json", access: .read) }
     }

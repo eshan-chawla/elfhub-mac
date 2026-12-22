@@ -557,7 +557,6 @@ struct LanguageModelFallbackSwitchTests {
             ("fetch_page", #"{"url":"https://example.com"}"#),
             ("list_tasks", "{}"),
             ("check_task", #"{"id":"a1b2"}"#),
-            ("search_chats", #"{"query":"lisbon"}"#),
             (InspectPageTool.toolName, "{}"),
             // Given a kit's name, the kit tool only lists its commands.
             (KitTool.toolName, #"{"command":"linkedin"}"#),
@@ -582,7 +581,9 @@ struct LanguageModelFallbackSwitchTests {
             ("delete_file", #"{"path":"files/trip.md"}"#),
             ("rename_file", #"{"from":"files/a.md","to":"files/b.md"}"#),
             ("save_skill", #"{"name":"deploy"}"#),
-            ("assign_task", #"{"elf":"researcher","instruction":"find flights"}"#),
+            ("start_background_task", #"{"instruction":"find flights"}"#),
+            ("continue_task", #"{"id":"a1b2","instruction":"and hotels"}"#),
+            ("tell_task", #"{"id":"a1b2","words":"only direct flights"}"#),
             ("cancel_task", #"{"id":"a1b2"}"#),
             ("answer_task", #"{"id":"a1b2","answer":"yes"}"#),
             (HandToScreenAgentTool.toolName, #"{"subtask":"open Settings"}"#),

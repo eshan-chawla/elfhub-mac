@@ -34,6 +34,17 @@ enum WhatsNewCatalog {
 
     private static let releaseZeroPointThree = WhatsNewRelease(version: "0.3.0", pages: [
         WhatsNewPage(
+            id: "0.3.0.one-conversation-per-elf",
+            symbolName: "bubble.left.and.text.bubble.right",
+            title: String(localized: "One conversation per Elf", comment: "What's new 0.3.0: page title."),
+            body: String(
+                localized: "Each Elf now has one continuous conversation: switch Elfs in the sidebar, and search them all with ⌘F. Your earlier chats were moved to the Trash. With Save chats off, a conversation is kept only until you quit.",
+                comment: "What's new 0.3.0: page text about one conversation per Elf; the button under it opens Settings › Privacy and permissions, where Save chats is."
+            ),
+            actions: [.openSettings(.privacy)]
+        ),
+
+        WhatsNewPage(
             id: "0.3.0.background-tasks",
             symbolName: "square.stack.3d.up",
             title: String(localized: "Background tasks you can follow", comment: "What's new 0.3.0: page title."),

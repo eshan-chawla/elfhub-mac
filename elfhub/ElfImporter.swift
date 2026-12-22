@@ -9,7 +9,8 @@
 //  elf: a name of its own if it clashes ("Juniper 2"), its web and folder
 //  switches back to the defaults (an import can't grant itself more), no
 //  folder grants, the model it was made with when this Mac has it (else the
-//  main elf's), and its chats under new ids, as its one ongoing chat.
+//  main elf's), and marked as imported. Chats an older .elf carries are
+//  left out: its stream starts on this Mac.
 //
 
 import Foundation
@@ -21,8 +22,6 @@ struct ElfImportPreview {
     /// Files in its folder (soul, skills, notes, files).
     let fileCount: Int
     let includesProfile: Bool
-    let chats: [ChatConversation]
-    var chatCount: Int { chats.count }
     /// This Mac's model matching the one it was made with, if any.
     let matchingConfigurationIdentifier: UUID?
     /// Said when it was made with a model this Mac doesn't have.
@@ -85,10 +84,7 @@ enum ElfImporter {
         configuration.behaviour.tone = String(configuration.behaviour.tone.prefix(maximumToneCharacters))
         configuration.behaviour.language = String(configuration.behaviour.language.prefix(maximumLanguageCharacters))
         configuration.identity.description = String(configuration.identity.description.prefix(maximumDescriptionCharacters))
-        let chatDecoder = ChatConversationStore.makeJSONDecoder()
-        let chats = validatedPackage.files
-            .filter { $0.path.hasPrefix("chats/") }
-            .compactMap { try? chatDecoder.decode(ChatConversation.self, from: $0.data) }
+        // Chats a .elf from an earlier elfhub carries aren't brought in: an Elf's stream starts on this Mac.
 
         let preferredModels = configuration.preferredModels
         let matchingConfiguration = configurations.first { configuration in
@@ -99,7 +95,7 @@ enum ElfImporter {
         var modelHint: String?
         if matchingConfiguration == nil, let preferredModelName = preferredModels?.languageModelName, !preferredModelName.isEmpty {
             modelHint = String(
-                localized: "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one on its page.",
+                localized: "It was made with \(preferredModelName), which isn't set up here, so it will use your main Elf's model until you pick one in its profile.",
                 comment: "Elf import preview: the imported Elf's model isn't set up here; the model's name."
             )
         }
@@ -110,7 +106,6 @@ enum ElfImporter {
             description: configuration.identity.description,
             fileCount: elfFiles.filter { $0.path != "elf.json" }.count,
             includesProfile: validatedPackage.manifest.includesProfile,
-            chats: chats,
             matchingConfigurationIdentifier: matchingConfiguration?.id,
             modelHint: modelHint,
             configuration: configuration,
@@ -148,13 +143,12 @@ enum ElfImporter {
         }
     }
 
-    /// Unpacks and adds the elf; chats are handed to `onImportedChat`.
+    /// Unpacks and adds the elf.
     @discardableResult
     static func install(
         _ importPreview: ElfImportPreview,
         elfManager: ElfManager,
-        importsDirectory: URL = ElfImporter.defaultImportsDirectory,
-        onImportedChat: (ChatConversation) -> Void
+        importsDirectory: URL = ElfImporter.defaultImportsDirectory
     ) throws -> Elf {
         let fileManager = FileManager.default
         let stagingDirectory = importsDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -169,8 +163,8 @@ enum ElfImporter {
             let firstPathComponent = String(elfFile.path.split(separator: "/").first ?? "")
             // A file from 0.0.1 carries the user notes as profile.md.
             let installedPath = elfFile.path == ElfHome.legacyUserNotesFileName ? ElfHome.userNotesFileName : elfFile.path
-            // An imported Elf is a side Elf: it shares the main Elf's notes
-            // about the user, so notes about whoever made the file stay out.
+            // Notes about whoever made the file stay out: an imported Elf starts
+            // its own notes about this user afresh.
             if firstPathComponent == ElfHome.userNotesFileName || firstPathComponent == ElfHome.legacyUserNotesFileName { continue }
             guard ElfImportValidator.elfFolderTopLevelNames.contains(firstPathComponent),
                   let destinationURL = try? stagingHome.resolvedURLForElfTool(installedPath, access: .read) else { continue }
@@ -204,8 +198,10 @@ enum ElfImporter {
         // Calendar, Reminders, Contacts and Messages start off, until the user switches them on.
         importedConfiguration.capabilities = Self.capabilitiesForImportedElf
         try stagingHome.writeConfiguration(importedConfiguration)
-        try stagingHome.createIfNeeded(configuration: importedConfiguration, createsUserNotes: false)
+        try stagingHome.createIfNeeded(configuration: importedConfiguration)
         try stagingHome.writeLocalSettings(ElfLocalSettings(languageModelConfigurationIdentifier: importPreview.matchingConfigurationIdentifier))
+        // Someone else's soul and skills: its schedules need outright words, and it never gets the main Elf's notes.
+        try stagingHome.markAsImportedFromElfFile()
 
         let elfsDirectory = elfManager.mainElf.home.directory.deletingLastPathComponent()
         let elfsFolderItemNames = (try? fileManager.contentsOfDirectory(atPath: elfsDirectory.path)) ?? []
@@ -219,35 +215,6 @@ enum ElfImporter {
         elfManager.reloadRoster()
         guard let importedElf = elfManager.elf(withIdentifier: elfIdentifier) else { throw ElfManagerError.unknownElf(elfIdentifier) }
 
-        var importedChats: [ChatConversation] = []
-        for exportedChat in importPreview.chats {
-            var importedChat = ChatConversation(id: UUID(), title: exportedChat.title, createdAt: exportedChat.createdAt, messages: [])
-            // Ordinary exchanges with new ids: nothing from the file can pose
-            // as a task report or point at screenshots or changes here.
-            importedChat.messages = exportedChat.messages.filter { $0.kind == .exchange }.map { exportedMessage in
-                StoredChatMessage(
-                    role: exportedMessage.role,
-                    text: exportedMessage.text,
-                    createdAt: exportedMessage.createdAt,
-                    isError: exportedMessage.isError,
-                    inputSource: exportedMessage.inputSource,
-                    notepad: exportedMessage.notepad,
-                    speakingElfIdentifier: exportedMessage.role == .assistant ? importedElf.id : nil
-                )
-            }
-            importedChat.updatedAt = exportedChat.updatedAt
-            importedChats.append(importedChat)
-        }
-        // A side elf has one ongoing chat: what came with it becomes that chat.
-        if var importedThread = ChatConversation.mergedElfThread(
-            from: importedChats,
-            elfIdentifier: importedElf.id,
-            title: importedElf.configuration.identity.name
-        ) {
-            // Its user lines were written by the file's author: memory must never fold them, even once this Elf is deleted.
-            importedThread.wasImportedWithAnElf = true
-            onImportedChat(importedThread)
-        }
         return importedElf
     }
 }

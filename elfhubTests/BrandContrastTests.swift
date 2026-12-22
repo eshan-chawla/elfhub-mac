@@ -243,26 +243,15 @@ struct BrandContrastTests {
         }
     }
 
-    /// The main Elf's "Main" tag takes its row's label colour, on its own tint laid over the row's fill, in every
-    /// state the row takes.
-    @Test func theMainTagReadsAtFourPointFiveToOneOnEveryFillItsRowTakes() {
-        let rowStates: [(name: String, state: SidebarRowState)] = [
-            ("resting", .resting),
-            ("hovered", .hovered),
-            ("selected", .selected),
-            ("currentArea", .currentArea),
-        ]
+    /// The Elf switcher's count badge: the secondary text on the quiet panel fill, in light and dark.
+    @Test func theSwitchersCountBadgeReadsAtFourPointFiveToOne() {
         for colorScheme in Self.colorSchemesUnderTest {
-            for (stateName, rowState) in rowStates {
-                let rowFill = colorBlended(rowState.fillColor, over: DS.Colors.sidebar, colorScheme: colorScheme)
-                let tagTint = MainElfSidebarRow.mainTagTint(isSelected: rowState == .selected)
-                expectContrast(
-                    ("the Main tag's words when \(stateName)", rowState.labelColor),
-                    on: ("its tint over the row when \(stateName)", colorBlended(tagTint, over: rowFill, colorScheme: colorScheme)),
-                    atLeast: Self.minimumContrastForText,
-                    colorScheme: colorScheme
-                )
-            }
+            expectContrast(
+                ("the badge's count", DS.Colors.textSecondary),
+                on: ("surface2", DS.Colors.surface2),
+                atLeast: Self.minimumContrastForText,
+                colorScheme: colorScheme
+            )
         }
     }
 

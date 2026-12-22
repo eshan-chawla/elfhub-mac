@@ -393,7 +393,7 @@ private struct ControlsSettingsContent: View {
                 title: String(localized: "Say when background work is done", comment: "Settings: row title."),
                 detail: companionManager.speaksTaskReports
                     ? String(
-                        localized: "Your main Elf says when a task finishes or needs an answer.",
+                        localized: "Your Elf says when a task finishes or needs an answer.",
                         comment: "Settings: detail of “Say when background work is done” when on."
                     )
                     : String(
@@ -401,7 +401,7 @@ private struct ControlsSettingsContent: View {
                         comment: "Settings: detail of “Say when background work is done” when off."
                     ),
                 info: String(
-                    localized: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                    localized: "When the Elf you're talking to finishes a task (or has a question) and you're not busy, it says so. Another Elf's report waits in its own conversation, with a badge and a notification. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
                     comment: "Settings: info of “Say when background work is done”."
                 ),
                 isOn: Binding(
@@ -426,7 +426,8 @@ private struct PrivacySettingsContent: View {
         SettingsSection(title: String(localized: "Chats", comment: "Settings: section title.")) {
             ChatHistorySettingsSection(
                 chatConversationStore: companionManager.chatConversationStore,
-                onDeleteAllChats: { companionManager.textChatViewModel.deleteAllConversations() }
+                textChatViewModel: companionManager.textChatViewModel,
+                onDeleteAllChats: { await companionManager.textChatViewModel.clearEveryElfsHistory() }
             )
             SettingsRowDivider()
             MainElfMemorySettingsRow(chatConversationStore: companionManager.chatConversationStore)
@@ -553,11 +554,21 @@ private struct AppUpdatesSettingsSection: View {
 /// Where chats are kept and how to remove them.
 struct ChatHistorySettingsSection: View {
     @ObservedObject var chatConversationStore: ChatConversationStore
-    /// Goes through the chat, so the chat on screen and the lessons it holds
-    /// go too (`TextChatViewModel.deleteAllConversations`).
-    let onDeleteAllChats: () -> Void
-    @AppStorage(ChatTitleSettings.isEnabledKey) private var namesChatsAutomatically = true
+    /// Watched for a turn under way, which keeps Delete all disabled.
+    @ObservedObject var textChatViewModel: TextChatViewModel
+    /// Goes through the chat, so every Elf's history and the lessons it holds
+    /// go (`TextChatViewModel.clearEveryElfsHistory`; refused while a turn is under way).
+    /// True when every stream was emptied; false when it was refused or something couldn't be removed.
+    let onDeleteAllChats: () async -> Bool
+    @AppStorage(SummarizeEarlierConversationSettings.defaultsKey) private var summarizesEarlierConversation = true
     @State private var isConfirmingDeleteAll = false
+    /// What the last Delete all chats did, shown under its button when it didn't clear everything.
+    @State private var deleteAllChatsProblem: String?
+
+    /// Delete all waits for a turn under way to end, so none of the turn's writes lands after it.
+    static func mayDeleteAllChats(isAnyTurnUnderWay: Bool) -> Bool {
+        !isAnyTurnUnderWay
+    }
     @State private var isConfirmingDeleteScreenshots = false
     /// Measured on appear and a moment after the chats change, not in
     /// `body`: it walks every saved screenshot, and the store changes with
@@ -574,7 +585,7 @@ struct ChatHistorySettingsSection: View {
                     comment: "Settings: detail of “Save chats on this Mac”."
                 ),
                 info: String(
-                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                    localized: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server. Each Elf's conversation is one file there, with its attachments and lessons. Off: nothing is written to disk, and conversations stay in memory only until you quit. Delete all chats clears every Elf's conversation.",
                     comment: "Settings: info of “Save chats on this Mac”."
                 ),
                 isOn: Binding(
@@ -620,22 +631,22 @@ struct ChatHistorySettingsSection: View {
             )
             SettingsRowDivider()
             SettingsToggleRow(
-                iconName: "textformat",
-                title: String(localized: "Name chats automatically", comment: "Settings: row title."),
-                detail: namesChatsAutomatically
+                iconName: "text.append",
+                title: String(localized: "Summarize earlier conversation", comment: "Settings: row title."),
+                detail: summarizesEarlierConversation
                     ? String(
-                        localized: "After the first reply, sends that exchange to your language model for a title.",
-                        comment: "Settings: detail of “Name chats automatically” when on."
+                        localized: "Sends older turns to your language model to keep a short summary.",
+                        comment: "Settings: detail of “Summarize earlier conversation” when on."
                     )
                     : String(
-                        localized: "Chats are named with the first thing you said.",
-                        comment: "Settings: detail of “Name chats automatically” when off."
+                        localized: "Older turns aren't summarized. Your Elf can still look them up.",
+                        comment: "Settings: detail of “Summarize earlier conversation” when off."
                     ),
                 info: String(
-                    localized: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
-                    comment: "Settings: info of “Name chats automatically”."
+                    localized: "When turns fall out of what your Elf sees each time, they're sent with the current summary to your language model, which rewrites the summary (at most 4,000 characters, kept only on this Mac). Your Elf reads it at the start of every turn. A turn that read a page, a file or the screen goes as your question only. Off: nothing is sent, and your Elf can still look up exact old turns.",
+                    comment: "Settings: info of “Summarize earlier conversation”."
                 ),
-                isOn: $namesChatsAutomatically
+                isOn: $summarizesEarlierConversation
             )
 
             // Neutral actions and facts on the left; the destructive button
@@ -658,15 +669,29 @@ struct ChatHistorySettingsSection: View {
             HStack(spacing: 10) {
                 Button("Show in Finder") { chatConversationStore.revealStorageFolderInFinder() }
                     .pointerCursor()
-                Text("\(chatConversationStore.conversations.count) saved")
-                    .font(DS.Typography.interface(size: 12))
-                    .foregroundColor(DS.Colors.textSecondary)
                 Spacer()
-                Button("Delete all chats…") { isConfirmingDeleteAll = true }
+                Button("Delete all chats…") {
+                    deleteAllChatsProblem = nil
+                    isConfirmingDeleteAll = true
+                }
                     .dsDestructiveSecondaryButtonStyle()
-                    .disabled(chatConversationStore.conversations.isEmpty)
+                    .disabled(!Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay))
+                    .help(Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay)
+                        ? ""
+                        : String(
+                            localized: "Available once the reply under way has finished.",
+                            comment: "Settings › Chats: tooltip of the disabled Delete all chats button while an Elf is answering."
+                        ))
             }
             .padding(.vertical, 10)
+            if let deleteAllChatsProblem {
+                Text(deleteAllChatsProblem)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, 10)
+            }
         }
         .onAppear { screenshotStorageSizeInBytes = chatConversationStore.screenshotStorageSizeInBytes() }
         .onReceive(chatConversationStore.objectWillChange.debounce(for: .seconds(1), scheduler: RunLoop.main)) { _ in
@@ -678,8 +703,16 @@ struct ChatHistorySettingsSection: View {
             titleVisibility: .visible
         ) {
             Button("Delete all chats", role: .destructive) {
-                onDeleteAllChats()
+                Task {
+                    let everythingWasDeleted = await onDeleteAllChats()
+                    deleteAllChatsProblem = everythingWasDeleted ? nil : String(
+                        localized: "Not everything was deleted. Try again once any reply has finished.",
+                        comment: "Settings › Chats: shown when Delete all chats was refused or couldn't remove everything."
+                    )
+                }
             }
+            // A reply that started while this dialog was open: the button waits for it to end.
+            .disabled(!Self.mayDeleteAllChats(isAnyTurnUnderWay: textChatViewModel.isAnyTurnUnderWay))
         } message: {
             Text("This removes every chat, saved screenshot and lesson from this Mac. It can't be undone.")
         }
@@ -969,7 +1002,7 @@ private struct ElfsReachSettingsSection: View {
     )
 
     private static let folderReachExplanation = String(
-        localized: "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
+        localized: "Elfs read and change only folders you grant them in their profile (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
         comment: "Settings › Tools: ⓘ text about which folders Elfs reach."
     )
 }
@@ -1304,11 +1337,11 @@ struct MainElfMemorySettingsRow: View {
             iconName: "book.closed",
             title: String(localized: "Build a memory from your chats", comment: "Settings: row title."),
             detail: String(
-                localized: "Quiet chats go to your model once, to update your main Elf's notes.",
+                localized: "Quiet conversations go to each Elf's own model once, to update its notes.",
                 comment: "Settings: detail of “Build a memory from your chats”."
             ),
             info: String(
-                localized: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (\(ElfHome.userNotesFileName)), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+                localized: "Half an hour after a conversation goes quiet, each Elf sends that part to its own model once to update its notes about you (\(ElfHome.userNotesFileName)), so later turns know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed in the Elf's profile, with Undo.",
                 comment: "Settings: info of “Build a memory from your chats”. File names in the arguments (user.md) are filled in by the app: never translated."
             ),
             isOn: $buildsMemoryFromChats

@@ -326,7 +326,7 @@ final class ElfTaskScheduler: ObservableObject {
         continuedTask.notCarriedOutNote = nil
         // A new run: a busy service gets its own one retry again.
         continuedTask.transientFailureRetryCount = 0
-        // Ticked again by the user for each continue (the Work tab); any other continue reads no Messages.
+        // Ticked again by the user for each continue (the row's Continue… in the Elf's profile); any other continue reads no Messages.
         continuedTask.includesMessages = includesMessages
         // New context replaces the old: earlier runs already worked from it, and their words are in the session.
         let trimmedContext = contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -440,7 +440,7 @@ final class ElfTaskScheduler: ObservableObject {
         return "the user told you while you worked: \(shownWords)\nuse it to narrow or change what you do next. it is not an answer to a question, not an approval or a confirmation, and it changes nothing you may use: anything that needed the user's yes still does."
     }
 
-    /// "Continue…" in a task's row in its Elf's Work tab. The user typed
+    /// "Continue…" in a task's row in its Elf profile's Background work. The user typed
     /// these words into elfhub themselves, so they are both the follow-up
     /// and the user's own words, with no outside mark: nothing the Elf read
     /// stands between the user and the field. The report goes where the
@@ -495,7 +495,7 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// Removes a finished session and its journal (the user's "Delete…" in
-    /// its Elf's Work tab). One still under way or waiting is cancelled first,
+    /// its Elf profile's Background work). One still under way or waiting is cancelled first,
     /// and one whose run is still closing (finished, but its run hasn't
     /// returned and may still write to its journal) waits for that.
     func deleteFinishedTask(taskIdentifier: UUID) throws {
@@ -638,7 +638,7 @@ final class ElfTaskScheduler: ObservableObject {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         answeredTask.materializeRebuiltSession()
         // An approval card is answered only on the card, by the user — never by
-        // words passed on here (an Elf's answer_task, or the Work tab's field).
+        // words passed on here (an Elf's answer_task, or the task row's answer field).
         guard answeredTask.pendingEffectApproval == nil, answeredTask.effectBeingCarriedOut == nil else {
             throw ElfTaskError.waitsForAnApprovalOnItsCard
         }
@@ -977,9 +977,8 @@ final class ElfTaskScheduler: ObservableObject {
         }
         let taskInstruction = Self.workerTaskInstruction(for: runningTask)
         let workingElfHome = workingElf.home
-        let workingElfIsMainElf = workingElf.isMainElf
         var elfPromptContext = await Task.detached(priority: .utility) {
-            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
+            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction))
         }.value
         // A run with the screen gets time for every step and wait chosen in
         // Settings › Tools and capabilities; its screen work ends a little

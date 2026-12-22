@@ -306,10 +306,10 @@ struct NotepadTests {
         let notepad = SavedNotepad(title: "venv", markdownLines: ["1. make it", "2. activate it"])
         conversation.recordNotepad(notepad, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
 
-        let encodedConversation = try ChatConversationStore.makeJSONEncoder().encode(conversation)
-        let decodedConversation = try ChatConversationStore.makeJSONDecoder().decode(ChatConversation.self, from: encodedConversation)
-        #expect(decodedConversation.messages[1].notepad == notepad)
-        #expect(decodedConversation.messages[0].notepad == nil)
+        let encodedMessages = try ChatConversationStore.makeJSONEncoder().encode(conversation.messages)
+        let decodedMessages = try ChatConversationStore.makeJSONDecoder().decode([StoredChatMessage].self, from: encodedMessages)
+        #expect(decodedMessages[1].notepad == notepad)
+        #expect(decodedMessages[0].notepad == nil)
     }
 
     @Test func messagesSavedBeforeNotepadsStillLoad() throws {
@@ -329,7 +329,12 @@ struct NotepadTests {
             SavedNotepad(title: "steps", markdownLines: ["1. open it", "2. save it"]),
             assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier
         )
-        let assistantText = conversation.historyTurns(maximumTurnCount: 10).first?.assistantText ?? ""
+        let sessionIdentifier = UUID()
+        let records = conversation.messages.enumerated().map { messageIndex, message in
+            ElfStreamMessageRecord(sequence: Int64(messageIndex + 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false, message: message)
+        }
+        let historyTurns = ElfStreamHistoryBuilder.carriedTurns(records: records, currentSessionIdentifier: sessionIdentifier, taskTitles: [:])
+        let assistantText = historyTurns.first?.assistantText ?? ""
         #expect(assistantText.hasPrefix("here they are."))
         #expect(assistantText.contains("2. save it"))
         #expect(assistantText.contains("steps"))

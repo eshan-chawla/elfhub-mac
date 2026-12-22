@@ -2,11 +2,12 @@
 //  ChatAttachmentStoreTests.swift
 //  elfhubTests
 //
-//  Files the user attaches in the composer are kept beside the chat and
-//  follow "Save chats": saved, they're under Conversations/Attachments/<chat>
-//  and survive a relaunch; not saved, they live only in memory for the
-//  session. Deleting a chat (or every chat) deletes its files. Everything
-//  runs in throwaway folders and settings domains.
+//  Files the user attaches in the composer are kept beside their question in
+//  the Elf's stream and follow "Save chats": saved, they're under
+//  Streams/<elf>/Attachments/<message> and survive a relaunch; not saved, they
+//  live only in memory for the session. Deleting the question (or clearing the
+//  history) deletes its files. Everything runs in throwaway folders and
+//  settings domains.
 //
 
 import CoreGraphics
@@ -30,8 +31,11 @@ struct ChatAttachmentStoreTests {
             ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
         }
 
+        /// The main Elf's attachments folder.
         var attachmentsRootDirectoryURL: URL {
-            storageDirectoryURL.appendingPathComponent("Attachments", isDirectory: true)
+            storageDirectoryURL
+                .appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true)
+                .appendingPathComponent("Attachments", isDirectory: true)
         }
 
         func removeEverything() {
@@ -52,18 +56,25 @@ struct ChatAttachmentStoreTests {
     private func sendExchange(
         withAttachment pendingAttachment: PendingChatAttachment,
         userText: String = "what does this say?",
+        streamIdentifier: String = ElfManager.mainElfIdentifier,
         in chatConversationStore: ChatConversationStore
     ) -> (conversation: ChatConversation, userMessageIdentifier: UUID) {
-        var conversation = ChatConversation()
+        var conversation = ChatConversation(streamIdentifier: streamIdentifier, elfIdentifier: nil)
         let exchangeIdentifiers = conversation.appendExchange(
             userText: userText,
             inputSource: .typed,
             attachments: [pendingAttachment.attachment]
         )
         conversation.messages[1].text = "it lists two lines"
-        chatConversationStore.save(conversation)
-        chatConversationStore.attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: conversation.id)
+        chatConversationStore.attachmentStore.keep(
+            pendingAttachment,
+            ownedBy: owner(of: exchangeIdentifiers.userMessageIdentifier, in: conversation)
+        )
         return (conversation, exchangeIdentifiers.userMessageIdentifier)
+    }
+
+    private func owner(of messageIdentifier: UUID, in conversation: ChatConversation) -> ChatAttachmentOwner {
+        ChatAttachmentOwner(streamIdentifier: conversation.streamIdentifier, messageIdentifier: messageIdentifier)
     }
 
     // MARK: - Saved chats
@@ -73,7 +84,10 @@ struct ChatAttachmentStoreTests {
     private func replyCardLocator(for conversation: ChatConversation, in chatConversationStore: ChatConversationStore) -> ReplyCardFileLocator {
         ReplyCardFileLocator(
             elfHome: nil,
-            chatAttachments: chatConversationStore.attachmentStore.replyCardAttachments(of: conversation)
+            chatAttachments: chatConversationStore.attachmentStore.replyCardAttachments(
+                of: conversation.messages,
+                inStream: conversation.streamIdentifier
+            )
         )
     }
 
@@ -82,8 +96,11 @@ struct ChatAttachmentStoreTests {
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let pendingAttachment = makePendingTextAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
-        let savedFileURL = try #require(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id))
+        let (conversation, userMessageIdentifier) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let savedFileURL = try #require(chatConversationStore.attachmentStore.savedFileURL(
+            for: pendingAttachment.attachment,
+            ownedBy: owner(of: userMessageIdentifier, in: conversation)
+        ))
         let fileLocator = replyCardLocator(for: conversation, in: chatConversationStore)
 
         let reachableFile = try #require(fileLocator.reachableFile(forCardPath: "attachment:notes.txt"))
@@ -111,21 +128,20 @@ struct ChatAttachmentStoreTests {
         let firstAttachment = makePendingTextAttachment(text: "first")
         let secondAttachment = makePendingTextAttachment(text: "second")
         var conversation = ChatConversation()
-        _ = conversation.appendExchange(userText: "one", inputSource: .typed, attachments: [firstAttachment.attachment])
-        _ = conversation.appendExchange(userText: "two", inputSource: .typed, attachments: [secondAttachment.attachment])
-        chatConversationStore.save(conversation)
-        chatConversationStore.attachmentStore.keep(firstAttachment, inConversationWithIdentifier: conversation.id)
-        chatConversationStore.attachmentStore.keep(secondAttachment, inConversationWithIdentifier: conversation.id)
+        let firstExchange = conversation.appendExchange(userText: "one", inputSource: .typed, attachments: [firstAttachment.attachment])
+        let secondExchange = conversation.appendExchange(userText: "two", inputSource: .typed, attachments: [secondAttachment.attachment])
+        chatConversationStore.attachmentStore.keep(firstAttachment, ownedBy: owner(of: firstExchange.userMessageIdentifier, in: conversation))
+        chatConversationStore.attachmentStore.keep(secondAttachment, ownedBy: owner(of: secondExchange.userMessageIdentifier, in: conversation))
 
         #expect(replyCardLocator(for: conversation, in: chatConversationStore).reachableFile(forCardPath: "attachment:notes.txt") == nil)
     }
 
-    @Test func onlyTheCardsOwnChatsAttachmentsResolve() throws {
+    @Test func onlyTheCardsOwnStreamsAttachmentsResolve() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         _ = sendExchange(withAttachment: makePendingTextAttachment(named: "plan.txt"), in: chatConversationStore)
-        let (otherConversation, _) = sendExchange(withAttachment: makePendingTextAttachment(), in: chatConversationStore)
+        let (otherConversation, _) = sendExchange(withAttachment: makePendingTextAttachment(), streamIdentifier: "juniper", in: chatConversationStore)
 
         let otherChatsLocator = replyCardLocator(for: otherConversation, in: chatConversationStore)
         #expect(otherChatsLocator.reachableFile(forCardPath: "attachment:plan.txt") == nil)
@@ -166,28 +182,22 @@ struct ChatAttachmentStoreTests {
         #expect(!reachableFile.opensWithDefaultApp)
     }
 
-    @Test func aSavedChatsAttachmentIsKeptBesideItAndSurvivesARelaunch() throws {
+    @Test func aSavedStreamsAttachmentIsKeptBesideItsQuestionAndSurvivesARelaunch() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let pendingAttachment = makePendingTextAttachment()
         let (conversation, userMessageIdentifier) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let questionOwner = owner(of: userMessageIdentifier, in: conversation)
 
         let reloadedStore = isolatedChatStorage.makeStore()
-        let reloadedConversation = try #require(reloadedStore.conversation(withIdentifier: conversation.id))
-        let reloadedQuestion = try #require(reloadedConversation.messages.first { $0.id == userMessageIdentifier })
-        #expect(reloadedQuestion.attachments == [pendingAttachment.attachment])
-        let reloadedAttachment = try #require(reloadedQuestion.attachments.first)
-        #expect(reloadedStore.attachmentStore.data(for: reloadedAttachment, inConversationWithIdentifier: conversation.id) == pendingAttachment.data)
+        #expect(reloadedStore.attachmentStore.data(for: pendingAttachment.attachment, ownedBy: questionOwner) == pendingAttachment.data)
 
-        // Kept beside the chat, under the chat's own folder, by file name only.
-        let savedFileURL = try #require(reloadedStore.attachmentStore.savedFileURL(for: reloadedAttachment, inConversationWithIdentifier: conversation.id))
-        #expect(savedFileURL.deletingLastPathComponent().lastPathComponent == conversation.id.uuidString)
+        // Kept beside the question, under its message's own folder in the Elf's stream, by file name only.
+        let savedFileURL = try #require(reloadedStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner))
+        #expect(savedFileURL.deletingLastPathComponent().lastPathComponent == userMessageIdentifier.uuidString)
         #expect(savedFileURL.deletingLastPathComponent().deletingLastPathComponent() == isolatedChatStorage.attachmentsRootDirectoryURL)
-        #expect(!reloadedAttachment.storedFileName.contains("/"))
-        // The chat's JSON never holds a path, only the stored name.
-        let conversationJSON = try String(contentsOf: isolatedChatStorage.storageDirectoryURL.appendingPathComponent("\(conversation.id.uuidString).json"), encoding: .utf8)
-        #expect(!conversationJSON.contains(isolatedChatStorage.storageDirectoryURL.path))
+        #expect(!pendingAttachment.attachment.storedFileName.contains("/"))
     }
 
     @Test func aChatThatIsntSavedKeepsItsAttachmentOnlyInMemory() throws {
@@ -196,55 +206,73 @@ struct ChatAttachmentStoreTests {
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingChatsEnabled(false)
         let pendingAttachment = makePendingTextAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let (conversation, userMessageIdentifier) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let questionOwner = owner(of: userMessageIdentifier, in: conversation)
 
-        #expect(chatConversationStore.attachmentStore.data(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id) == pendingAttachment.data)
-        #expect(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
+        #expect(chatConversationStore.attachmentStore.data(for: pendingAttachment.attachment, ownedBy: questionOwner) == pendingAttachment.data)
+        #expect(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner) == nil)
         #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.attachmentsRootDirectoryURL.path), "nothing is written while chats aren't saved")
 
-        // Gone after a relaunch, like the chat.
+        // Gone after a relaunch, like the stream.
         let reloadedStore = isolatedChatStorage.makeStore()
-        #expect(reloadedStore.attachmentStore.data(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
+        #expect(reloadedStore.attachmentStore.data(for: pendingAttachment.attachment, ownedBy: questionOwner) == nil)
     }
 
-    @Test func turningSavingOnWritesTheSessionsAttachmentsToo() throws {
+    /// A question with a file, answered, written to the main Elf's stream through the chat.
+    private func sentQuestionWithAFile(
+        _ pendingAttachment: PendingChatAttachment,
+        textChatViewModel: TextChatViewModel,
+        chatConversationStore: ChatConversationStore
+    ) async -> TextChatViewModel.RecordedExchange {
+        let recordedExchange = textChatViewModel.beginExchange(
+            userText: "read it",
+            inputSource: .typed,
+            attachments: [pendingAttachment.attachment]
+        )
+        chatConversationStore.attachmentStore.keep(
+            pendingAttachment,
+            ownedBy: ChatAttachmentOwner(streamIdentifier: ElfManager.mainElfIdentifier, messageIdentifier: recordedExchange.userMessageIdentifier)
+        )
+        textChatViewModel.completeExchange(recordedExchange, with: CompanionTurnPipeline.TurnResult(
+            spokenText: "it lists two lines",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: nil,
+            shownUserInk: nil,
+            shownScreenGuidance: nil,
+            shownNotepad: nil
+        ))
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+        return recordedExchange
+    }
+
+    @Test func deletingAQuestionDeletesItsAttachments() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
-        chatConversationStore.setSavingChatsEnabled(false)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         let pendingAttachment = makePendingTextAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
+        let recordedExchange = await sentQuestionWithAFile(pendingAttachment, textChatViewModel: textChatViewModel, chatConversationStore: chatConversationStore)
+        let questionOwner = ChatAttachmentOwner(streamIdentifier: ElfManager.mainElfIdentifier, messageIdentifier: recordedExchange.userMessageIdentifier)
+        let savedFileURL = try #require(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner))
 
-        chatConversationStore.setSavingChatsEnabled(true)
-
-        let reloadedStore = isolatedChatStorage.makeStore()
-        #expect(reloadedStore.attachmentStore.data(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id) == pendingAttachment.data)
-    }
-
-    @Test func deletingAChatDeletesItsAttachments() throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        let pendingAttachment = makePendingTextAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingAttachment, in: chatConversationStore)
-        let savedFileURL = try #require(chatConversationStore.attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id))
-
-        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+        #expect(await textChatViewModel.deleteMessage(identifier: recordedExchange.userMessageIdentifier))
 
         #expect(!FileManager.default.fileExists(atPath: savedFileURL.path))
-        #expect(chatConversationStore.attachmentStore.data(for: pendingAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
+        #expect(chatConversationStore.attachmentStore.data(for: pendingAttachment.attachment, ownedBy: questionOwner) == nil)
     }
 
-    @Test func deletingEveryChatDeletesEveryAttachment() throws {
+    @Test func clearingTheHistoryDeletesEveryAttachment() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
-        _ = sendExchange(withAttachment: makePendingTextAttachment(), in: chatConversationStore)
-        _ = sendExchange(withAttachment: makePendingTextAttachment(named: "other.txt"), in: chatConversationStore)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        _ = await sentQuestionWithAFile(makePendingTextAttachment(), textChatViewModel: textChatViewModel, chatConversationStore: chatConversationStore)
+        _ = await sentQuestionWithAFile(makePendingTextAttachment(named: "other.txt"), textChatViewModel: textChatViewModel, chatConversationStore: chatConversationStore)
 
-        chatConversationStore.deleteAllConversations()
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
 
-        #expect(!FileManager.default.fileExists(atPath: isolatedChatStorage.attachmentsRootDirectoryURL.path))
+        let attachmentFolders = (try? FileManager.default.contentsOfDirectory(atPath: isolatedChatStorage.attachmentsRootDirectoryURL.path)) ?? []
+        #expect(attachmentFolders.isEmpty)
     }
 
     // MARK: - The message record
@@ -268,19 +296,17 @@ struct ChatAttachmentStoreTests {
         #expect(decodedMessage.attachments.isEmpty)
     }
 
-    @Test func aMessageWithOnlyAFileTitlesTheChatWithTheFilesName() {
-        var conversation = ChatConversation()
-        conversation.appendExchange(userText: "", inputSource: .typed, attachments: [makePendingTextAttachment(named: "Quarterly plan.pdf").attachment])
-        #expect(conversation.title == "Quarterly plan.pdf")
-    }
-
     @Test func theHistoryNamesAQuestionsAttachmentsButNeverCarriesTheirContent() {
         var conversation = ChatConversation()
         let pendingAttachment = makePendingTextAttachment(named: "notes.txt", text: "secret contents")
         conversation.appendExchange(userText: "summarize this", inputSource: .typed, attachments: [pendingAttachment.attachment])
         conversation.messages[1].text = "it's about lines"
 
-        let historyTurns = conversation.historyTurns(maximumTurnCount: 10)
+        let sessionIdentifier = UUID()
+        let records = conversation.messages.enumerated().map { messageIndex, message in
+            ElfStreamMessageRecord(sequence: Int64(messageIndex + 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false, message: message)
+        }
+        let historyTurns = ElfStreamHistoryBuilder.carriedTurns(records: records, currentSessionIdentifier: sessionIdentifier, taskTitles: [:])
         let historyUserText = try? #require(historyTurns.first?.userText)
         #expect(historyUserText?.contains("summarize this") == true)
         #expect(historyUserText?.contains("notes.txt") == true)
@@ -299,14 +325,6 @@ struct ChatAttachmentStoreTests {
 
         let question = try #require(conversation.messages.first { $0.id == exchangeIdentifiers.userMessageIdentifier })
         #expect(question.attachments.first?.deliveryNote == "Stopped at page 8 of 20")
-    }
-
-    @Test func anExportedElfsChatsLeaveTheUsersFilesBehind() throws {
-        var conversation = ChatConversation()
-        conversation.appendExchange(userText: "read it", inputSource: .typed, attachments: [makePendingTextAttachment().attachment])
-        conversation.messages[1].text = "done"
-        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
-        #expect(exportedConversation.messages.allSatisfy { $0.attachments.isEmpty })
     }
 
     // MARK: - Thumbnails and the disk, once
@@ -345,36 +363,37 @@ struct ChatAttachmentStoreTests {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let fileExistsCallCounter = FileExistsCallCounter()
+        let attachmentsRootDirectoryURL = isolatedChatStorage.attachmentsRootDirectoryURL
         let attachmentStore = ChatAttachmentStore(
-            rootDirectoryURL: isolatedChatStorage.attachmentsRootDirectoryURL,
-            isSavingToDisk: true,
+            attachmentsDirectoryURL: { _ in attachmentsRootDirectoryURL },
             fileExists: fileExistsCallCounter.fileExists(atPath:)
         )
         let pendingAttachment = makePendingTextAttachment()
-        let conversationIdentifier = UUID()
-        attachmentStore.keep(pendingAttachment, inConversationWithIdentifier: conversationIdentifier)
+        let questionOwner = ChatAttachmentOwner(streamIdentifier: ElfManager.mainElfIdentifier, messageIdentifier: UUID())
+        attachmentStore.keep(pendingAttachment, ownedBy: questionOwner)
 
         for _ in 0..<20 {
-            _ = attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
-            _ = attachmentStore.previewTarget(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
+            _ = attachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner)
+            _ = attachmentStore.previewTarget(for: pendingAttachment.attachment, ownedBy: questionOwner)
         }
         #expect(fileExistsCallCounter.callCount == 0, "it wrote the file itself, so it knows it's there")
-        #expect(attachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier) != nil)
+        #expect(attachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner) != nil)
 
         // After a relaunch, each file is looked for once.
         let relaunchedFileExistsCallCounter = FileExistsCallCounter()
         let relaunchedAttachmentStore = ChatAttachmentStore(
-            rootDirectoryURL: isolatedChatStorage.attachmentsRootDirectoryURL,
-            isSavingToDisk: true,
+            attachmentsDirectoryURL: { _ in attachmentsRootDirectoryURL },
             fileExists: relaunchedFileExistsCallCounter.fileExists(atPath:)
         )
         for _ in 0..<20 {
-            _ = relaunchedAttachmentStore.previewTarget(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier)
+            _ = relaunchedAttachmentStore.previewTarget(for: pendingAttachment.attachment, ownedBy: questionOwner)
         }
         #expect(relaunchedFileExistsCallCounter.callCount == 1)
 
-        relaunchedAttachmentStore.deleteAttachments(ofConversationWithIdentifier: conversationIdentifier)
-        #expect(relaunchedAttachmentStore.savedFileURL(for: pendingAttachment.attachment, inConversationWithIdentifier: conversationIdentifier) == nil)
+        // The stream store deleted the folder with the message; the attachment store forgets what it knew.
+        try FileManager.default.removeItem(at: attachmentsRootDirectoryURL.appendingPathComponent(questionOwner.messageIdentifier.uuidString))
+        relaunchedAttachmentStore.forgetAttachments(ofMessagesWithIdentifiers: [questionOwner.messageIdentifier], inStream: questionOwner.streamIdentifier)
+        #expect(relaunchedAttachmentStore.savedFileURL(for: pendingAttachment.attachment, ownedBy: questionOwner) == nil)
     }
 
     @Test func aSentImagesThumbnailComesWithItAndAKeptOneIsMadeOffTheMainThread() async throws {
@@ -382,42 +401,33 @@ struct ChatAttachmentStoreTests {
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let pendingImageAttachment = try makePendingImageAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
-        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+        let (conversation, userMessageIdentifier) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
+        let questionOwner = owner(of: userMessageIdentifier, in: conversation)
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner) != nil)
 
         let reloadedStore = isolatedChatStorage.makeStore()
-        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
-        let loadedThumbnail = await reloadedStore.attachmentStore.loadThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id)
+        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner) == nil)
+        let loadedThumbnail = await reloadedStore.attachmentStore.loadThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner)
         #expect(loadedThumbnail != nil)
-        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+        #expect(reloadedStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner) != nil)
     }
 
-    @Test func deletingAChatForgetsItsThumbnails() throws {
+    @Test func forgettingAStreamsFilesForgetsTheirThumbnails() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         let pendingImageAttachment = try makePendingImageAttachment()
-        let (conversation, _) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
-        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) != nil)
+        let (conversation, userMessageIdentifier) = sendExchange(withAttachment: pendingImageAttachment, in: chatConversationStore)
+        let questionOwner = owner(of: userMessageIdentifier, in: conversation)
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner) != nil)
 
-        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
+        chatConversationStore.attachmentStore.forgetAttachments(ofMessagesWithIdentifiers: nil, inStream: conversation.streamIdentifier)
 
-        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, inConversationWithIdentifier: conversation.id) == nil)
+        #expect(chatConversationStore.attachmentStore.cachedThumbnail(for: pendingImageAttachment.attachment, ownedBy: questionOwner) == nil)
     }
 
     // MARK: - Try again and failed turns
 
-    private func savedQuestionWithAFailedReply(
-        attachment: ChatAttachment,
-        in chatConversationStore: ChatConversationStore
-    ) -> (conversation: ChatConversation, failedReplyIdentifier: UUID) {
-        var conversation = ChatConversation()
-        let exchangeIdentifiers = conversation.appendExchange(userText: "what does this say?", inputSource: .typed, attachments: [attachment])
-        conversation.messages[1].text = "The model couldn't be reached."
-        conversation.messages[1].isError = true
-        chatConversationStore.save(conversation)
-        return (conversation, exchangeIdentifiers.assistantMessageIdentifier)
-    }
 
     @Test func tryAgainSaysPlainlyWhenAFileIsNoLongerKeptAndLeavesTheComposersWords() throws {
         let isolatedChatStorage = IsolatedChatStorage()
@@ -426,9 +436,10 @@ struct ChatAttachmentStoreTests {
         chatConversationStore.setSavingChatsEnabled(true)
         // The question's file was never kept (the chat wasn't saved, and elfhub quit since).
         let lostAttachment = makePendingTextAttachment(named: "budget.txt").attachment
-        let (conversation, failedReplyIdentifier) = savedQuestionWithAFailedReply(attachment: lostAttachment, in: chatConversationStore)
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
-        textChatViewModel.openConversation(withIdentifier: conversation.id)
+        let failedExchange = textChatViewModel.beginExchange(userText: "what does this say?", inputSource: .typed, attachments: [lostAttachment])
+        textChatViewModel.failExchange(failedExchange, with: URLError(.notConnectedToInternet))
+        let failedReplyIdentifier = failedExchange.assistantMessageIdentifier
         textChatViewModel.draft = "something I was typing"
 
         textChatViewModel.retryQuestion(beforeFailedReplyWithIdentifier: failedReplyIdentifier)
@@ -456,14 +467,14 @@ struct ChatAttachmentStoreTests {
         let failedExchange = textChatViewModel.beginExchange(userText: "read it", inputSource: .typed, attachments: [attachment])
         textChatViewModel.recordAttachmentDeliveryNotes([attachment.id: "Couldn't be read"], for: failedExchange)
         textChatViewModel.failExchange(failedExchange, with: URLError(.notConnectedToInternet))
-        let failedConversation = try #require(chatConversationStore.conversation(withIdentifier: failedExchange.conversationIdentifier))
+        let failedConversation = textChatViewModel.activeConversation
         let failedQuestion = try #require(failedConversation.messages.first { $0.id == failedExchange.userMessageIdentifier })
         #expect(failedQuestion.attachments.first?.deliveryNote == "Couldn't be read")
 
         let stoppedExchange = textChatViewModel.beginExchange(userText: "read it again", inputSource: .typed, attachments: [attachment])
         textChatViewModel.recordAttachmentDeliveryNotes([attachment.id: "Stopped at line 40 of 900"], for: stoppedExchange)
         textChatViewModel.saveInterruptedExchange(stoppedExchange, rawReplyTextSoFar: "It begins")
-        let stoppedConversation = try #require(chatConversationStore.conversation(withIdentifier: stoppedExchange.conversationIdentifier))
+        let stoppedConversation = textChatViewModel.activeConversation
         let stoppedQuestion = try #require(stoppedConversation.messages.first { $0.id == stoppedExchange.userMessageIdentifier })
         #expect(stoppedQuestion.attachments.first?.deliveryNote == "Stopped at line 40 of 900")
     }
@@ -506,34 +517,25 @@ struct ChatAttachmentStoreTests {
         #expect(longLineRows.allSatisfy { $0.count <= ChatAttachmentPlainTextPreview.maximumCharactersPerRow })
     }
 
-    // MARK: - The composer's files belong to their chat
+    // MARK: - The composer's files belong to their Elf's stream
 
-    @Test func filesWaitingInTheComposerStayWithTheirChat() throws {
+    @Test func filesWaitingInTheComposerStayWithTheirElfsStream() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
-        chatConversationStore.setSavingChatsEnabled(true)
-        var firstConversation = ChatConversation()
-        firstConversation.appendExchange(userText: "first", inputSource: .typed)
-        chatConversationStore.save(firstConversation)
-        var secondConversation = ChatConversation()
-        secondConversation.appendExchange(userText: "second", inputSource: .typed)
-        chatConversationStore.save(secondConversation)
         let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
-        let fileForTheFirstChat = makePendingTextAttachment(named: "for-first.txt")
-        let fileForANewChat = makePendingTextAttachment(named: "for-new.txt")
+        let fileForTheMainElf = makePendingTextAttachment(named: "for-main.txt")
+        let fileForJuniper = makePendingTextAttachment(named: "for-juniper.txt")
 
-        textChatViewModel.openConversation(withIdentifier: firstConversation.id)
-        textChatViewModel.addAttachmentCandidates([.success(fileForTheFirstChat)])
-        textChatViewModel.openConversation(withIdentifier: secondConversation.id)
-        #expect(textChatViewModel.pendingAttachments.isEmpty, "a file meant for one chat never goes with another's message")
+        textChatViewModel.addAttachmentCandidates([.success(fileForTheMainElf)])
+        textChatViewModel.selectElf(withIdentifier: "juniper")
+        #expect(textChatViewModel.pendingAttachments.isEmpty, "a file meant for one Elf never goes with another's message")
 
-        textChatViewModel.startNewConversation()
-        textChatViewModel.addAttachmentCandidates([.success(fileForANewChat)])
-        textChatViewModel.openConversation(withIdentifier: firstConversation.id)
-        #expect(textChatViewModel.pendingAttachments == [fileForTheFirstChat])
+        textChatViewModel.addAttachmentCandidates([.success(fileForJuniper)])
+        textChatViewModel.showMainChat()
+        #expect(textChatViewModel.pendingAttachments == [fileForTheMainElf])
 
-        textChatViewModel.startNewConversation()
-        #expect(textChatViewModel.pendingAttachments == [fileForANewChat])
+        textChatViewModel.selectElf(withIdentifier: "juniper")
+        #expect(textChatViewModel.pendingAttachments == [fileForJuniper])
     }
 }

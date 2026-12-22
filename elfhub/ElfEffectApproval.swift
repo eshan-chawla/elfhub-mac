@@ -296,7 +296,7 @@ nonisolated enum ElfEffectApprovalAnswerProblem: Equatable, Sendable {
             )
         case .didNotReach:
             return String(
-                localized: "That answer didn't reach the card, so nothing was done. Try again from the Elf's Work tab.",
+                localized: "That answer didn't reach the card, so nothing was done. Try again from the task's row in the Elf's profile.",
                 comment: "Approval card: the user's answer didn't reach the waiting task."
             )
         case .cardIsGone:
@@ -414,7 +414,8 @@ nonisolated struct ElfEffectApprovalRequest: Codable, Equatable, Identifiable, S
     let usersOwnWords: String
     /// What this turn or run read that could steer it (`ElfToolContext.influencedBy`).
     let outsideContentReadThisTurn: Set<ElfChangeLogEntry.Influence>
-    /// An earlier turn of this chat read outside content (`ChatConversation.hasReadOutsideContent`).
+    /// An earlier turn of the current session of this Elf's stream read outside content (the session's mark,
+    /// mirrored in the loaded window's `ChatConversation.hasReadOutsideContent`).
     let chatHasReadOutsideContent: Bool
     /// The chat a foreground turn's card shows in; nil for a background run's
     /// (the task knows where it came from) or an unsaved chat's.

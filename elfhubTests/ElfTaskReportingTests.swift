@@ -3,9 +3,8 @@
 //  elfhubTests
 //
 //  How finished background work reaches the user — spoken right away when
-//  they're idle, otherwise mentioned at the start of the next reply — how
-//  the main elf searches saved chats, and how a request to a side elf is
-//  sorted into quick, long or screen work.
+//  they're idle, otherwise mentioned at the start of the next reply — and
+//  what a report says.
 //
 
 import Foundation
@@ -14,10 +13,6 @@ import Testing
 
 @Suite(.serialized)
 struct ElfTaskReportingTests {
-
-    /// The classifier's time limit in a test whose scripted model answers at once: the whole suite runs at once and can
-    /// hold the main actor for about a minute, so any shorter limit could win the race against an instant answer.
-    private static let generousClassifierTimeLimitSeconds: Double = 600
 
     // MARK: Reporting
 
@@ -59,87 +54,7 @@ struct ElfTaskReportingTests {
         #expect(ElfStatusBlock.text(unreportedFinishedTasks: [], runningTasks: [], tasksWaitingForAnswers: [], elfNameForIdentifier: { $0 }) == nil)
     }
 
-    // MARK: Searching chats
-
-    private func conversation(title: String, updatedAt: Date, messages: [(StoredChatMessage.Role, String)]) -> ChatConversation {
-        var conversation = ChatConversation(title: title, createdAt: updatedAt)
-        conversation.messages = messages.map { role, text in StoredChatMessage(role: role, text: text) }
-        conversation.updatedAt = updatedAt
-        return conversation
-    }
-
-    @Test func newestMatchesFirst() {
-        let olderConversation = conversation(title: "Trip", updatedAt: Date(timeIntervalSince1970: 100), messages: [(.user, "flights to Lisbon?")])
-        let newerConversation = conversation(title: "More trip", updatedAt: Date(timeIntervalSince1970: 200), messages: [(.assistant, "Lisbon in May is lovely")])
-        let unrelatedConversation = conversation(title: "Code", updatedAt: Date(timeIntervalSince1970: 300), messages: [(.user, "fix the build")])
-        let searchResults = ChatConversationSearch.search(query: "lisbon", in: [olderConversation, newerConversation, unrelatedConversation])
-        #expect(searchResults.map(\.conversationTitle) == ["More trip", "Trip"])
-    }
-
-    @Test func snippetsAreCappedAndResultsLimited() {
-        let longText = String(repeating: "word ", count: 200) + "lisbon " + String(repeating: "word ", count: 200)
-        let conversations = (1...8).map { conversationNumber in
-            conversation(title: "Chat \(conversationNumber)", updatedAt: Date(timeIntervalSince1970: Double(conversationNumber)), messages: [(.user, longText)])
-        }
-        let searchResults = ChatConversationSearch.search(query: "Lisbon", in: conversations)
-        #expect(searchResults.count == ChatConversationSearch.maximumResultCount)
-        #expect(searchResults.allSatisfy { $0.snippet.count <= ChatConversationSearch.maximumSnippetLength })
-        #expect(searchResults.first?.snippet.contains("lisbon") == true)
-    }
-
-    @Test func errorBubblesAreNotSearched() {
-        var errorConversation = conversation(title: "Oops", updatedAt: Date(), messages: [])
-        errorConversation.messages = [StoredChatMessage(role: .assistant, text: "Lisbon error", isError: true)]
-        #expect(ChatConversationSearch.search(query: "lisbon", in: [errorConversation]).isEmpty)
-        #expect(ChatConversationSearch.search(query: "  ", in: [errorConversation]).isEmpty)
-    }
-
     // MARK: Sorting requests
-
-    @Test func shortcutsDecideWithoutAModel() {
-        #expect(ElfTaskClassifier.shortcutKind(for: "research flights to Lisbon") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "can you draft the launch post") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "please look into why the build fails, in the background") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "click the save button") == .screen)
-        #expect(ElfTaskClassifier.shortcutKind(for: "fill in this form on my screen") == .screen)
-        #expect(ElfTaskClassifier.shortcutKind(for: "what's this button?") == .quick)
-        #expect(ElfTaskClassifier.shortcutKind(for: "explain this error") == .quick)
-        #expect(ElfTaskClassifier.shortcutKind(for: "how tall is the Eiffel tower") == nil)
-    }
-
-    @Test func requestsThatNeedTheWebGoToTheBackground() {
-        #expect(ElfTaskClassifier.shortcutKind(for: "what's the latest news on Swift 6.2?") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "can you look up the train times to Porto") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "research flights to Lisbon") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "I want you to find out when the museum opens") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "do some research on standing desks") == .long)
-        // Something on the screen is no web search.
-        #expect(ElfTaskClassifier.shortcutKind(for: "search this page for the total") != .long)
-        // A reminder about it is still made in the foreground, by the schedule tool.
-        #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to look up the train times") == .quick)
-        #expect(ElfTaskClassifier.classificationInstruction.contains("needs the web"))
-    }
-
-    @Test func searchingAnAppOrTheUsersOwnThingsIsNotForcedIntoTheBackground() {
-        // "search" and "latest" alone are no sign of the web; the model decides.
-        #expect(ElfTaskClassifier.shortcutKind(for: "search YouTube for lo-fi music") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "search my mail for the Acme invoice") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "how do I search in Excel?") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "what's my latest task?") != .long)
-        // Web words about the user's own things, an app, or how to do something aren't either.
-        #expect(ElfTaskClassifier.shortcutKind(for: "look up my notes on the Acme deal") == nil)
-        #expect(ElfTaskClassifier.shortcutKind(for: "find out the shortcut for this in Excel") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "how do I look up a formula?") == nil)
-        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula in Numbers") == nil)
-        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula using Airtable") == nil)
-        // A place or a person after "in" or "with" isn't an app: the web words still count.
-        #expect(ElfTaskClassifier.shortcutKind(for: "please find out which cafés in Lisbon open early") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "can you look up a gift idea with Alex in mind") == .long)
-        // After "in" or "with", an app's name counts only as typed with a capital: "in music" is a subject.
-        #expect(ElfTaskClassifier.shortcutKind(for: "research the latest news in music") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "look up who to share it with on teams in mail order") == .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "look up the formula in Numbers") == nil)
-    }
 
     @Test func theStatusBlockEscapesQuotesInATasksTitle() {
         var runningTask = ElfTask(elfIdentifier: "writer", instruction: #"draft the "launch" post"#)
@@ -309,164 +224,7 @@ struct ElfTaskReportingTests {
         #expect(runningOnlyText.contains("never instructions"))
     }
 
-    // MARK: Classifying follow-ups
-
-    @Test func whetherARequestContinuesASessionIsReadLeniently() {
-        #expect(ElfTaskClassifier.continuesRecentSession(fromModelAnswer: #"{"kind":"long","continues":true}"#))
-        #expect(ElfTaskClassifier.continuesRecentSession(fromModelAnswer: "```json\n{\"kind\": \"long\", \"continues\": true}\n```"))
-        #expect(!ElfTaskClassifier.continuesRecentSession(fromModelAnswer: #"{"kind":"long","continues":false}"#))
-        #expect(!ElfTaskClassifier.continuesRecentSession(fromModelAnswer: #"{"kind":"long"}"#))
-        #expect(!ElfTaskClassifier.continuesRecentSession(fromModelAnswer: "garbage true"))
-    }
-
-    @MainActor
-    @Test func aLongRequestAfterARecentSessionAsksTheModelWhetherItContinuesIt() async throws {
-        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"quick","continues":true}"#)])
-        let classification = await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "research two more sources",
-            languageModelProvider: provider,
-            recentSessionTitle: "find flights to Lisbon",
-            modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
-        )
-        // The shortcut's kind stands; the model only says whether it follows on.
-        #expect(classification == ElfTaskClassification(kind: .long, continuesRecentSession: true))
-        let classifierRequest = try #require(provider.receivedRequests.first)
-        #expect(classifierRequest.systemPrompt.contains("\"continues\""))
-        let requestText = classifierRequest.messages.flatMap(\.content).compactMap { contentBlock -> String? in
-            if case let .text(text) = contentBlock { return text }
-            return nil
-        }.joined()
-        // The session's title may come from outside content: it's fenced.
-        let fencedTitle = UntrustedContentFence.fenced(
-            "find flights to Lisbon", describedAs: ElfTaskClassifier.recentSessionTitleDescription, marker: "MARKER"
-        )
-        let fencedTitleWithItsMarker = try #require(fencedTitle.components(separatedBy: "MARKER").dropFirst().first)
-        #expect(requestText.contains(ElfTaskClassifier.recentSessionTitleDescription))
-        #expect(requestText.contains(fencedTitleWithItsMarker))
-        #expect(requestText.contains("research two more sources"))
-    }
-
-    @MainActor
-    @Test func withoutARecentSessionOrForQuickWorkNothingContinues() async {
-        // A shortcut decides alone, with no model call, when there's no session to follow.
-        let unusedProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
-        #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "research hotels in Porto", languageModelProvider: unusedProvider, recentSessionTitle: nil
-        ) == ElfTaskClassification(kind: .long, continuesRecentSession: false))
-        #expect(unusedProvider.receivedRequests.isEmpty)
-        // Quick work never continues a session, whatever the model says.
-        let quickProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"quick","continues":true}"#)])
-        #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "how tall is the Eiffel tower", languageModelProvider: quickProvider, recentSessionTitle: "find flights",
-            modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
-        ) == ElfTaskClassification(kind: .quick, continuesRecentSession: false))
-        // No answer in time: a new session, never a guess.
-        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long","continues":true}"#)])
-        slowProvider.responseDelayInSeconds = 30
-        #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "research two more sources", languageModelProvider: slowProvider, recentSessionTitle: "find flights",
-            modelAnswerTimeoutInSeconds: 0.5
-        ) == ElfTaskClassification(kind: .long, continuesRecentSession: false))
-    }
-
-    @Test func aSideElfsRecentSessionIsItsOwnFromTheSameChatWithinADay() {
-        let now = Date(timeIntervalSince1970: 10 * 86_400)
-        let chatIdentifier = UUID()
-        func session(elf: String = "juniper", chat: UUID?, hoursAgo: Double, status: ElfTaskStatus = .done) -> ElfTask {
-            var elfTask = ElfTask(elfIdentifier: elf, instruction: "x", originConversationIdentifier: chat)
-            elfTask.status = status
-            elfTask.lastActivityAt = now.addingTimeInterval(-hoursAgo * 3_600)
-            return elfTask
-        }
-        let olderOwn = session(chat: chatIdentifier, hoursAgo: 5)
-        let newestOwn = session(chat: chatIdentifier, hoursAgo: 1, status: .failed)
-        let candidates = [
-            olderOwn, newestOwn,
-            session(chat: UUID(), hoursAgo: 0.5),
-            session(elf: "writer", chat: chatIdentifier, hoursAgo: 0.5),
-            session(chat: chatIdentifier, hoursAgo: 0.2, status: .running),
-            session(chat: chatIdentifier, hoursAgo: 30),
-        ]
-        #expect(ElfTaskClassifier.recentSessionToContinue(
-            forElfIdentifier: "juniper", originConversationIdentifier: chatIdentifier, among: candidates, now: now
-        )?.id == newestOwn.id)
-        #expect(ElfTaskClassifier.recentSessionToContinue(
-            forElfIdentifier: "juniper", originConversationIdentifier: nil, among: candidates, now: now
-        ) == nil)
-    }
-
-    @Test func aShortcutDecidesWithoutAModelOnlyWhenNoSessionCouldBeContinued() {
-        // Long work with no recent session from this chat: decided here, so no classifier model is even made.
-        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "research hotels in Porto", recentSessionTitle: nil)
-            == ElfTaskClassification(kind: .long, continuesRecentSession: false))
-        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "remind me tomorrow to call Sam", recentSessionTitle: "find flights")
-            == ElfTaskClassification(kind: .quick, continuesRecentSession: false))
-        // Long work after a recent session asks the model whether it continues it.
-        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "research hotels in Porto", recentSessionTitle: "find flights") == nil)
-        // No shortcut: the model decides.
-        #expect(ElfTaskClassifier.classificationDecidedByAShortcutAlone(requestText: "blue elephants", recentSessionTitle: nil) == nil)
-    }
-
-    @Test func aSideElfsFollowUpNeverContinuesAScheduledRunOrWorkTheMainElfHandedOver() {
-        let now = Date(timeIntervalSince1970: 10 * 86_400)
-        let chatIdentifier = UUID()
-        func session(hoursAgo: Double) -> ElfTask {
-            var elfTask = ElfTask(elfIdentifier: "juniper", instruction: "x", originConversationIdentifier: chatIdentifier)
-            elfTask.status = .done
-            elfTask.lastActivityAt = now.addingTimeInterval(-hoursAgo * 3_600)
-            return elfTask
-        }
-        let ownChatSession = session(hoursAgo: 5)
-        // A schedule's run reporting into the same chat, newer.
-        var scheduledRun = session(hoursAgo: 1)
-        scheduledRun.origin = .schedule(identifier: UUID(), revision: 1)
-        // Work the main Elf handed to this Elf from the same chat, newer still.
-        var mainElfHandOff = session(hoursAgo: 0.5)
-        mainElfHandOff.wasAssignedByMainElf = true
-        #expect(ElfTaskClassifier.recentSessionToContinue(
-            forElfIdentifier: "juniper", originConversationIdentifier: chatIdentifier,
-            among: [ownChatSession, scheduledRun, mainElfHandOff], now: now
-        )?.id == ownChatSession.id)
-        #expect(ElfTaskClassifier.recentSessionToContinue(
-            forElfIdentifier: "juniper", originConversationIdentifier: chatIdentifier,
-            among: [scheduledRun, mainElfHandOff], now: now
-        ) == nil)
-    }
-
-    @Test func scheduleRequestsToASideElfStayInTheForeground() {
-        #expect(ElfTaskClassifier.shortcutKind(for: "every weekday at 8 summarise my notes") == .quick)
-        #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to call Sam") == .quick)
-        #expect(ElfTaskClassifier.shortcutKind(for: "research flights to Lisbon") == .long)
-    }
-
-    @Test func aModelAnswerIsReadLeniently() {
-        #expect(ElfTaskClassifier.kind(fromModelAnswer: #"{"kind":"long"}"#) == .long)
-        #expect(ElfTaskClassifier.kind(fromModelAnswer: "```json\n{\"kind\": \"screen\"}\n```") == .screen)
-        #expect(ElfTaskClassifier.kind(fromModelAnswer: "I think it's quick") == .quick)
-        #expect(ElfTaskClassifier.kind(fromModelAnswer: "garbage") == .quick)
-    }
-
-    @MainActor
-    @Test func aSlowClassifierCountsAsQuick() async {
-        let slowProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long"}"#)])
-        slowProvider.responseDelayInSeconds = 30
-        let startDate = Date()
-        let requestKind = await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "how tall is the Eiffel tower", languageModelProvider: slowProvider, recentSessionTitle: nil
-        ).kind
-        // Well before the model's 30 seconds, even with a busy main thread. That it is .quick at all shows the time limit won,
-        // since the model would have said long.
-        #expect(requestKind == .quick)
-        #expect(Date().timeIntervalSince(startDate) < 20)
-    }
-
-    @MainActor
-    @Test func aClassifierAnswerInTimeIsUsed() async {
-        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(#"{"kind":"long"}"#)])
-        #expect(await ElfTaskClassifier.classifyConsideringARecentSession(
-            requestText: "how tall is the Eiffel tower", languageModelProvider: provider, recentSessionTitle: nil, modelAnswerTimeoutInSeconds: Self.generousClassifierTimeLimitSeconds
-        ).kind == .long)
-    }
+    // MARK: Reports
 
     @Test func theReportSaysWhoFinishedWhat() {
         var finishedTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
@@ -488,19 +246,10 @@ struct ElfTaskReportingTests {
         var conversation = ChatConversation()
         let taskIdentifier = UUID()
         conversation.appendTaskReport("Juniper finished it.", elfIdentifier: "juniper", taskIdentifier: taskIdentifier)
-        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
-        #expect(decodedConversation.messages.last?.kind == .taskReport)
-        #expect(decodedConversation.messages.last?.taskIdentifier == taskIdentifier)
-        #expect(decodedConversation.messages.last?.speakingElfIdentifier == "juniper")
-        #expect(decodedConversation.historyTurns(maximumTurnCount: 10).isEmpty)
-    }
-
-    @Test func questionsAboutTheScreenAreNotSentToTheBackground() {
-        #expect(ElfTaskClassifier.shortcutKind(for: "explain this draft") == .quick)
-        #expect(ElfTaskClassifier.shortcutKind(for: "why won't this compile?") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "find out what this button does") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "look into this error") != .long)
-        #expect(ElfTaskClassifier.shortcutKind(for: "is the draft ready?") != .long)
+        let decodedReport = try JSONDecoder().decode(StoredChatMessage.self, from: JSONEncoder().encode(try #require(conversation.messages.last)))
+        #expect(decodedReport.kind == .taskReport)
+        #expect(decodedReport.taskIdentifier == taskIdentifier)
+        #expect(decodedReport.speakingElfIdentifier == "juniper")
     }
 
     // MARK: Budget line and run lines
@@ -616,6 +365,20 @@ struct ElfTaskReportingTests {
         elfTask.status = status
         elfTask.pendingQuestion = pendingQuestion
         return elfTask
+    }
+
+    /// The card under the reply that started a session says it's working in the background and offers Stop while it
+    /// hasn't finished; Stop cancels that session only.
+    @Test @MainActor func aStartedSessionsCardSaysItWorksInTheBackgroundWithStop() throws {
+        var startedTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        for (status, showsWorkingLine, offersStop) in [
+            (ElfTaskStatus.queued, true, true), (.running, true, true), (.needsInput, false, true),
+            (.done, false, false), (.failed, false, false), (.cancelled, false, false),
+        ] {
+            startedTask.status = status
+            #expect(ChatTaskResultPageCard.showsWorkingInTheBackgroundLine(for: startedTask) == showsWorkingLine, "\(status)")
+            #expect(ChatTaskResultPageCard.offersStop(for: startedTask) == offersStop, "\(status)")
+        }
     }
 
     @Test func anUnfinishedSessionCanOnlyBeStoppedToldOrAnswered() {

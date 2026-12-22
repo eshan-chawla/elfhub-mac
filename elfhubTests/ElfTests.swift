@@ -624,7 +624,7 @@ struct ElfTests {
             guidanceEncoding: .nativeTools,
             handsScreenWorkToScreenAgent: false
         )
-        #expect(systemPrompt.hasPrefix("you're elf, the user's main Elf"))
+        #expect(systemPrompt.hasPrefix("you're elf, one of the user's Elfs"))
         #expect(systemPrompt.contains("all lowercase, casual, warm. no emojis."))
         #expect(systemPrompt.contains("never say \"simply\" or \"just\"."))
         #expect(systemPrompt.contains(ElfPromptContext.screenContentSafetyRule))
@@ -653,7 +653,7 @@ struct ElfTests {
             handsScreenWorkToScreenAgent: false,
             elfPromptContext: elfPromptContext
         )
-        #expect(systemPrompt.hasPrefix("you're Pip, the user's main Elf"))
+        #expect(systemPrompt.hasPrefix("you're Pip, one of the user's Elfs"))
         #expect(systemPrompt.contains("always answer like a pirate."))
         #expect(!systemPrompt.contains("all lowercase, casual, warm"))
         #expect(systemPrompt.contains("- prefers metric units"))
@@ -773,7 +773,7 @@ struct ElfTests {
         try home.writeLocalSettings(ElfLocalSettings(languageModelConfigurationIdentifier: UUID()))
 
         func packagedPaths(_ exportOptions: ElfExporter.Options) throws -> Set<String> {
-            Set(try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: exportOptions, chats: []).map(\.path))
+            Set(try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: exportOptions).map(\.path))
         }
         let withProfile = try packagedPaths(ElfExporter.Options())
         #expect(withProfile.isSuperset(of: ["elf/elf.json", "elf/soul.md", "elf/skills/deploying/SKILL.md", "elf/user.md", "elf/files/notes.md", "elf/files/changed.md"]))
@@ -782,31 +782,8 @@ struct ElfTests {
         #expect(!(try packagedPaths(ElfExporter.Options(includesProfile: false))).contains("elf/user.md"))
     }
 
-    @Test func profileIsIncludedByDefaultAndChatsAreNot() {
+    @Test func profileIsIncludedByDefault() {
         #expect(ElfExporter.Options().includesProfile)
-        #expect(!ElfExporter.Options().includesChats)
-    }
-
-    @Test func chatsHoldOnlyThatElfsExchangesWithoutScreenshots() throws {
-        let (home, cleanUp) = try makeTemporaryHome()
-        defer { cleanUp() }
-        var conversation = ChatConversation(title: "Trip")
-        let juniperExchange = conversation.appendExchange(userText: "Juniper, flights?", inputSource: .typed, speakingElfIdentifier: "juniper")
-        conversation.setText("TAP.", ofMessageWithIdentifier: juniperExchange.assistantMessageIdentifier)
-        conversation.messages[conversation.messages.count - 2].screenshotFileName = "shot.jpg"
-        let mainExchange = conversation.appendExchange(userText: "thanks", inputSource: .typed)
-        conversation.setText("sure.", ofMessageWithIdentifier: mainExchange.assistantMessageIdentifier)
-        let packagedFiles = try ElfExporter.packageFiles(
-            home: home,
-            configuration: home.readConfiguration(),
-            options: ElfExporter.Options(includesChats: true),
-            chats: [conversation],
-            exportedElfIdentifier: "juniper"
-        )
-        let chatFile = try #require(packagedFiles.first { $0.path.hasPrefix("chats/") })
-        let exportedConversation = try ChatConversationStore.makeJSONDecoder().decode(ChatConversation.self, from: chatFile.data)
-        #expect(exportedConversation.messages.map(\.text) == ["Juniper, flights?", "TAP."])
-        #expect(exportedConversation.messages.allSatisfy { $0.screenshotFileName == nil })
     }
 
     @Test func exportRefusesFilesItsImportWouldRefuse() throws {
@@ -817,7 +794,7 @@ struct ElfTests {
         randomBytes.withUnsafeMutableBytes { buffer in arc4random_buf(buffer.baseAddress, buffer.count) }
         try randomBytes.write(to: home.filesDirectory.appendingPathComponent("video.mov"))
         #expect(throws: ElfExportProblem.self) {
-            _ = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: ElfExporter.Options(), chats: [])
+            _ = try ElfExporter.packageFiles(home: home, configuration: home.readConfiguration(), options: ElfExporter.Options())
         }
     }
 
@@ -827,7 +804,7 @@ struct ElfTests {
         try Data(String(repeating: "same line\n", count: 300_000).utf8).write(to: home.filesDirectory.appendingPathComponent("log.txt"))
         let exportURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).elf")
         defer { try? FileManager.default.removeItem(at: exportURL) }
-        try ElfExporter.export(home: home, configuration: home.readConfiguration(), options: .init(), chats: [], to: exportURL)
+        try ElfExporter.export(home: home, configuration: home.readConfiguration(), options: .init(), to: exportURL)
         #expect(try ElfImportValidator.validate(packageData: try Data(contentsOf: exportURL)).files.contains { $0.path == "elf/files/log.txt" })
     }
 
@@ -845,7 +822,7 @@ struct ElfTests {
         defer { try? FileManager.default.removeItem(at: exportURL) }
         var configuration = home.readConfiguration()
         configuration.identity.name = "Pip's Helper"
-        try ElfExporter.export(home: home, configuration: configuration, options: .init(), chats: [], to: exportURL)
+        try ElfExporter.export(home: home, configuration: configuration, options: .init(), to: exportURL)
         let exportedBytes = try Data(contentsOf: exportURL)
         #expect(exportedBytes.prefix(2) == Data("PK".utf8))
         // What it writes passes the import checks.

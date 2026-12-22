@@ -50,20 +50,29 @@ struct ScreenAgentHistoryTests {
         #expect(CompanionTurnPipeline.assistantTextForHistory(spokenText: "done.", notepad: nil, fileChanges: [], screenAgentFindings: []) == "done.")
     }
 
+    /// The stream's history as the model reads it, all in one session.
+    private func streamHistory(of conversation: ChatConversation) -> [LanguageModelHistoryTurn] {
+        let sessionIdentifier = UUID()
+        let records = conversation.messages.enumerated().map { messageIndex, message in
+            ElfStreamMessageRecord(sequence: Int64(messageIndex + 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false, message: message)
+        }
+        return ElfStreamHistoryBuilder.carriedTurns(records: records, currentSessionIdentifier: sessionIdentifier, taskTitles: [:])
+    }
+
     @Test func findingsAreAddedWhenSavedNeverLater() {
         var conversation = ChatConversation(messages: [
             StoredChatMessage(role: .user, text: "what's the invoice total?"),
             StoredChatMessage(role: .assistant, text: "it's 42.", screenAgentRun: savedRun(findingsPerSubtask: ["the total is 42"])),
         ])
-        let historyAfterFirstTurn = conversation.historyTurns(maximumTurnCount: 10)
+        let historyAfterFirstTurn = streamHistory(of: conversation)
         #expect(historyAfterFirstTurn.first?.assistantText.contains("<content-" + UntrustedContentFence.stableMarker(for: "the total is 42") + ">\nthe total is 42\n") == true)
 
         conversation.messages.append(StoredChatMessage(role: .user, text: "and the date?"))
         conversation.messages.append(StoredChatMessage(role: .assistant, text: "march 3.", screenAgentRun: savedRun(findingsPerSubtask: ["dated 3 march"])))
-        let historyAfterSecondTurn = conversation.historyTurns(maximumTurnCount: 10)
+        let historyAfterSecondTurn = streamHistory(of: conversation)
         conversation.messages.append(StoredChatMessage(role: .user, text: "thanks"))
         conversation.messages.append(StoredChatMessage(role: .assistant, text: "you're welcome."))
-        let historyAfterThirdTurn = conversation.historyTurns(maximumTurnCount: 10)
+        let historyAfterThirdTurn = streamHistory(of: conversation)
 
         #expect(Data(historyAfterSecondTurn[0].assistantText.utf8) == Data(historyAfterFirstTurn[0].assistantText.utf8))
         #expect(Data(historyAfterThirdTurn[0].assistantText.utf8) == Data(historyAfterFirstTurn[0].assistantText.utf8))

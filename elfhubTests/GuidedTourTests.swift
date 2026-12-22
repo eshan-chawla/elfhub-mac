@@ -420,9 +420,7 @@ struct GuidedTourTests {
             taskSnapshots: taskSnapshots.eraseToAnyPublisher(),
             host: GuidedTourHost(
                 currentConversationIdentifier: { textChatViewModel.activeConversation.id },
-                openTourConversation: { savedTourConversationIdentifier in
-                    textChatViewModel.openTourConversation(savedTourConversationIdentifier: savedTourConversationIdentifier)
-                },
+                openTourConversation: { _ in textChatViewModel.openTourConversation() },
                 stopTheToursWork: { tourConversationIdentifier, tourTaskIdentifiers in
                     GuidedTourWorkStopper(
                         screenActionCoordinator: screenActionCoordinator,
@@ -469,12 +467,12 @@ struct GuidedTourTests {
         let usersChatIdentifier = textChatViewModel.activeConversation.id
 
         // While the reply streams, the user's chat is never taken for the tour's.
-        #expect(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil) == nil)
+        #expect(textChatViewModel.openTourConversation() == nil)
         #expect(textChatViewModel.activeConversation.id == usersChatIdentifier)
 
         textChatViewModel.stopCurrentReply()
         await Self.waitUntilNotResponding(textChatViewModel)
-        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
         #expect(tourConversationIdentifier != usersChatIdentifier)
         #expect(textChatViewModel.activeConversation.id == tourConversationIdentifier)
         #expect(textChatViewModel.activeConversation.messages.isEmpty)
@@ -705,7 +703,7 @@ struct GuidedTourTests {
         // The tour chat's own typed reply stops.
         textChatViewModel.stopCurrentReply()
         await Self.waitUntilNotResponding(textChatViewModel)
-        let tourChatIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
+        let tourChatIdentifier = try #require(textChatViewModel.openTourConversation())
         textChatViewModel.draft = "where's the Apple menu?"
         textChatViewModel.sendDraft()
         #expect(guidedTourWorkStopper.stopTheToursWork(tourConversationIdentifier: tourChatIdentifier, tourTaskIdentifiers: []))
@@ -967,26 +965,98 @@ struct GuidedTourTests {
         subscription.cancel()
     }
 
-    @Test func theEarlierChatComesBackOnlyWhileTheTourChatIsStillOnScreen() async throws {
+    @Test func theEarlierStreamComesBackOnlyWhileTheTourStreamIsStillOnScreen() async throws {
         let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
         defer { cleanUpChats() }
-        textChatViewModel.chatConversationStore.setSavingChatsEnabled(true)
-        let earlierConversation = ChatConversation(messages: [StoredChatMessage(role: .user, text: "plan my week")])
-        textChatViewModel.chatConversationStore.save(earlierConversation)
-        textChatViewModel.openConversation(withIdentifier: earlierConversation.id)
+        textChatViewModel.selectElf(withIdentifier: "juniper")
+        let earlierConversationIdentifier = textChatViewModel.activeConversation.id
 
-        // Still in the tour's chat: the earlier chat comes back.
-        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
-        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversation.id)
-        #expect(textChatViewModel.activeConversation.id == earlierConversation.id)
+        // Still in the tour's stream: the earlier stream comes back.
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
+        #expect(tourConversationIdentifier != earlierConversationIdentifier)
+        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.id == earlierConversationIdentifier)
 
-        // The user moved on to another chat: it stays.
-        let secondTourConversationIdentifier = try #require(textChatViewModel.openTourConversation(savedTourConversationIdentifier: nil))
-        textChatViewModel.startNewConversation()
-        let chatTheUserMovedTo = textChatViewModel.activeConversation.id
-        #expect(chatTheUserMovedTo != secondTourConversationIdentifier)
-        await textChatViewModel.returnFromTheTourConversation(secondTourConversationIdentifier, to: earlierConversation.id)
-        #expect(textChatViewModel.activeConversation.id == chatTheUserMovedTo)
+        // The user moved on to another Elf's stream: it stays.
+        let secondTourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
+        textChatViewModel.showMainChat()
+        let streamTheUserMovedTo = textChatViewModel.activeConversation.id
+        #expect(streamTheUserMovedTo != secondTourConversationIdentifier)
+        await textChatViewModel.returnFromTheTourConversation(secondTourConversationIdentifier, to: earlierConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.id == streamTheUserMovedTo)
+    }
+
+    @Test func aTourThatEndedLeavesNothingAndTheNextTourStartsEmpty() async throws {
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        textChatViewModel.typedTurnResponderForTests = { _ in
+            CompanionTurnPipeline.TurnResult(
+                spokenText: "Here is the tour's answer",
+                consentCardIsPending: false,
+                originalScreenshotJPEGData: nil,
+                shownUserInk: nil,
+                shownScreenGuidance: nil,
+                shownNotepad: nil
+            )
+        }
+        let earlierConversationIdentifier = textChatViewModel.activeConversation.id
+
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
+        textChatViewModel.draft = "show me around"
+        textChatViewModel.sendDraft()
+        await Self.waitUntilNotResponding(textChatViewModel)
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.count == 2)
+
+        // The tour ends (or is left): the earlier stream comes back and the tour's is let go.
+        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversationIdentifier)
+        #expect(textChatViewModel.activeConversation.id == earlierConversationIdentifier)
+        #expect(textChatViewModel.loadedStreamWindow(forStreamIdentifier: ElfStreamLibrary.guidedTourStreamIdentifier) == nil)
+        let tourStoreAfterTheTour = try await textChatViewModel.streamLibrary.temporaryStore()
+        #expect(try await tourStoreAfterTheTour.newestMessages(limit: 10).isEmpty)
+
+        // A second tour starts with an empty stream, and the main Elf's stream never got the tour's words.
+        _ = try #require(textChatViewModel.openTourConversation())
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
+        let mainElfsMessages = try await textChatViewModel.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }
+        #expect(mainElfsMessages.isEmpty)
+    }
+
+    /// A task a tour demo started that reports after the tour closed goes to the main Elf's stream, where a
+    /// notification's click finds it, and never into a hidden tour stream the next tour would open with.
+    @Test func aTourTasksReportAfterTheTourClosedLandsInTheMainElfsStream() async throws {
+        let (textChatViewModel, cleanUpChats) = Self.makeIsolatedTextChatViewModel()
+        defer { cleanUpChats() }
+        let earlierConversationIdentifier = textChatViewModel.activeConversation.id
+        let tourConversationIdentifier = try #require(textChatViewModel.openTourConversation())
+        var tourTask = ElfTask(
+            elfIdentifier: ElfManager.mainElfIdentifier,
+            instruction: "find three tulip facts",
+            originConversationIdentifier: tourConversationIdentifier
+        )
+        tourTask.status = .done
+        // While the tour is on screen, its demo's report is the tour's.
+        #expect(textChatViewModel.reportStreamIdentifier(for: tourTask) == ElfStreamLibrary.guidedTourStreamIdentifier)
+
+        await textChatViewModel.returnFromTheTourConversation(tourConversationIdentifier, to: earlierConversationIdentifier)
+        let appendedReport = try #require(textChatViewModel.appendTaskReport("Here are three tulip facts.", for: tourTask))
+        #expect(appendedReport.streamIdentifier == ElfManager.mainElfIdentifier)
+        let reportMessageIdentifier = try #require(appendedReport.messageIdentifier)
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfManager.mainElfIdentifier)
+        let mainElfsMessages = try await textChatViewModel.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }
+        #expect(mainElfsMessages.map(\.message.id) == [reportMessageIdentifier])
+        #expect(await textChatViewModel.reveal(messageIdentifier: reportMessageIdentifier, inElf: ElfManager.mainElfIdentifier) == nil)
+        #expect(textChatViewModel.revealedMessageIdentifier == reportMessageIdentifier)
+
+        // The next tour starts empty.
+        _ = try #require(textChatViewModel.openTourConversation())
+        await textChatViewModel.streamLibrary.waitForQueuedSteps(ofElf: ElfStreamLibrary.guidedTourStreamIdentifier)
+        #expect(textChatViewModel.activeConversation.messages.isEmpty)
     }
 
     @Test func eachTourStepHasOnePrimaryButton() {

@@ -39,7 +39,7 @@ struct SpokenSentenceSegmenter {
         "HIGHLIGHT", "CIRCLE", "ARROW", "UNDERLINE", "NOTE",
         "ERASE", "EMPHASIS", "KEEP_MARKS",
         "NOTEPAD", "NOTEPAD_LINE",
-        "DELETE_FILE", "ASSIGN_TASK", "CANCEL_TASK",
+        "DELETE_FILE", "BACKGROUND_TASK", "ASSIGN_TASK", "CANCEL_TASK",
     ]
 
     /// Elf tag blocks ([FILE:…]…[/FILE], [SKILL:…]…[/SKILL]) whose content is

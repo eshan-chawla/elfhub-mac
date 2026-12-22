@@ -50,8 +50,7 @@ struct BacklogFixesTests {
         let workerPrompt = ElfPromptAssembler.elfSections(
             role: .backgroundWorker(taskInstruction: "find flights to Lisbon"),
             context: elfPromptContext,
-            ownNotePaths: [],
-            roster: []
+            ownNotePaths: []
         ).joined(separator: "\n")
         #expect(!workerPrompt.contains("main elf gave you"))
         #expect(workerPrompt.contains("find flights to Lisbon"))

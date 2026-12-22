@@ -2,17 +2,14 @@
 //  ChatConversationStore.swift
 //  elfhub
 //
-//  Keeps conversations on this Mac — never on a server. Each conversation is
-//  one JSON file in ~/Library/Application Support/elfhub/Conversations,
-//  holding what the user typed or said and the replies. Only when the user
-//  turns it on, the screenshot each turn sent to the model is kept too, as a
-//  JPEG under Conversations/Screenshots/<conversation id>/. A reply the user
-//  kept as a lesson has its masked screenshot and voice audio under
-//  Conversations/Lessons/<conversation id>/<lesson id>/ (in memory only while
-//  saving is off). Files attached in the composer are kept under
-//  Conversations/Attachments/<conversation id>/ (ChatAttachmentStore), in
-//  memory only while chats aren't saved. The user can turn saving off,
-//  reveal the folder, or delete everything in Settings.
+//  The chat's messages and the files that go with them, kept only on this
+//  Mac. `StoredChatMessage` is one message as every Elf's stream keeps it
+//  (`ElfStreamStore`, one SQLite file per Elf); `ChatConversation` is the
+//  part of a stream the chat has loaded; `ChatConversationStore` holds the
+//  chat's settings and the files beside messages — attachments, screenshots
+//  (only when the user turns that on) and kept lessons — in each stream's
+//  folder, or in memory while chats aren't saved. The user can turn saving
+//  off, reveal the folder, or clear an Elf's history.
 //
 
 import AppKit
@@ -240,125 +237,171 @@ struct SavedElfFileChange: Codable, Equatable {
     }
 }
 
-/// Where a chat's title came from, so a generated title never replaces one
-/// the user typed, and a title is only generated once.
-enum ChatTitleSource: String, Codable, Equatable {
-    /// The first thing the user said, cut short (every chat starts with it).
-    case firstMessage
-    /// Written by the model after the first reply (ChatTitleGenerator).
-    case generated
-    /// Renamed by the user from the chat list.
-    case userRenamed
+/// Where a loaded message stands in its stream, as the store said: its place, its session, and whether its turn read
+/// something from outside. Unknown for a message appended this launch until its write comes back.
+struct ElfStreamMessagePlace: Equatable {
+    let sequence: Int64
+    let sessionIdentifier: UUID
+    var turnReadOutsideContent: Bool
 }
 
-struct ChatConversation: Codable, Identifiable, Equatable {
+/// The loaded part of one stream: what the chat shows and changes. Every Elf has one stream (the tour a temporary
+/// one); the messages here are its newest page, the pages the user scrolled up to, and everything said since. Changes
+/// made here are written to the stream by `TextChatViewModel`; nothing here touches the disk.
+struct ChatConversation: Identifiable, Equatable {
+    /// The stream's identifier for the rest of elfhub (`ElfStreamLibrary.conversationIdentifier(forElf:)`): stable per
+    /// stream, so a task's origin, a paused run or an approval card still finds it after a relaunch.
     let id: UUID
-    /// The saved title. A chat with none yet is saved as `untitledConversationTitle`
-    /// and shows `displayTitle`; setting a title marks it titled.
-    var title: String {
-        didSet { isUntitled = false }
-    }
-    /// No title yet (no message, or only blank ones): what decides "untitled",
-    /// never the title's text, which may be the user's own "New chat".
-    private(set) var isUntitled: Bool
-    /// Nil in chats saved before titles were tracked: treated as the first
-    /// message.
-    var titleSource: ChatTitleSource?
-    let createdAt: Date
-    var updatedAt: Date
-    var messages: [StoredChatMessage]
-    /// Nil for the main elf's chats (the sidebar's list). A side elf's one
-    /// ongoing chat — everything the user says to it, wherever they said
-    /// it — carries that elf's identifier and shows on its page.
+    /// Which stream: an Elf's identifier, or the tour's.
+    let streamIdentifier: String
+    /// The Elf that talks in it when it isn't the main Elf (a side Elf's own stream); nil for the main Elf's (and the tour's).
     var elfIdentifier: String?
-    /// A turn in this chat read a page, a file, the screen or an Elf's
-    /// report: that text stays in the history the model sees, so every later
-    /// turn starts as having read it (`CompanionTurnPipeline`). Never cleared.
+    var messages: [StoredChatMessage]
+    /// What the store said about each loaded message.
+    var placeByMessageIdentifier: [UUID: ElfStreamMessagePlace] = [:]
+    /// The current session's safety mark as last read from the store, or set here when a turn marked it: a turn of this
+    /// stream read a page, a file, the screen, an attachment or shared text, and every later turn of the session counts
+    /// it (`CompanionTurnPipeline`). Only a fresh read of the store's current session lowers it (a quiet break, a relaunch).
     var hasReadOutsideContent = false
-    /// What kinds of outside content it read (a page, a file, the screen),
-    /// so a task handed off from it carries the same marks — the web's
-    /// warning included. Empty in a chat saved before the kinds were kept,
-    /// whose mark then counts as a file's. Never cleared.
+    /// What kinds of outside content the current session read, so a task handed off from it carries the same marks.
     var outsideContentKindsRead: Set<ElfChangeLogEntry.Influence> = []
-    /// True for the one chat made from an imported .elf's chats: its user lines were written by whoever made the file.
-    /// Memory never folds it, even after its Elf is deleted and it becomes a main chat. Never cleared.
-    var wasImportedWithAnElf: Bool = false
+    /// The store's current session as last read; nil until the store has said.
+    var currentSessionIdentifier: UUID?
+    /// The stream has messages before the first one loaded here.
+    var hasEarlierMessages = false
+    /// The newest page has been asked of the store (a stream that only had something appended this launch hasn't).
+    var hasAskedForNewestPage = false
+    /// Messages of turns marked this launch: a mark can be asked for before the message's write has come back with
+    /// its place, and must not be lost when it does.
+    var messageIdentifiersMarkedThisLaunch: Set<UUID> = []
 
-    /// What an untitled chat is saved as. Not localized: it's saved, and an older
-    /// build shows it as is; this build shows `displayTitle`.
-    static let untitledConversationTitle = "New chat"
-    static var untitledConversationDisplayTitle: String {
-        String(localized: "New chat", comment: "Sidebar: title of a chat with no messages yet.")
-    }
-
-    /// The title as the chat list and the chat show it, in the app's language for an untitled chat.
-    var displayTitle: String {
-        isUntitled ? Self.untitledConversationDisplayTitle : title
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent, wasImportedWithAnElf
-        case outsideContentKindsRead, isUntitled
-    }
-
-    // Custom decoding so a value a newer build added (a new title source,
-    // say) doesn't make the whole chat unreadable after a downgrade.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        title = try container.decode(String.self, forKey: .title)
-        titleSource = try? container.decodeIfPresent(ChatTitleSource.self, forKey: .titleSource)
-        createdAt = try container.decode(Date.self, forKey: .createdAt)
-        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
-        messages = try container.decode([StoredChatMessage].self, forKey: .messages)
-        elfIdentifier = try container.decodeIfPresent(String.self, forKey: .elfIdentifier)
-        hasReadOutsideContent = (try? container.decodeIfPresent(Bool.self, forKey: .hasReadOutsideContent)) ?? false
-        // A kind a later build added still counts, as a file.
-        let outsideContentKindNames = (try? container.decodeIfPresent([String].self, forKey: .outsideContentKindsRead)) ?? []
-        outsideContentKindsRead = Set(outsideContentKindNames.map { ElfChangeLogEntry.Influence(rawValue: $0) ?? .file })
-        wasImportedWithAnElf = (try? container.decodeIfPresent(Bool.self, forKey: .wasImportedWithAnElf)) ?? false
-        // Only a chat saved before the flag was kept is judged by its title: the untitled one from then
-        // (English, or the one translated then).
-        isUntitled = (try? container.decodeIfPresent(Bool.self, forKey: .isUntitled))
-            ?? (title == Self.untitledConversationTitle || title == Self.untitledConversationDisplayTitle)
-    }
-
-    /// A side elf's ongoing chat, before its first message.
-    static func elfThread(elfIdentifier: String, title: String) -> ChatConversation {
-        var elfThread = ChatConversation(title: title)
-        elfThread.elfIdentifier = elfIdentifier
-        return elfThread
-    }
-
-    /// An imported elf's chats as its one ongoing chat, oldest message
-    /// first; nil when there were none.
-    static func mergedElfThread(from importedChats: [ChatConversation], elfIdentifier: String, title: String) -> ChatConversation? {
-        guard !importedChats.isEmpty else { return nil }
-        let orderedChats = importedChats.sorted { $0.createdAt < $1.createdAt }
-        var mergedThread = ChatConversation(
-            title: title,
-            createdAt: orderedChats.first?.createdAt ?? Date(),
-            messages: orderedChats.flatMap(\.messages)
-        )
-        mergedThread.elfIdentifier = elfIdentifier
-        mergedThread.updatedAt = orderedChats.map(\.updatedAt).max() ?? mergedThread.createdAt
-        // Its messages are someone else's, and it becomes a main chat if the Elf is deleted.
-        mergedThread.hasReadOutsideContent = true
-        return mergedThread
-    }
-
-    /// A chat without a title (nil) is untitled until its first message names it.
-    init(id: UUID = UUID(), title: String? = nil, createdAt: Date = Date(), messages: [StoredChatMessage] = []) {
-        self.id = id
-        self.title = title ?? Self.untitledConversationTitle
-        self.isUntitled = title == nil
-        self.createdAt = createdAt
-        self.updatedAt = createdAt
+    /// With no stream named, the main Elf's.
+    init(streamIdentifier: String = ElfManager.mainElfIdentifier, elfIdentifier: String? = nil, messages: [StoredChatMessage] = []) {
+        self.id = ElfStreamLibrary.conversationIdentifier(forElf: streamIdentifier)
+        self.streamIdentifier = streamIdentifier
+        self.elfIdentifier = elfIdentifier
         self.messages = messages
     }
 
-    /// Adds the user's message and an empty reply bubble that the streamed
-    /// reply fills in. The first message also names the conversation.
+    /// An Elf's stream, before anything is loaded.
+    static func stream(ofElf elfIdentifier: String) -> ChatConversation {
+        ChatConversation(
+            streamIdentifier: elfIdentifier,
+            elfIdentifier: elfIdentifier == ElfManager.mainElfIdentifier ? nil : elfIdentifier
+        )
+    }
+
+    /// When the stream last had a message (nil while nothing is loaded).
+    var updatedAt: Date? {
+        messages.last?.createdAt
+    }
+
+    /// The session a loaded message belongs to, when the store has said.
+    func sessionIdentifier(ofMessageWithIdentifier messageIdentifier: UUID) -> UUID? {
+        placeByMessageIdentifier[messageIdentifier]?.sessionIdentifier
+    }
+
+    /// The loaded messages with what the store said about them, in order; messages whose write hasn't come back yet are
+    /// left out.
+    var loadedRecords: [ElfStreamMessageRecord] {
+        messages.compactMap { message in
+            guard let place = placeByMessageIdentifier[message.id] else { return nil }
+            return ElfStreamMessageRecord(
+                sequence: place.sequence,
+                sessionIdentifier: place.sessionIdentifier,
+                turnReadOutsideContent: place.turnReadOutsideContent,
+                message: message
+            )
+        }
+    }
+
+    /// Every loaded message as a record for the history builder: one whose write hasn't come back yet was said just
+    /// now, so it counts as the current session's.
+    var recordsForHistory: [ElfStreamMessageRecord] {
+        let sessionIdentifierForUnwrittenMessages = currentSessionIdentifier ?? Self.unknownSessionIdentifier
+        return messages.enumerated().map { messageIndex, message in
+            let place = placeByMessageIdentifier[message.id]
+            return ElfStreamMessageRecord(
+                sequence: place?.sequence ?? Int64(Int32.max) + Int64(messageIndex),
+                sessionIdentifier: place?.sessionIdentifier ?? sessionIdentifierForUnwrittenMessages,
+                turnReadOutsideContent: place?.turnReadOutsideContent ?? false,
+                message: message
+            )
+        }
+    }
+
+    /// The session the window knows as current, or one that matches no stored session while nothing has been read yet
+    /// (every loaded message then counts as from an earlier session: never more trusted than the store would say).
+    var currentSessionIdentifierForHistory: UUID {
+        currentSessionIdentifier ?? Self.unknownSessionIdentifier
+    }
+
+    private static let unknownSessionIdentifier = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+
+    /// The loaded messages of the session a message belongs to (a message whose write hasn't come back yet belongs to
+    /// the current one): what a reply's cards may name among the chat's attachments.
+    func messagesInSession(ofMessageWithIdentifier messageIdentifier: UUID) -> [StoredChatMessage] {
+        let sessionIdentifier = placeByMessageIdentifier[messageIdentifier]?.sessionIdentifier ?? currentSessionIdentifier
+        return messages.filter { message in
+            (placeByMessageIdentifier[message.id]?.sessionIdentifier ?? currentSessionIdentifier) == sessionIdentifier
+        }
+    }
+
+    /// The loaded messages of the current session.
+    var messagesInCurrentSession: [StoredChatMessage] {
+        messages.filter { message in
+            (placeByMessageIdentifier[message.id]?.sessionIdentifier ?? currentSessionIdentifier) == currentSessionIdentifier
+        }
+    }
+
+    /// The newest page as the store has it now. A message this window holds keeps its own copy (it may be newer: a
+    /// reply still streaming). Messages the store has placed stay in the stream's order — an earlier page put in before
+    /// this one arrived (a revealed message's neighbours) stays before it — and messages said after the page was read,
+    /// not placed yet, stay at the end.
+    mutating func mergeNewestPage(_ pageRecords: [ElfStreamMessageRecord], pageSize: Int) {
+        let windowMessageByIdentifier = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { firstMessage, _ in firstMessage })
+        let pageMessageIdentifiers = Set(pageRecords.map(\.message.id))
+        for pageRecord in pageRecords {
+            placeByMessageIdentifier[pageRecord.message.id] = ElfStreamMessagePlace(
+                sequence: pageRecord.sequence,
+                sessionIdentifier: pageRecord.sessionIdentifier,
+                turnReadOutsideContent: pageRecord.turnReadOutsideContent
+            )
+        }
+        let pageMessages = pageRecords.map { pageRecord in windowMessageByIdentifier[pageRecord.message.id] ?? pageRecord.message }
+        let otherMessages = messages.filter { !pageMessageIdentifiers.contains($0.id) }
+        let placedMessages = (otherMessages.filter { placeByMessageIdentifier[$0.id] != nil } + pageMessages)
+            .sorted { firstMessage, secondMessage in
+                (placeByMessageIdentifier[firstMessage.id]?.sequence ?? 0) < (placeByMessageIdentifier[secondMessage.id]?.sequence ?? 0)
+            }
+        let unplacedMessages = otherMessages.filter { placeByMessageIdentifier[$0.id] == nil }
+        let hadEarlierMessagesBeforeThePage = placedMessages.first.map { pageMessageIdentifiers.contains($0.id) } == false
+        messages = placedMessages + unplacedMessages
+        hasEarlierMessages = hadEarlierMessagesBeforeThePage ? hasEarlierMessages : pageRecords.count >= pageSize
+        hasAskedForNewestPage = true
+    }
+
+    /// An earlier page, put before what's loaded.
+    mutating func mergeEarlierPage(_ pageRecords: [ElfStreamMessageRecord], pageSize: Int) {
+        let loadedMessageIdentifiers = Set(messages.map(\.id))
+        let earlierRecords = pageRecords.filter { !loadedMessageIdentifiers.contains($0.message.id) }
+        messages = earlierRecords.map(\.message) + messages
+        for earlierRecord in earlierRecords {
+            placeByMessageIdentifier[earlierRecord.message.id] = ElfStreamMessagePlace(
+                sequence: earlierRecord.sequence,
+                sessionIdentifier: earlierRecord.sessionIdentifier,
+                turnReadOutsideContent: earlierRecord.turnReadOutsideContent
+            )
+        }
+        hasEarlierMessages = pageRecords.count >= pageSize
+    }
+
+    /// The first loaded message's place in the stream, for asking for the page before it.
+    var firstLoadedSequence: Int64? {
+        messages.lazy.compactMap { placeByMessageIdentifier[$0.id]?.sequence }.first
+    }
+
+    /// Adds the user's message and an empty reply bubble that the streamed reply fills in.
     @discardableResult
     mutating func appendExchange(
         userText: String,
@@ -368,17 +411,6 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         attachments: [ChatAttachment] = [],
         wasHeardHandsFree: Bool = false
     ) -> (userMessageIdentifier: UUID, assistantMessageIdentifier: UUID) {
-        // A side elf's chat keeps its name as its title. A message that is
-        // only a file is titled with the file's name.
-        if messages.isEmpty, elfIdentifier == nil {
-            let titleText = userText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? (attachments.first?.displayName ?? userText)
-                : userText
-            if let firstMessageTitle = ChatConversation.titleIfAny(forFirstUserMessage: titleText) {
-                title = firstMessageTitle
-                titleSource = .firstMessage
-            }
-        }
         let userMessage = StoredChatMessage(
             role: .user,
             text: userText,
@@ -485,7 +517,6 @@ struct ChatConversation: Codable, Identifiable, Equatable {
             kind: .taskReport,
             taskIdentifier: taskIdentifier
         ))
-        updatedAt = Date()
     }
 
     /// Marks a reply as answered by a side elf (nil or main: the main elf).
@@ -606,165 +637,47 @@ struct ChatConversation: Codable, Identifiable, Equatable {
             : nil
         return (questionMessage, replyMessage)
     }
-
-    /// Push-to-talk turns join the open conversation, but after half an hour
-    /// of quiet a new question is very likely a new topic — starting a fresh
-    /// conversation keeps the history list readable and the model unconfused.
-    static let quietPeriodBeforeNewVoiceConversation: TimeInterval = 30 * 60
-
-    func shouldStartNewConversation(forVoiceTurnAt voiceTurnDate: Date) -> Bool {
-        guard let lastMessageDate = messages.last?.createdAt else { return false }
-        return voiceTurnDate.timeIntervalSince(lastMessageDate) > Self.quietPeriodBeforeNewVoiceConversation
-    }
-
-    /// How long the chat had been quiet at `date` (nil when it's empty).
-    func quietDuration(at date: Date) -> TimeInterval? {
-        messages.last.map { date.timeIntervalSince($0.createdAt) }
-    }
-
-    /// Whether a new question to the main Elf starts a new chat instead of
-    /// joining this one: after the same half hour of quiet, spoken or typed
-    /// — so a chat left open all day doesn't grow forever and send more to
-    /// the model each time. Typing in a chat the user reopened themselves
-    /// continues it: that was on purpose. (Side Elfs keep one ongoing chat.)
-    func startsNewConversation(
-        forQuestionAt questionDate: Date,
-        inputSource: StoredChatMessage.InputSource,
-        wasReopenedByUser: Bool
-    ) -> Bool {
-        guard elfIdentifier == nil, shouldStartNewConversation(forVoiceTurnAt: questionDate) else { return false }
-        return inputSource == .spoken || !wasReopenedByUser
-    }
-
-    /// Completed user → assistant exchanges, oldest first, for giving the
-    /// model the conversation so far when the user reopens a chat. Error
-    /// bubbles and unanswered messages are left out.
-    /// `elfNameForIdentifier` names the side elfs that answered, so each
-    /// elf can tell its own replies from the others'.
-    func historyTurns(
-        maximumTurnCount: Int,
-        elfNameForIdentifier: (String) -> String? = { _ in nil }
-    ) -> [LanguageModelHistoryTurn] {
-        var historyTurns: [LanguageModelHistoryTurn] = []
-        var pendingUserText: String?
-        for message in messages {
-            switch message.role {
-            case .user:
-                // The files' names, never their content (see ChatAttachment.historyText).
-                pendingUserText = ChatAttachment.historyText(userText: message.text, attachments: message.attachments)
-            case .assistant:
-                let userText = pendingUserText
-                pendingUserText = nil
-                guard let userText, !message.isError else { continue }
-                let stoppedAfterActing = message.wasStoppedByUser && !message.screenSteps.isEmpty
-                guard !message.text.isEmpty || stoppedAfterActing else { continue }
-                let spokenText = message.text.isEmpty
-                    ? CompanionTurnPipeline.stoppedBeforeAnsweringHistoryText
-                    : message.text
-                let assistantText = CompanionTurnPipeline.assistantTextForHistory(
-                    spokenText: spokenText,
-                    notepad: message.notepad,
-                    fileChanges: [],
-                    screenStepDescriptions: message.screenSteps,
-                    // As saved with the reply, so a reopened chat reads the same.
-                    screenAgentFindings: message.screenAgentRun?.subtasks.map(\.findings) ?? [],
-                    screenAgentRunWasPaused: message.screenAgentRun?.subtasks.last?.ending == .paused
-                )
-                if let historyTurn = CompanionTurnPipeline.historyTurnToRecord(
-                    userText: userText,
-                    assistantTextForHistory: assistantText,
-                    speakingElfName: message.speakingElfIdentifier.flatMap(elfNameForIdentifier)
-                ) {
-                    historyTurns.append(historyTurn)
-                }
-            }
-        }
-        return Array(historyTurns.suffix(maximumTurnCount))
-    }
-
-    /// A short title from the first thing the user typed.
-    static func title(forFirstUserMessage firstUserMessage: String) -> String {
-        titleIfAny(forFirstUserMessage: firstUserMessage) ?? untitledConversationTitle
-    }
-
-    /// A short title from the first thing the user typed; nil when it was blank.
-    static func titleIfAny(forFirstUserMessage firstUserMessage: String) -> String? {
-        let singleLineMessage = firstUserMessage
-            .components(separatedBy: .newlines)
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !singleLineMessage.isEmpty else { return nil }
-        let maximumTitleLength = 48
-        if singleLineMessage.count <= maximumTitleLength {
-            return singleLineMessage
-        }
-        return String(singleLineMessage.prefix(maximumTitleLength)).trimmingCharacters(in: .whitespaces) + "…"
-    }
 }
 
-/// Where a new exchange is recorded.
-enum ChatExchangeDestination: Equatable {
-    /// The chat on screen.
-    case activeConversation
-    /// That side elf's ongoing chat (made if it has none yet).
-    case elfThread(String)
-    /// The main elf's latest chat (or a new one), because a side elf's chat
-    /// is on screen.
-    case mainChat
-}
-
-/// Each side elf has one ongoing chat: whatever the user says to it — by
-/// name or with the picker, typed or spoken, from any page — goes there,
-/// and whatever goes to the main elf goes to the main elf's chats.
-enum ChatThreadRouting {
-    static func destination(speakingElfIdentifier: String?, activeConversation: ChatConversation) -> ChatExchangeDestination {
-        let sideElfIdentifier = speakingElfIdentifier == ElfManager.mainElfIdentifier ? nil : speakingElfIdentifier
-        if let sideElfIdentifier {
-            return activeConversation.elfIdentifier == sideElfIdentifier ? .activeConversation : .elfThread(sideElfIdentifier)
-        }
-        return activeConversation.elfIdentifier == nil ? .activeConversation : .mainChat
-    }
-}
-
-/// The Lessons folder's disk work — measuring it, writing a lesson's files,
-/// deleting a lesson's folder — with nothing of the store's state, so a keep
-/// can do it off the main actor. `writesFile` is the one write (a test makes
-/// it fail).
+/// The Lessons folders' disk work — measuring them, writing a lesson's files, deleting a lesson's folder — with nothing
+/// of the store's state, so a keep can do it off the main actor. A lesson lives in its stream's
+/// `Lessons/<reply id>/<lesson id>/`, so deleting the reply or clearing the stream takes it. `writesFile` is the one
+/// write (a test makes it fail).
 struct LessonFolderStorage: Sendable {
-    let lessonsRootDirectoryURL: URL
     var writesFile: @Sendable (Data, URL) throws -> Void = { fileData, fileURL in
         try fileData.write(to: fileURL, options: .atomic)
     }
 
-    func lessonDirectoryURL(lessonIdentifier: UUID, conversationIdentifier: UUID) -> URL {
+    static func lessonDirectoryURL(lessonsRootDirectoryURL: URL, lessonIdentifier: UUID, replyIdentifier: UUID) -> URL {
         lessonsRootDirectoryURL
-            .appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
+            .appendingPathComponent(replyIdentifier.uuidString, isDirectory: true)
             .appendingPathComponent(lessonIdentifier.uuidString, isDirectory: true)
     }
 
-    /// Every lesson file's size on disk; 0 with no Lessons folder yet, nil
-    /// when the folder couldn't be read (a keep then makes no room).
-    func sizeOfLessonFilesOnDiskInBytes() -> Int64? {
-        guard FileManager.default.fileExists(atPath: lessonsRootDirectoryURL.path) else { return 0 }
-        var couldntReadPart = false
-        guard let lessonFileEnumerator = FileManager.default.enumerator(
-            at: lessonsRootDirectoryURL,
-            includingPropertiesForKeys: [.fileSizeKey],
-            errorHandler: { _, _ in
-                couldntReadPart = true
-                return false
-            }
-        ) else { return nil }
+    /// Every lesson file's size on disk in these Lessons folders; 0 with none yet, nil when one couldn't be read (a
+    /// keep then makes no room).
+    static func sizeOfLessonFilesOnDiskInBytes(lessonsRootDirectoryURLs: [URL]) -> Int64? {
         var totalSizeInBytes: Int64 = 0
-        for case let lessonFileURL as URL in lessonFileEnumerator {
-            totalSizeInBytes += Int64((try? lessonFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        for lessonsRootDirectoryURL in lessonsRootDirectoryURLs where FileManager.default.fileExists(atPath: lessonsRootDirectoryURL.path) {
+            var couldntReadPart = false
+            guard let lessonFileEnumerator = FileManager.default.enumerator(
+                at: lessonsRootDirectoryURL,
+                includingPropertiesForKeys: [.fileSizeKey],
+                errorHandler: { _, _ in
+                    couldntReadPart = true
+                    return false
+                }
+            ) else { return nil }
+            for case let lessonFileURL as URL in lessonFileEnumerator {
+                totalSizeInBytes += Int64((try? lessonFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+            if couldntReadPart { return nil }
         }
-        return couldntReadPart ? nil : totalSizeInBytes
+        return totalSizeInBytes
     }
 
     /// False, leaving nothing behind, when a write failed.
-    func writeLessonFiles(_ fileDataByName: [String: Data], lessonIdentifier: UUID, conversationIdentifier: UUID) -> Bool {
-        let lessonDirectoryURL = lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+    func writeLessonFiles(_ fileDataByName: [String: Data], into lessonDirectoryURL: URL) -> Bool {
         do {
             try FileManager.default.createDirectory(at: lessonDirectoryURL, withIntermediateDirectories: true)
             for (fileName, fileData) in fileDataByName {
@@ -777,17 +690,16 @@ struct LessonFolderStorage: Sendable {
             return false
         }
     }
-
-    func deleteLessonFolder(lessonIdentifier: UUID, conversationIdentifier: UUID) {
-        try? FileManager.default.removeItem(at: lessonDirectoryURL(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier))
-    }
 }
 
+/// The chat's settings ("Save chats", "Save screenshots with chats", keeping drawn answers as lessons) and the files
+/// that go with messages: the streams themselves (`ElfStreamLibrary`), attachments (`ChatAttachmentStore`), screenshots
+/// and kept lessons. A message's files live in its stream's folder — `Attachments/<message id>/` (its attachments and,
+/// when the user keeps them, its screenshot `<message id>.jpg`) and `Lessons/<reply id>/<lesson id>/` — so deleting the
+/// message, clearing the stream or removing the Elf takes them. While chats aren't saved they stay in memory.
 @MainActor
 final class ChatConversationStore: ObservableObject {
-    /// Saved conversations, most recently updated first.
-    @Published private(set) var conversations: [ChatConversation] = []
-    /// When off, chats live only in memory and disappear when elfhub quits.
+    /// When off, streams live only in memory and disappear when elfhub quits.
     @Published private(set) var isSavingChatsEnabled: Bool
     /// Off by default: screenshots can show anything on screen, so keeping
     /// them is the user's explicit choice. Only applies while chats are saved.
@@ -797,8 +709,9 @@ final class ChatConversationStore: ObservableObject {
     /// follow "Save chats" either way.
     @Published private(set) var isKeepingDrawnAnswersAsLessonsEnabled: Bool
 
-    let storageDirectoryURL: URL
-    /// The files attached to questions, beside the chats (Attachments/).
+    /// Every Elf's stream.
+    let streamLibrary: ElfStreamLibrary
+    /// The files attached to questions, beside their messages.
     let attachmentStore: ChatAttachmentStore
     private let userDefaults: UserDefaults
 
@@ -806,181 +719,33 @@ final class ChatConversationStore: ObservableObject {
     private static let isSavingScreenshotsEnabledKey = "isSavingChatScreenshotsOnThisMacEnabled"
     private static let isKeepingDrawnAnswersAsLessonsEnabledKey = "isKeepingDrawnAnswersAsLessonsEnabled"
 
-    nonisolated static var defaultStorageDirectoryURL: URL {
-        // The unit-test host starts the whole app, and its Elf roster is a
-        // throwaway one: pointed at the real chats, it would turn every side
-        // Elf's chat into a main chat on disk. Tests get their own folder.
-        if CompanionManager.isRunningUnitTests {
-            return FileManager.default.temporaryDirectory
-                .appendingPathComponent("elfhub-tests-conversations-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-        }
-        let applicationSupportDirectoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return applicationSupportDirectoryURL
-            .appendingPathComponent("elfhub", isDirectory: true)
-            .appendingPathComponent("Conversations", isDirectory: true)
-    }
-
+    /// `storageDirectoryURL`: the Streams folder; nil keeps every stream in memory (the unit-test host's default).
     init(
-        storageDirectoryURL: URL = ChatConversationStore.defaultStorageDirectoryURL,
+        storageDirectoryURL: URL? = ElfStreamLibrary.defaultStreamsDirectoryURL,
         userDefaults: UserDefaults = .standard
     ) {
-        self.storageDirectoryURL = storageDirectoryURL
         self.userDefaults = userDefaults
         let isSavingChatsEnabled = userDefaults.object(forKey: Self.isSavingChatsEnabledKey) as? Bool ?? true
         self.isSavingChatsEnabled = isSavingChatsEnabled
         self.isSavingScreenshotsEnabled = userDefaults.bool(forKey: Self.isSavingScreenshotsEnabledKey)
         self.isKeepingDrawnAnswersAsLessonsEnabled = userDefaults.object(forKey: Self.isKeepingDrawnAnswersAsLessonsEnabledKey) as? Bool ?? true
+        let streamLibrary = ElfStreamLibrary(streamsDirectoryURL: storageDirectoryURL, savesChats: isSavingChatsEnabled)
+        self.streamLibrary = streamLibrary
         self.attachmentStore = ChatAttachmentStore(
-            rootDirectoryURL: storageDirectoryURL.appendingPathComponent("Attachments", isDirectory: true),
-            isSavingToDisk: isSavingChatsEnabled
-        )
-        conversations = isSavingChatsEnabled ? loadConversationsFromDisk() : []
-    }
-
-    // MARK: - Reading
-
-    func conversation(withIdentifier conversationIdentifier: UUID) -> ChatConversation? {
-        conversations.first { $0.id == conversationIdentifier }
-    }
-
-    /// A side elf's ongoing chat, once it has one.
-    func elfThread(forElfIdentifier elfIdentifier: String) -> ChatConversation? {
-        conversations.first { $0.elfIdentifier == elfIdentifier }
-    }
-
-    /// The sidebar's chats: the main elf's, plus the chats of elfs that
-    /// have since been deleted (so nothing said to them disappears).
-    func mainConversations(existingElfIdentifiers: Set<String>) -> [ChatConversation] {
-        conversations.filter { conversation in
-            guard let elfIdentifier = conversation.elfIdentifier else { return true }
-            return !existingElfIdentifiers.contains(elfIdentifier)
-        }
-    }
-
-    // MARK: - Writing
-
-    /// Adds or replaces a conversation and writes it to disk. Empty
-    /// conversations stay out of the list until the first message.
-    func save(_ conversation: ChatConversation) {
-        guard !conversation.messages.isEmpty else { return }
-        var updatedConversation = conversation
-        updatedConversation.updatedAt = Date()
-        // The chat window's copy may be from before a turn marked the chat.
-        if let storedConversation = self.conversation(withIdentifier: updatedConversation.id), storedConversation.hasReadOutsideContent {
-            updatedConversation.hasReadOutsideContent = true
-            updatedConversation.outsideContentKindsRead.formUnion(storedConversation.outsideContentKindsRead)
-        }
-
-        conversations.removeAll { $0.id == updatedConversation.id }
-        conversations.insert(updatedConversation, at: 0)
-
-        guard isSavingChatsEnabled else { return }
-        writeConversationToDisk(updatedConversation)
-    }
-
-    /// Marks a chat whose turn read outside content. Like a rename, it keeps
-    /// the chat's place in the list and its "updated" time.
-    func markReadOutsideContent(conversationIdentifier: UUID, kinds: Set<ElfChangeLogEntry.Influence> = []) {
-        guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationIdentifier }) else { return }
-        let markedConversation = conversations[conversationIndex]
-        guard !markedConversation.hasReadOutsideContent || !kinds.isSubset(of: markedConversation.outsideContentKindsRead) else { return }
-        conversations[conversationIndex].hasReadOutsideContent = true
-        conversations[conversationIndex].outsideContentKindsRead.formUnion(kinds)
-        if isSavingChatsEnabled {
-            writeConversationToDisk(conversations[conversationIndex])
-        }
-    }
-
-    /// The chats of elfs that are gone (deleted, or removed in Finder)
-    /// become ordinary main-elf chats, in place — so nothing said to them
-    /// disappears, and a new elf that gets the same name starts its own.
-    /// Skipped when the roster has no main elf (it's always there; an empty
-    /// roster means it couldn't be read).
-    func detachElfThreads(ofElfsNotIn existingElfIdentifiers: Set<String>) {
-        guard existingElfIdentifiers.contains(ElfManager.mainElfIdentifier) else { return }
-        for conversationIndex in conversations.indices {
-            guard let elfIdentifier = conversations[conversationIndex].elfIdentifier,
-                  !existingElfIdentifiers.contains(elfIdentifier) else { continue }
-            conversations[conversationIndex].elfIdentifier = nil
-            if isSavingChatsEnabled {
-                writeConversationToDisk(conversations[conversationIndex])
+            attachmentsDirectoryURL: { [weak streamLibrary] streamIdentifier in
+                streamLibrary?.attachmentsDirectoryURL(forElf: streamIdentifier)
             }
-        }
+        )
     }
 
-    /// Puts back a chat's changed copy where it is in the list, keeping its
-    /// "updated" time (nothing was said in it): a lesson pinned, unpinned or
-    /// dropped to make room. Nothing happens for a chat that isn't here.
-    func replaceConversationInPlace(_ changedConversation: ChatConversation) {
-        guard let conversationIndex = conversations.firstIndex(where: { $0.id == changedConversation.id }) else { return }
-        var replacedConversation = changedConversation
-        let storedConversation = conversations[conversationIndex]
-        replacedConversation.updatedAt = storedConversation.updatedAt
-        if storedConversation.hasReadOutsideContent {
-            replacedConversation.hasReadOutsideContent = true
-            replacedConversation.outsideContentKindsRead.formUnion(storedConversation.outsideContentKindsRead)
-        }
-        conversations[conversationIndex] = replacedConversation
-        if isSavingChatsEnabled {
-            writeConversationToDisk(replacedConversation)
-        }
-    }
+    // MARK: - Settings
 
-    /// Gives a saved chat a new title — the user's own, or a generated one.
-    /// Unlike `save`, it keeps the chat where it is in the list and its
-    /// "updated" time, since nothing was said in it. Empty titles are
-    /// ignored. Returns whether the title changed.
-    @discardableResult
-    func renameConversation(withIdentifier conversationIdentifier: UUID, to newTitle: String, source: ChatTitleSource) -> Bool {
-        let trimmedTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty,
-              let conversationIndex = conversations.firstIndex(where: { $0.id == conversationIdentifier }) else { return false }
-        conversations[conversationIndex].title = trimmedTitle
-        conversations[conversationIndex].titleSource = source
-        if isSavingChatsEnabled {
-            writeConversationToDisk(conversations[conversationIndex])
-        }
-        return true
-    }
-
-    func deleteConversation(withIdentifier conversationIdentifier: UUID) {
-        conversations.removeAll { $0.id == conversationIdentifier }
-        try? FileManager.default.removeItem(at: fileURL(forConversationIdentifier: conversationIdentifier))
-        try? FileManager.default.removeItem(at: screenshotDirectoryURL(forConversationIdentifier: conversationIdentifier))
-        screenshotFileExistsByPath.removeAll()
-        deleteLessons(ofConversationWithIdentifier: conversationIdentifier)
-        attachmentStore.deleteAttachments(ofConversationWithIdentifier: conversationIdentifier)
-    }
-
-    /// Removes every saved chat from memory and disk.
-    func deleteAllConversations() {
-        conversations.removeAll()
-        let savedConversationFileURLs = (try? FileManager.default.contentsOfDirectory(
-            at: storageDirectoryURL,
-            includingPropertiesForKeys: nil
-        )) ?? []
-        for savedConversationFileURL in savedConversationFileURLs where savedConversationFileURL.pathExtension == "json" {
-            try? FileManager.default.removeItem(at: savedConversationFileURL)
-        }
-        deleteAllScreenshots()
-        deleteAllLessons()
-        attachmentStore.deleteAllAttachments()
-    }
-
-    /// Turning saving on writes the chats from this session to disk; turning
-    /// it off stops writing but keeps existing files until the user deletes them.
+    /// Off: the open streams carry on in memory and nothing more is written. On: they're written again from then on
+    /// (what was said while off, and its files, stay in memory until quit).
     func setSavingChatsEnabled(_ enabled: Bool) {
         isSavingChatsEnabled = enabled
-        attachmentStore.isSavingToDisk = enabled
         userDefaults.set(enabled, forKey: Self.isSavingChatsEnabledKey)
-        if enabled {
-            for conversation in conversations {
-                writeConversationToDisk(conversation)
-            }
-            writeLessonFilesKeptInMemoryToDisk()
-            attachmentStore.writeAttachmentsKeptInMemoryToDisk()
-        }
+        streamLibrary.setSavesChats(enabled)
     }
 
     func setKeepingDrawnAnswersAsLessonsEnabled(_ enabled: Bool) {
@@ -996,26 +761,22 @@ final class ChatConversationStore: ObservableObject {
     }
 
     /// Turning it off stops keeping new screenshots; ones already saved stay
-    /// until the user deletes them (or the chats they belong to).
+    /// until the user deletes them (or the messages they belong to).
     func setSavingScreenshotsEnabled(_ enabled: Bool) {
         isSavingScreenshotsEnabled = enabled
         userDefaults.set(enabled, forKey: Self.isSavingScreenshotsEnabledKey)
     }
 
-    /// Writes the screenshot a user message was sent with and returns its file
-    /// name for `StoredChatMessage.screenshotFileName`; nil when screenshots
-    /// aren't being kept or the write failed.
-    func saveScreenshot(
-        _ screenshotJPEGData: Data,
-        forMessageWithIdentifier messageIdentifier: UUID,
-        inConversationWithIdentifier conversationIdentifier: UUID
-    ) -> String? {
-        guard canSaveScreenshots else { return nil }
-        let screenshotDirectoryURL = screenshotDirectoryURL(forConversationIdentifier: conversationIdentifier)
-        let screenshotFileName = "\(messageIdentifier.uuidString).jpg"
+    /// Writes the screenshot a message was sent with (or a reply's marks were placed on) beside the message and returns
+    /// its file name for `StoredChatMessage.screenshotFileName`; nil when screenshots aren't being kept, the stream lives
+    /// in memory, or the write failed.
+    func saveScreenshot(_ screenshotJPEGData: Data, forMessageWithIdentifier messageIdentifier: UUID, inStream streamIdentifier: String) -> String? {
+        guard canSaveScreenshots,
+              let messageFolderURL = messageFolderURL(forMessageWithIdentifier: messageIdentifier, inStream: streamIdentifier) else { return nil }
+        let screenshotFileName = Self.screenshotFileName(forMessageWithIdentifier: messageIdentifier)
         do {
-            try FileManager.default.createDirectory(at: screenshotDirectoryURL, withIntermediateDirectories: true)
-            let savedScreenshotFileURL = screenshotDirectoryURL.appendingPathComponent(screenshotFileName)
+            try FileManager.default.createDirectory(at: messageFolderURL, withIntermediateDirectories: true)
+            let savedScreenshotFileURL = messageFolderURL.appendingPathComponent(screenshotFileName)
             try screenshotJPEGData.write(to: savedScreenshotFileURL, options: .atomic)
             screenshotFileExistsByPath[savedScreenshotFileURL.path] = true
             return screenshotFileName
@@ -1025,18 +786,19 @@ final class ChatConversationStore: ObservableObject {
         }
     }
 
-    /// The saved screenshot for a message, or nil if it has none or the file
-    /// was deleted (e.g. with "Delete saved screenshots").
     /// Whether each screenshot file is on disk, as last checked. The chat
     /// asks for every message on every redraw (each streamed word), and
     /// only this store adds or removes these files, so one check per file
     /// is enough until it does.
     private var screenshotFileExistsByPath: [String: Bool] = [:]
 
-    func screenshotFileURL(for message: StoredChatMessage, inConversationWithIdentifier conversationIdentifier: UUID) -> URL? {
-        guard let screenshotFileName = message.screenshotFileName else { return nil }
-        let screenshotFileURL = screenshotDirectoryURL(forConversationIdentifier: conversationIdentifier)
-            .appendingPathComponent(screenshotFileName)
+    /// The saved screenshot for a message, or nil if it has none or the file was deleted (e.g. with "Delete saved
+    /// screenshots").
+    func screenshotFileURL(for message: StoredChatMessage, inStream streamIdentifier: String) -> URL? {
+        guard let screenshotFileName = message.screenshotFileName,
+              screenshotFileName == Self.screenshotFileName(forMessageWithIdentifier: message.id),
+              let messageFolderURL = messageFolderURL(forMessageWithIdentifier: message.id, inStream: streamIdentifier) else { return nil }
+        let screenshotFileURL = messageFolderURL.appendingPathComponent(screenshotFileName)
         if let knownToExist = screenshotFileExistsByPath[screenshotFileURL.path] {
             return knownToExist ? screenshotFileURL : nil
         }
@@ -1045,120 +807,178 @@ final class ChatConversationStore: ObservableObject {
         return fileExists ? screenshotFileURL : nil
     }
 
-    /// Removes every saved screenshot; the chats themselves stay.
+    /// Messages were deleted or a stream cleared: the screenshot files checked so far are checked again.
+    func forgetScreenshotFileChecks() {
+        screenshotFileExistsByPath.removeAll()
+    }
+
+    /// Removes every saved screenshot in every stream; the messages stay.
     func deleteAllScreenshots() {
-        try? FileManager.default.removeItem(at: screenshotsRootDirectoryURL)
+        for screenshotFileURL in everySavedScreenshotFileURL() {
+            try? FileManager.default.removeItem(at: screenshotFileURL)
+        }
         screenshotFileExistsByPath.removeAll()
         objectWillChange.send()
     }
 
     /// Disk space used by saved screenshots, shown in Settings.
     func screenshotStorageSizeInBytes() -> Int64 {
-        guard let screenshotFileEnumerator = FileManager.default.enumerator(
-            at: screenshotsRootDirectoryURL,
-            includingPropertiesForKeys: [.fileSizeKey]
-        ) else { return 0 }
-        var totalSizeInBytes: Int64 = 0
-        for case let screenshotFileURL as URL in screenshotFileEnumerator {
-            let fileSizeInBytes = (try? screenshotFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            totalSizeInBytes += Int64(fileSizeInBytes)
+        everySavedScreenshotFileURL().reduce(Int64(0)) { totalSizeInBytes, screenshotFileURL in
+            totalSizeInBytes + Int64((try? screenshotFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
-        return totalSizeInBytes
     }
 
-    private var screenshotsRootDirectoryURL: URL {
-        storageDirectoryURL.appendingPathComponent("Screenshots", isDirectory: true)
+    /// A message's screenshot is named after the message, so it's told apart from the attachments beside it.
+    private static func screenshotFileName(forMessageWithIdentifier messageIdentifier: UUID) -> String {
+        "\(messageIdentifier.uuidString).jpg"
     }
 
-    private func screenshotDirectoryURL(forConversationIdentifier conversationIdentifier: UUID) -> URL {
-        screenshotsRootDirectoryURL.appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true)
+    private func messageFolderURL(forMessageWithIdentifier messageIdentifier: UUID, inStream streamIdentifier: String) -> URL? {
+        streamLibrary.attachmentsDirectoryURL(forElf: streamIdentifier)?
+            .appendingPathComponent(messageIdentifier.uuidString, isDirectory: true)
+    }
+
+    private func everySavedScreenshotFileURL() -> [URL] {
+        streamLibrary.everyStreamSubfolderURL(named: "Attachments").flatMap { attachmentsFolderURL -> [URL] in
+            let messageFolderURLs = (try? FileManager.default.contentsOfDirectory(at: attachmentsFolderURL, includingPropertiesForKeys: nil)) ?? []
+            return messageFolderURLs.compactMap { messageFolderURL -> URL? in
+                guard let messageIdentifier = UUID(uuidString: messageFolderURL.lastPathComponent) else { return nil }
+                let screenshotFileURL = messageFolderURL.appendingPathComponent(Self.screenshotFileName(forMessageWithIdentifier: messageIdentifier))
+                return FileManager.default.fileExists(atPath: screenshotFileURL.path) ? screenshotFileURL : nil
+            }
+        }
     }
 
     // MARK: - Lessons
 
-    /// Lesson files kept only for this session while "Save chats" is off, by
-    /// their path relative to the conversations folder.
+    /// Lesson files kept only for this session (chats aren't saved, or the stream lives in memory), by
+    /// `<stream>/<reply id>/<lesson id>/<file name>`.
     private var lessonFileDataKeptInMemory: [String: Data] = [:]
 
-    /// The Lessons folder's disk work, made from the store's folder.
-    lazy var lessonFolderStorage = LessonFolderStorage(lessonsRootDirectoryURL: lessonsRootDirectoryURL)
+    /// The Lessons folders' disk work.
+    var lessonFolderStorage = LessonFolderStorage()
 
-    /// Stores a kept lesson's files beside its chat — in
-    /// `Lessons/<conversation id>/<lesson id>/` while chats are saved, in
-    /// memory for this session otherwise. False when the write failed.
+    private func lessonDirectoryURL(lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) -> URL? {
+        streamLibrary.lessonsDirectoryURL(forElf: streamIdentifier).map { lessonsRootDirectoryURL in
+            LessonFolderStorage.lessonDirectoryURL(
+                lessonsRootDirectoryURL: lessonsRootDirectoryURL,
+                lessonIdentifier: lessonIdentifier,
+                replyIdentifier: replyIdentifier
+            )
+        }
+    }
+
+    /// Stores a kept lesson's files beside its reply — on disk while the stream is saved, in memory for this session
+    /// otherwise. False when the write failed.
     @discardableResult
-    func saveLessonFiles(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) -> Bool {
+    func saveLessonFiles(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, replyIdentifier: UUID, streamIdentifier: String) -> Bool {
         guard keptLessonFiles.fileDataByName.keys.allSatisfy(SavedLessonFileNames.isAcceptable) else { return false }
-        guard isSavingChatsEnabled else {
-            keepLessonFilesInMemory(keptLessonFiles, conversationIdentifier: conversationIdentifier)
+        guard let lessonDirectoryURL = lessonDirectoryURL(
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        ) else {
+            keepLessonFilesInMemory(keptLessonFiles, replyIdentifier: replyIdentifier, streamIdentifier: streamIdentifier)
             return true
         }
-        return lessonFolderStorage.writeLessonFiles(
-            keptLessonFiles.fileDataByName,
-            lessonIdentifier: keptLessonFiles.lesson.id,
-            conversationIdentifier: conversationIdentifier
-        )
+        return lessonFolderStorage.writeLessonFiles(keptLessonFiles.fileDataByName, into: lessonDirectoryURL)
     }
 
     /// As `saveLessonFiles`, with the disk writes off the main actor (an
     /// automatic keep's, so the chat never waits on them).
-    func saveLessonFilesOffTheMainActor(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) async -> Bool {
+    func saveLessonFilesOffTheMainActor(
+        _ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles,
+        replyIdentifier: UUID,
+        streamIdentifier: String
+    ) async -> Bool {
         guard keptLessonFiles.fileDataByName.keys.allSatisfy(SavedLessonFileNames.isAcceptable) else { return false }
-        guard isSavingChatsEnabled else {
-            keepLessonFilesInMemory(keptLessonFiles, conversationIdentifier: conversationIdentifier)
+        guard let lessonDirectoryURL = lessonDirectoryURL(
+            lessonIdentifier: keptLessonFiles.lesson.id,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        ) else {
+            keepLessonFilesInMemory(keptLessonFiles, replyIdentifier: replyIdentifier, streamIdentifier: streamIdentifier)
             return true
         }
         let lessonFolderStorage = lessonFolderStorage
         let fileDataByName = keptLessonFiles.fileDataByName
-        let lessonIdentifier = keptLessonFiles.lesson.id
         return await Task.detached(priority: .utility) {
-            lessonFolderStorage.writeLessonFiles(fileDataByName, lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+            lessonFolderStorage.writeLessonFiles(fileDataByName, into: lessonDirectoryURL)
         }.value
     }
 
-    private func keepLessonFilesInMemory(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, conversationIdentifier: UUID) {
+    private func keepLessonFilesInMemory(_ keptLessonFiles: SavedLessonKeeper.KeptLessonFiles, replyIdentifier: UUID, streamIdentifier: String) {
         for (fileName, fileData) in keptLessonFiles.fileDataByName {
-            lessonFileDataKeptInMemory[lessonFileRelativePath(
+            lessonFileDataKeptInMemory[Self.lessonFileMemoryKey(
                 fileName: fileName,
                 lessonIdentifier: keptLessonFiles.lesson.id,
-                conversationIdentifier: conversationIdentifier
+                replyIdentifier: replyIdentifier,
+                streamIdentifier: streamIdentifier
             )] = fileData
         }
     }
 
     /// One of a lesson's files, from memory or disk; nil when it's gone.
-    func lessonFileData(named fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> Data? {
+    func lessonFileData(named fileName: String, lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) -> Data? {
         // No path is made from a name that isn't a lesson's own.
         guard SavedLessonFileNames.isAcceptable(fileName) else { return nil }
-        let relativePath = lessonFileRelativePath(
+        let memoryKey = Self.lessonFileMemoryKey(
             fileName: fileName,
             lessonIdentifier: lessonIdentifier,
-            conversationIdentifier: conversationIdentifier
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
         )
-        if let fileDataKeptInMemory = lessonFileDataKeptInMemory[relativePath] {
+        if let fileDataKeptInMemory = lessonFileDataKeptInMemory[memoryKey] {
             return fileDataKeptInMemory
         }
-        return try? Data(contentsOf: storageDirectoryURL.appendingPathComponent(relativePath))
+        guard let lessonDirectoryURL = lessonDirectoryURL(
+            lessonIdentifier: lessonIdentifier,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        ) else { return nil }
+        return try? Data(contentsOf: lessonDirectoryURL.appendingPathComponent(fileName))
     }
 
-    /// Removes one lesson's files (its chat stays).
-    func deleteLessonFiles(lessonIdentifier: UUID, conversationIdentifier: UUID) {
-        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
-        lessonFolderStorage.deleteLessonFolder(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+    /// Removes one lesson's files (its reply stays).
+    func deleteLessonFiles(lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) {
+        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, replyIdentifier: replyIdentifier, streamIdentifier: streamIdentifier)
+        if let lessonDirectoryURL = lessonDirectoryURL(lessonIdentifier: lessonIdentifier, replyIdentifier: replyIdentifier, streamIdentifier: streamIdentifier) {
+            try? FileManager.default.removeItem(at: lessonDirectoryURL)
+        }
     }
 
     /// As `deleteLessonFiles`, with the folder removed off the main actor.
-    func deleteLessonFilesOffTheMainActor(lessonIdentifier: UUID, conversationIdentifier: UUID) async {
-        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
-        let lessonFolderStorage = lessonFolderStorage
+    func deleteLessonFilesOffTheMainActor(lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) async {
+        forgetLessonFilesKeptInMemory(lessonIdentifier: lessonIdentifier, replyIdentifier: replyIdentifier, streamIdentifier: streamIdentifier)
+        guard let lessonDirectoryURL = lessonDirectoryURL(
+            lessonIdentifier: lessonIdentifier,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        ) else { return }
         await Task.detached(priority: .utility) {
-            lessonFolderStorage.deleteLessonFolder(lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
+            try? FileManager.default.removeItem(at: lessonDirectoryURL)
         }.value
     }
 
-    private func forgetLessonFilesKeptInMemory(lessonIdentifier: UUID, conversationIdentifier: UUID) {
-        let relativeFolderPath = lessonFileRelativePath(fileName: "", lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
-        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
+    /// Forgets the lesson files kept in memory for these messages (they were deleted) or for a whole stream (nil: it
+    /// was cleared or removed).
+    func forgetLessonFilesKeptInMemory(ofMessagesWithIdentifiers messageIdentifiers: Set<UUID>?, inStream streamIdentifier: String) {
+        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { memoryKey, _ in
+            let keyParts = memoryKey.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+            guard keyParts.count == 3, String(keyParts[0]) == streamIdentifier else { return true }
+            guard let messageIdentifiers else { return false }
+            return !(UUID(uuidString: String(keyParts[1])).map(messageIdentifiers.contains) ?? false)
+        }
+    }
+
+    private func forgetLessonFilesKeptInMemory(lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) {
+        let folderKeyPrefix = Self.lessonFileMemoryKey(
+            fileName: "",
+            lessonIdentifier: lessonIdentifier,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        )
+        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(folderKeyPrefix) }
     }
 
     /// Space the lessons held in memory take (while "Save chats" is off).
@@ -1167,137 +987,44 @@ final class ChatConversationStore: ObservableObject {
     }
 
     /// Whether a lesson's files are held in memory rather than on disk.
-    func lessonIsKeptInMemory(lessonIdentifier: UUID, conversationIdentifier: UUID) -> Bool {
-        let relativeFolderPath = lessonFileRelativePath(fileName: "", lessonIdentifier: lessonIdentifier, conversationIdentifier: conversationIdentifier)
-        return lessonFileDataKeptInMemory.keys.contains { $0.hasPrefix(relativeFolderPath) }
+    func lessonIsKeptInMemory(lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) -> Bool {
+        let folderKeyPrefix = Self.lessonFileMemoryKey(
+            fileName: "",
+            lessonIdentifier: lessonIdentifier,
+            replyIdentifier: replyIdentifier,
+            streamIdentifier: streamIdentifier
+        )
+        return lessonFileDataKeptInMemory.keys.contains { $0.hasPrefix(folderKeyPrefix) }
     }
 
     /// Space every lesson takes, on disk and in memory, for the total cap.
     func lessonStorageSizeInBytes() -> Int64 {
-        lessonFilesKeptInMemorySizeInBytes + (lessonFolderStorage.sizeOfLessonFilesOnDiskInBytes() ?? 0)
+        lessonFilesKeptInMemorySizeInBytes
+            + (LessonFolderStorage.sizeOfLessonFilesOnDiskInBytes(lessonsRootDirectoryURLs: streamLibrary.everyStreamSubfolderURL(named: "Lessons")) ?? 0)
     }
 
-    /// As `lessonStorageSizeInBytes`, the folder measured off the main
-    /// actor; nil when it couldn't be read.
+    /// As `lessonStorageSizeInBytes`, the folders measured off the main
+    /// actor; nil when one couldn't be read.
     func lessonStorageSizeInBytesMeasuredOffTheMainActor() async -> Int64? {
         let lessonFilesKeptInMemorySizeInBytes = lessonFilesKeptInMemorySizeInBytes
-        let lessonFolderStorage = lessonFolderStorage
+        let lessonsRootDirectoryURLs = streamLibrary.everyStreamSubfolderURL(named: "Lessons")
         guard let sizeOnDiskInBytes = await Task.detached(priority: .utility, operation: {
-            lessonFolderStorage.sizeOfLessonFilesOnDiskInBytes()
+            LessonFolderStorage.sizeOfLessonFilesOnDiskInBytes(lessonsRootDirectoryURLs: lessonsRootDirectoryURLs)
         }).value else { return nil }
         return lessonFilesKeptInMemorySizeInBytes + sizeOnDiskInBytes
     }
 
-    /// At launch: lesson folders whose chat is gone (no `<id>.json` beside
-    /// them), and — while chats are saved, so they're loaded — lesson folders
-    /// no reply of their chat keeps (a quit between storing the files and
-    /// saving the chat). Only our own folders, named by a UUID, under the
-    /// Lessons folder; anything else there is left alone.
-    func removeOrphanedLessonFolders() {
-        for conversationFolderURL in uuidNamedSubfolderURLs(of: lessonsRootDirectoryURL) {
-            guard let conversationIdentifier = UUID(uuidString: conversationFolderURL.lastPathComponent) else { continue }
-            guard FileManager.default.fileExists(atPath: fileURL(forConversationIdentifier: conversationIdentifier).path) else {
-                try? FileManager.default.removeItem(at: conversationFolderURL)
-                continue
-            }
-            guard isSavingChatsEnabled, let conversation = conversation(withIdentifier: conversationIdentifier) else { continue }
-            let keptLessonIdentifiers = Set(conversation.messages.compactMap { $0.keptLesson?.id })
-            for lessonFolderURL in uuidNamedSubfolderURLs(of: conversationFolderURL) {
-                guard let lessonIdentifier = UUID(uuidString: lessonFolderURL.lastPathComponent),
-                      !keptLessonIdentifiers.contains(lessonIdentifier) else { continue }
-                try? FileManager.default.removeItem(at: lessonFolderURL)
-            }
-        }
-    }
-
-    private func uuidNamedSubfolderURLs(of folderURL: URL) -> [URL] {
-        let itemURLs = (try? FileManager.default.contentsOfDirectory(
-            at: folderURL,
-            includingPropertiesForKeys: [.isDirectoryKey]
-        )) ?? []
-        return itemURLs.filter { itemURL in
-            UUID(uuidString: itemURL.lastPathComponent) != nil
-                && (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-        }
-    }
-
-    private func deleteLessons(ofConversationWithIdentifier conversationIdentifier: UUID) {
-        let relativeFolderPath = "Lessons/\(conversationIdentifier.uuidString)/"
-        lessonFileDataKeptInMemory = lessonFileDataKeptInMemory.filter { !$0.key.hasPrefix(relativeFolderPath) }
-        try? FileManager.default.removeItem(at: lessonsRootDirectoryURL.appendingPathComponent(conversationIdentifier.uuidString, isDirectory: true))
-    }
-
-    private func deleteAllLessons() {
-        lessonFileDataKeptInMemory.removeAll()
-        try? FileManager.default.removeItem(at: lessonsRootDirectoryURL)
-    }
-
-    /// "Save chats" turned on: this session's lessons go to disk with their chats.
-    private func writeLessonFilesKeptInMemoryToDisk() {
-        for (relativePath, fileData) in lessonFileDataKeptInMemory {
-            let lessonFileURL = storageDirectoryURL.appendingPathComponent(relativePath)
-            do {
-                try FileManager.default.createDirectory(at: lessonFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fileData.write(to: lessonFileURL, options: .atomic)
-            } catch {
-                print("⚠️ Chat history: couldn't save a lesson: \(error.localizedDescription)")
-                return
-            }
-        }
-        lessonFileDataKeptInMemory.removeAll()
-    }
-
-    private var lessonsRootDirectoryURL: URL {
-        storageDirectoryURL.appendingPathComponent("Lessons", isDirectory: true)
-    }
-
-
-    private func lessonFileRelativePath(fileName: String, lessonIdentifier: UUID, conversationIdentifier: UUID) -> String {
-        "Lessons/\(conversationIdentifier.uuidString)/\(lessonIdentifier.uuidString)/\(fileName)"
+    private static func lessonFileMemoryKey(fileName: String, lessonIdentifier: UUID, replyIdentifier: UUID, streamIdentifier: String) -> String {
+        "\(streamIdentifier)/\(replyIdentifier.uuidString)/\(lessonIdentifier.uuidString)/\(fileName)"
     }
 
     func revealStorageFolderInFinder() {
-        try? FileManager.default.createDirectory(at: storageDirectoryURL, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([storageDirectoryURL])
+        guard let streamsDirectoryURL = streamLibrary.streamsDirectoryURL else { return }
+        try? FileManager.default.createDirectory(at: streamsDirectoryURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([streamsDirectoryURL])
     }
 
-    // MARK: - Disk
-
-    private func fileURL(forConversationIdentifier conversationIdentifier: UUID) -> URL {
-        storageDirectoryURL.appendingPathComponent("\(conversationIdentifier.uuidString).json")
-    }
-
-    private func writeConversationToDisk(_ conversation: ChatConversation) {
-        do {
-            try FileManager.default.createDirectory(at: storageDirectoryURL, withIntermediateDirectories: true)
-            let conversationData = try Self.makeJSONEncoder().encode(conversation)
-            try conversationData.write(to: fileURL(forConversationIdentifier: conversation.id), options: .atomic)
-        } catch {
-            print("⚠️ Chat history: couldn't save conversation: \(error.localizedDescription)")
-        }
-    }
-
-    private func loadConversationsFromDisk() -> [ChatConversation] {
-        let savedConversationFileURLs = (try? FileManager.default.contentsOfDirectory(
-            at: storageDirectoryURL,
-            includingPropertiesForKeys: nil
-        )) ?? []
-        let jsonDecoder = Self.makeJSONDecoder()
-        return savedConversationFileURLs
-            .filter { $0.pathExtension == "json" }
-            .compactMap { savedConversationFileURL in
-                guard let conversationData = try? Data(contentsOf: savedConversationFileURL) else { return nil }
-                do {
-                    return try jsonDecoder.decode(ChatConversation.self, from: conversationData)
-                } catch {
-                    // Left on disk untouched (nothing writes to a chat that
-                    // isn't loaded); logged so a missing chat can be traced.
-                    companionLogger.error("A saved chat couldn't be read and is skipped: \(savedConversationFileURL.lastPathComponent, privacy: .public) — \(error.localizedDescription, privacy: .public)")
-                    return nil
-                }
-            }
-            .sorted { $0.updatedAt > $1.updatedAt }
-    }
+    // MARK: - Message JSON
 
     static func makeJSONEncoder() -> JSONEncoder {
         let jsonEncoder = JSONEncoder()

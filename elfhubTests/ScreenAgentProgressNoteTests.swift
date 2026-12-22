@@ -76,7 +76,7 @@ struct ScreenAgentProgressNoteTests {
         #expect(outcomes(of: thinkingBlockLines(index: 0, text: "a summary of reasoning"), emitsProgressNotes: false).outcomes.isEmpty)
     }
 
-    @Test func notesShowInTheStepList() throws {
+    @Test func notesShowInTheStepList() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
@@ -85,9 +85,12 @@ struct ScreenAgentProgressNoteTests {
         let recordedExchange = textChatViewModel.beginExchange(userText: "export this as a pdf", inputSource: .typed)
         textChatViewModel.recordScreenAgentProgress(.progressNote("Opening the File menu."), for: recordedExchange)
         #expect(textChatViewModel.liveScreenAgentProgressNote == "Opening the File menu.")
-        // Never saved with the chat.
-        let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
-        let savedReply = try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        // Never saved with the stream.
+        await textChatViewModel.waitForStreamWrites(inConversationWithIdentifier: recordedExchange.conversationIdentifier)
+        let storedRecords = try await chatConversationStore.streamLibrary.perform(onStreamOf: ElfManager.mainElfIdentifier) { store in
+            try await store.newestMessages(limit: 10)
+        }
+        let savedReply = try #require(storedRecords.first { $0.message.id == recordedExchange.assistantMessageIdentifier }?.message)
         #expect(savedReply.screenSteps.isEmpty)
 
         // And in the pill while a run is on (only then).

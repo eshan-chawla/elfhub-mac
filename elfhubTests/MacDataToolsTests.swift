@@ -148,7 +148,7 @@ struct MacDataToolsTests {
         func offeredToolNames(switches: MacDataToolSwitches, capabilities: ElfConfiguration.Capabilities) -> Set<String> {
             let configuration = ElfConfiguration(capabilities: capabilities)
             return Set(ElfToolRegistry(tools: fixture.tools(switches: switches))
-                .availableTools(for: .mainForeground, configuration: configuration)
+                .availableTools(for: .foreground, configuration: configuration)
                 .map(\.definition.name))
         }
         let bothOn = MacDataToolSwitches(isCalendarOn: true, isRemindersOn: true)

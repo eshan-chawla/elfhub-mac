@@ -44,11 +44,12 @@ struct GuidedTutorialPane: View {
                     .frame(height: 1)
                 TextChatView(
                     viewModel: chatViewModel,
-                    showsRecentChatsMenu: false,
                     onOpenModelSettings: companionManager.isLanguageModelReady
                         ? nil
                         : { onSelectSection(.settings(.models)) },
-                    headerIsInTitleBar: false
+                    headerIsInTitleBar: false,
+                    // The tour's stream is its own: search would switch away from it.
+                    showsStreamSearch: false
                 )
             }
         } else {
@@ -195,7 +196,7 @@ struct GuidedTutorialPane: View {
             cardTitle(String(localized: "That's the tour.", comment: "Tour: title of the last card."))
             let pushToTalkShortcutText = companionManager.pushToTalkShortcutOption.displayText
             cardText(String(
-                localized: "Hold \(pushToTalkShortcutText) anytime to talk, or use Chat. The tour's chat stays with your chats. You can take the tour again from Settings › General.",
+                localized: "Hold \(pushToTalkShortcutText) anytime to talk, or use Chat. The tour's conversation isn't kept. You can take the tour again from Settings › General.",
                 comment: "Tour: text of the last card; the push-to-talk shortcut."
             ))
             HStack {

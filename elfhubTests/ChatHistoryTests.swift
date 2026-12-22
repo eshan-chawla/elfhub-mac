@@ -2,8 +2,8 @@
 //  ChatHistoryTests.swift
 //  elfhubTests
 //
-//  Conversation history covers voice turns as well as typed ones, and —
-//  only when the user turns it on — keeps the screenshot each turn sent.
+//  A stream's messages cover voice turns as well as typed ones, and —
+//  only when the user turns it on — keep the screenshot each turn sent.
 //
 
 import CoreGraphics
@@ -54,54 +54,6 @@ struct ChatHistoryTests {
         #expect(decodedMessage.screenshotFileName == nil)
     }
 
-    @Test func aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches() throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        // Chats saved before the mark existed read as clean.
-        let savedChatJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000002","title":"Hi","createdAt":0,"updatedAt":0,"messages":[]}"#
-        #expect(!(try JSONDecoder().decode(ChatConversation.self, from: Data(savedChatJSON.utf8))).hasReadOutsideContent)
-
-        let chatStore = isolatedChatStorage.makeStore()
-        var (conversationThatReadAPage, _) = makeConversationWithOneExchange()
-        let (otherConversation, _) = makeConversationWithOneExchange()
-        chatStore.save(conversationThatReadAPage)
-        chatStore.save(otherConversation)
-        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadAPage.id)
-        chatStore.markReadOutsideContent(conversationIdentifier: UUID())
-        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
-
-        // The chat window's copy from before the mark, saved again, keeps it.
-        conversationThatReadAPage.appendExchange(userText: "and this?", inputSource: .typed)
-        chatStore.save(conversationThatReadAPage)
-        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
-
-        let reloadedChatStore = isolatedChatStorage.makeStore()
-        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
-        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.messages.count == 4)
-        #expect(reloadedChatStore.conversation(withIdentifier: otherConversation.id)?.hasReadOutsideContent == false)
-    }
-
-    @Test func aChatKeepsWhichKindsOfOutsideContentItRead() throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatStore = isolatedChatStorage.makeStore()
-        var (conversationThatReadThePage, _) = makeConversationWithOneExchange()
-        chatStore.save(conversationThatReadThePage)
-        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadThePage.id, kinds: [.web])
-        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadThePage.id, kinds: [.screen])
-        #expect(chatStore.conversation(withIdentifier: conversationThatReadThePage.id)?.outsideContentKindsRead == [.web, .screen])
-        // The chat window's older copy, saved again, keeps them.
-        conversationThatReadThePage.appendExchange(userText: "and this?", inputSource: .typed)
-        chatStore.save(conversationThatReadThePage)
-        let reloadedChatStore = isolatedChatStorage.makeStore()
-        let reloadedConversation = try #require(reloadedChatStore.conversation(withIdentifier: conversationThatReadThePage.id))
-        #expect(reloadedConversation.hasReadOutsideContent)
-        #expect(reloadedConversation.outsideContentKindsRead == [.web, .screen])
-        // An unknown kind from a later build still counts, as a file.
-        let laterChatJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000003","title":"Hi","createdAt":0,"updatedAt":0,"messages":[],"hasReadOutsideContent":true,"outsideContentKindsRead":["web","somethingNewer"]}"#
-        #expect(try JSONDecoder().decode(ChatConversation.self, from: Data(laterChatJSON.utf8)).outsideContentKindsRead == [.web, .file])
-    }
-
     @Test func oldChatsDecodeWithoutFileChanges() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))
@@ -115,10 +67,10 @@ struct ChatHistoryTests {
         conversation.recordFileChanges([savedFileChange], assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
         conversation.markFileChangeUndone(changeEntryIdentifier: savedFileChange.changeEntryIdentifier)
 
-        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
-        let replyFileChanges = decodedConversation.messages.last?.fileChanges
-        #expect(replyFileChanges?.map(\.note) == ["saved user.md"])
-        #expect(replyFileChanges?.first?.isUndone == true)
+        let decodedReply = try JSONDecoder().decode(StoredChatMessage.self, from: JSONEncoder().encode(conversation.messages[1]))
+        let replyFileChanges = decodedReply.fileChanges
+        #expect(replyFileChanges.map(\.note) == ["saved user.md"])
+        #expect(replyFileChanges.first?.isUndone == true)
     }
 
     @Test func aFileChangeRecordedTwiceShowsOnce() {
@@ -143,8 +95,8 @@ struct ChatHistoryTests {
         conversation.recordKitActivity(kitActivity, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
         conversation.closeRunningKitActivities(assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier, wasStoppedByUser: true, at: Date())
 
-        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
-        let replyActivities = try #require(decodedConversation.messages.last?.kitActivities)
+        let decodedReply = try JSONDecoder().decode(StoredChatMessage.self, from: JSONEncoder().encode(conversation.messages[1]))
+        let replyActivities = decodedReply.kitActivities
         #expect(replyActivities.map(\.title) == ["linkedin/pending-invitations", "www.linkedin.com"])
         #expect(replyActivities[0].status == .done)
         #expect(replyActivities[0].progressLines == ["opening the page"])
@@ -196,44 +148,16 @@ struct ChatHistoryTests {
         #expect(decodedMessage.speakingElfIdentifier == nil)
     }
 
-    @Test func aRepliesSpeakerRoundTripsAndReachesTheModelsHistory() throws {
-        var conversation = ChatConversation()
+    @Test func aRepliesSpeakerRoundTrips() throws {
+        var conversation = ChatConversation(streamIdentifier: "juniper", elfIdentifier: "juniper")
         let exchangeIdentifiers = conversation.appendExchange(userText: "Juniper, what's this?", inputSource: .typed)
         conversation.setText("a button.", ofMessageWithIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
         conversation.recordSpeakingElf("juniper", assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
-        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
-        #expect(decodedConversation.messages.last?.speakingElfIdentifier == "juniper")
-        let historyTurns = decodedConversation.historyTurns(maximumTurnCount: 10, elfNameForIdentifier: { $0 == "juniper" ? "Juniper" : nil })
-        #expect(historyTurns.first?.speakingElfName == "Juniper")
+        let decodedReply = try JSONDecoder().decode(StoredChatMessage.self, from: JSONEncoder().encode(conversation.messages[1]))
+        #expect(decodedReply.speakingElfIdentifier == "juniper")
     }
 
-    @Test func switchingChatsKeepsAStoppedTurnOutOfTheNewChatsHistory() {
-        let firstConversationExchange = LanguageModelHistoryTurn(userText: "open Notes", assistantText: "open")
-        let secondConversationExchange = LanguageModelHistoryTurn(userText: "open Mail", assistantText: "open")
-        let stoppedScreenExchange = LanguageModelHistoryTurn(
-            userText: "save the note", assistantText: "(on the screen you did: click Save)"
-        )
-        var mainHistory = CompanionTurnPipeline.MainConversationHistory()
-        mainHistory.replace(with: [firstConversationExchange])
-        let historyAtTurnStart = mainHistory
-
-        mainHistory.replace(with: [secondConversationExchange])
-        mainHistory.append(stoppedScreenExchange, matching: historyAtTurnStart.identifier)
-
-        #expect(historyAtTurnStart.turns.map(\.userText) == ["open Notes"])
-        #expect(mainHistory.turns.map(\.userText) == ["open Mail"])
-        let activeHistoryIdentifier = mainHistory.identifier
-        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
-        #expect(mainHistory.turns.map(\.userText) == ["open Mail", "save the note"])
-
-        mainHistory.replace(with: [])
-        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
-        #expect(mainHistory.turns.isEmpty)
-    }
-
-    @Test func aReopenedChatsHistoryKeepsWhatWasDoneOnTheScreen() throws {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
+    @Test func aStreamsHistoryKeepsWhatWasDoneOnTheScreen() throws {
         var conversation = ChatConversation()
 
         let completedExchangeIdentifiers = conversation.appendExchange(userText: "save the page", inputSource: .typed)
@@ -246,22 +170,16 @@ struct ChatHistoryTests {
 
         let unactedExchangeIdentifiers = conversation.appendExchange(userText: "find another page", inputSource: .typed)
         conversation.markStoppedByUser(assistantMessageIdentifier: unactedExchangeIdentifiers.assistantMessageIdentifier)
-        isolatedChatStorage.makeStore().save(conversation)
 
-        let reopened = try #require(isolatedChatStorage.makeStore().conversation(withIdentifier: conversation.id))
-        let historyTurns = reopened.historyTurns(maximumTurnCount: 10)
+        let sessionIdentifier = UUID()
+        let records = conversation.messages.enumerated().map { messageIndex, message in
+            ElfStreamMessageRecord(sequence: Int64(messageIndex + 1), sessionIdentifier: sessionIdentifier, turnReadOutsideContent: false, message: message)
+        }
+        let historyTurns = ElfStreamHistoryBuilder.carriedTurns(records: records, currentSessionIdentifier: sessionIdentifier, taskTitles: [:])
         #expect(historyTurns.map(\.assistantText) == [
             "done.\n\n(on the screen you did: click “Save”)",
             "(the user stopped this before you answered.)\n\n(on the screen you did: click “Delete”)",
         ])
-    }
-
-    @Test func thePickerOverridesTheRouterAndResetsAfterSending() {
-        var chatComposerElfSelection = ChatComposerElfSelection()
-        #expect(chatComposerElfSelection.takeElfIdentifierForSending() == nil)
-        chatComposerElfSelection.chosenElfIdentifier = "juniper"
-        #expect(chatComposerElfSelection.takeElfIdentifierForSending() == "juniper")
-        #expect(chatComposerElfSelection.chosenElfIdentifier == nil)
     }
 
     @Test func aSideElfsReplyIsMarkedFromTheStart() {
@@ -276,16 +194,13 @@ struct ChatHistoryTests {
         var conversation = ChatConversation()
         let exchangeIdentifiers = conversation.appendExchange(userText: "open my downloads", inputSource: .spoken)
 
-        #expect(conversation.title == "open my downloads")
         #expect(conversation.messages.map(\.role) == [.user, .assistant])
         #expect(conversation.messages[0].inputSource == .spoken)
         #expect(conversation.messages[0].id == exchangeIdentifiers.userMessageIdentifier)
         #expect(conversation.messages[1].id == exchangeIdentifiers.assistantMessageIdentifier)
         #expect(conversation.messages[1].text.isEmpty)
 
-        // The title comes from the first question only.
         conversation.appendExchange(userText: "and sort by date", inputSource: .typed)
-        #expect(conversation.title == "open my downloads")
         #expect(conversation.messages[2].inputSource == .typed)
     }
 
@@ -295,64 +210,6 @@ struct ChatHistoryTests {
         conversation.setText("hello!", ofMessageWithIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
         conversation.setText("ignored", ofMessageWithIdentifier: UUID())
         #expect(conversation.messages.map(\.text) == ["hi", "hello!"])
-    }
-
-    @Test func voiceTurnAfterAQuietHalfHourStartsANewConversation() {
-        let emptyConversation = ChatConversation()
-        #expect(!emptyConversation.shouldStartNewConversation(forVoiceTurnAt: Date()))
-
-        let lastMessageDate = Date(timeIntervalSince1970: 1_000_000)
-        let conversation = ChatConversation(messages: [
-            StoredChatMessage(role: .user, text: "hi", createdAt: lastMessageDate),
-        ])
-        #expect(!conversation.shouldStartNewConversation(forVoiceTurnAt: lastMessageDate.addingTimeInterval(29 * 60)))
-        #expect(conversation.shouldStartNewConversation(forVoiceTurnAt: lastMessageDate.addingTimeInterval(31 * 60)))
-    }
-
-    @Test func aTypedQuestionAfterAQuietHalfHourStartsANewChatUnlessTheUserReopenedIt() {
-        let lastMessageDate = Date(timeIntervalSince1970: 1_000_000)
-        let quietConversation = ChatConversation(messages: [
-            StoredChatMessage(role: .user, text: "hi", createdAt: lastMessageDate),
-        ])
-        let anHourLater = lastMessageDate.addingTimeInterval(60 * 60)
-        #expect(quietConversation.startsNewConversation(forQuestionAt: anHourLater, inputSource: .typed, wasReopenedByUser: false))
-        #expect(!quietConversation.startsNewConversation(forQuestionAt: anHourLater, inputSource: .typed, wasReopenedByUser: true))
-        // Spoken questions split as before, reopened or not.
-        #expect(quietConversation.startsNewConversation(forQuestionAt: anHourLater, inputSource: .spoken, wasReopenedByUser: true))
-        #expect(!quietConversation.startsNewConversation(forQuestionAt: lastMessageDate.addingTimeInterval(10 * 60), inputSource: .typed, wasReopenedByUser: false))
-        // A side elf keeps its one ongoing chat.
-        var elfThread = quietConversation
-        elfThread.elfIdentifier = "juniper"
-        #expect(!elfThread.startsNewConversation(forQuestionAt: anHourLater, inputSource: .typed, wasReopenedByUser: false))
-    }
-
-    @Test func theChatThatStartedAfterAQuietSpellSaysSoAndLeadsBack() {
-        let isolatedChatStorage = IsolatedChatStorage()
-        defer { isolatedChatStorage.removeEverything() }
-        let chatConversationStore = isolatedChatStorage.makeStore()
-        chatConversationStore.setSavingChatsEnabled(true)
-        let twoHoursAgo = Date().addingTimeInterval(-2 * 60 * 60)
-        let quietConversation = ChatConversation(messages: [
-            StoredChatMessage(role: .user, text: "hi", createdAt: twoHoursAgo),
-            StoredChatMessage(role: .assistant, text: "hello", createdAt: twoHoursAgo),
-        ])
-        chatConversationStore.save(quietConversation)
-        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
-
-        // Left open (not picked from the list): the next question starts fresh.
-        textChatViewModel.openConversation(withIdentifier: quietConversation.id, isChosenByUser: false)
-        let recordedExchange = textChatViewModel.beginExchange(userText: "something new", inputSource: .typed)
-        #expect(recordedExchange.conversationIdentifier != quietConversation.id)
-        #expect(textChatViewModel.visibleQuietChatRestartNotice?.previousConversationIdentifier == quietConversation.id)
-        #expect(textChatViewModel.visibleQuietChatRestartNotice?.message.contains("2 hours") == true)
-
-        textChatViewModel.returnToChatBeforeQuietRestart()
-        #expect(textChatViewModel.activeConversation.id == quietConversation.id)
-        #expect(textChatViewModel.visibleQuietChatRestartNotice == nil)
-
-        // Reopened on purpose: typing there continues it.
-        let continuedExchange = textChatViewModel.beginExchange(userText: "back to this", inputSource: .typed)
-        #expect(continuedExchange.conversationIdentifier == quietConversation.id)
     }
 
     // MARK: - Screenshots
@@ -367,7 +224,7 @@ struct ChatHistoryTests {
         #expect(chatConversationStore.saveScreenshot(
             sampleJPEGData,
             forMessageWithIdentifier: userMessageIdentifier,
-            inConversationWithIdentifier: conversation.id
+            inStream: conversation.streamIdentifier
         ) == nil)
         #expect(chatConversationStore.screenshotStorageSizeInBytes() == 0)
     }
@@ -382,15 +239,14 @@ struct ChatHistoryTests {
         let screenshotFileName = try #require(chatConversationStore.saveScreenshot(
             sampleJPEGData,
             forMessageWithIdentifier: userMessageIdentifier,
-            inConversationWithIdentifier: conversation.id
+            inStream: conversation.streamIdentifier
         ))
         conversation.messages[0].screenshotFileName = screenshotFileName
-        chatConversationStore.save(conversation)
 
         let reloadedStore = isolatedChatStorage.makeStore()
         #expect(reloadedStore.isSavingScreenshotsEnabled)
-        let reloadedUserMessage = try #require(reloadedStore.conversation(withIdentifier: conversation.id)?.messages.first)
-        let screenshotFileURL = try #require(reloadedStore.screenshotFileURL(for: reloadedUserMessage, inConversationWithIdentifier: conversation.id))
+        let reloadedUserMessage = conversation.messages[0]
+        let screenshotFileURL = try #require(reloadedStore.screenshotFileURL(for: reloadedUserMessage, inStream: conversation.streamIdentifier))
         #expect(try Data(contentsOf: screenshotFileURL) == sampleJPEGData)
         #expect(reloadedStore.screenshotStorageSizeInBytes() == Int64(sampleJPEGData.count))
     }
@@ -407,29 +263,29 @@ struct ChatHistoryTests {
         #expect(chatConversationStore.saveScreenshot(
             sampleJPEGData,
             forMessageWithIdentifier: userMessageIdentifier,
-            inConversationWithIdentifier: conversation.id
+            inStream: conversation.streamIdentifier
         ) == nil)
     }
 
-    @Test func deletingAChatDeletesItsScreenshots() throws {
+    @Test func clearingAStreamsHistoryDeletesItsScreenshots() async throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
         chatConversationStore.setSavingScreenshotsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
         var (conversation, userMessageIdentifier) = makeConversationWithOneExchange()
         conversation.messages[0].screenshotFileName = try #require(chatConversationStore.saveScreenshot(
             sampleJPEGData,
             forMessageWithIdentifier: userMessageIdentifier,
-            inConversationWithIdentifier: conversation.id
+            inStream: conversation.streamIdentifier
         ))
-        chatConversationStore.save(conversation)
 
-        chatConversationStore.deleteConversation(withIdentifier: conversation.id)
-        #expect(chatConversationStore.screenshotFileURL(for: conversation.messages[0], inConversationWithIdentifier: conversation.id) == nil)
+        #expect(await textChatViewModel.clearHistory(ofElf: ElfManager.mainElfIdentifier, olderThan: nil))
+        #expect(chatConversationStore.screenshotFileURL(for: conversation.messages[0], inStream: conversation.streamIdentifier) == nil)
         #expect(chatConversationStore.screenshotStorageSizeInBytes() == 0)
     }
 
-    @Test func deletingAllScreenshotsKeepsTheChats() throws {
+    @Test func deletingAllScreenshotsLeavesNoneBehind() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }
         let chatConversationStore = isolatedChatStorage.makeStore()
@@ -438,14 +294,12 @@ struct ChatHistoryTests {
         conversation.messages[0].screenshotFileName = try #require(chatConversationStore.saveScreenshot(
             sampleJPEGData,
             forMessageWithIdentifier: userMessageIdentifier,
-            inConversationWithIdentifier: conversation.id
+            inStream: conversation.streamIdentifier
         ))
-        chatConversationStore.save(conversation)
 
         chatConversationStore.deleteAllScreenshots()
         #expect(chatConversationStore.screenshotStorageSizeInBytes() == 0)
-        #expect(chatConversationStore.screenshotFileURL(for: conversation.messages[0], inConversationWithIdentifier: conversation.id) == nil)
-        #expect(isolatedChatStorage.makeStore().conversations.map(\.id) == [conversation.id])
+        #expect(chatConversationStore.screenshotFileURL(for: conversation.messages[0], inStream: conversation.streamIdentifier) == nil)
     }
 
     // MARK: - Marks drawn by the AI (saved as data, never as a second image)
@@ -597,11 +451,11 @@ struct ChatHistoryTests {
             shownNotepad: nil,
             guidanceScreenshotJPEGData: afterScreenshotJPEGData
         ))
-        let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
+        let savedConversation = textChatViewModel.activeConversation
         let questionMessage = try #require(savedConversation.messages.first { $0.id == recordedExchange.userMessageIdentifier })
         let replyMessage = try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
-        let questionScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: questionMessage, inConversationWithIdentifier: savedConversation.id))
-        let replyScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: replyMessage, inConversationWithIdentifier: savedConversation.id))
+        let questionScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: questionMessage, inStream: savedConversation.streamIdentifier))
+        let replyScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: replyMessage, inStream: savedConversation.streamIdentifier))
         #expect(try Data(contentsOf: questionScreenshotURL) == questionScreenshotJPEGData)
         #expect(try Data(contentsOf: replyScreenshotURL) == afterScreenshotJPEGData)
         #expect(questionMessage.userInk == savedUserInk)
@@ -624,16 +478,12 @@ struct ChatHistoryTests {
             shownScreenGuidance: sampleGuidance,
             shownNotepad: nil
         ))
-        let ordinaryConversation = try #require(chatConversationStore.conversation(withIdentifier: ordinaryExchange.conversationIdentifier))
+        let ordinaryConversation = textChatViewModel.activeConversation
         let ordinaryReply = try #require(ordinaryConversation.messages.first { $0.id == ordinaryExchange.assistantMessageIdentifier })
         #expect(ordinaryReply.screenshotFileName == nil)
         let ordinaryMarkedScreenshot = try #require(ordinaryConversation.markedScreenshot(forReplyWithIdentifier: ordinaryReply.id))
         #expect(ordinaryMarkedScreenshot.imageMessage.id == ordinaryExchange.userMessageIdentifier)
         #expect(ordinaryMarkedScreenshot.userInk == savedUserInk)
-
-        // Exports leave both images out.
-        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: savedConversation))
-        #expect(exportedConversation.messages.allSatisfy { $0.screenshotFileName == nil && $0.screenGuidance == nil })
 
         // Screenshots off: nothing is saved, and marks never exist without an image.
         chatConversationStore.setSavingScreenshotsEnabled(false)
@@ -647,7 +497,7 @@ struct ChatHistoryTests {
             shownNotepad: nil,
             guidanceScreenshotJPEGData: afterScreenshotJPEGData
         ))
-        let unsavedConversation = try #require(chatConversationStore.conversation(withIdentifier: unsavedExchange.conversationIdentifier))
+        let unsavedConversation = textChatViewModel.activeConversation
         let unsavedReply = try #require(unsavedConversation.messages.first { $0.id == unsavedExchange.assistantMessageIdentifier })
         #expect(unsavedReply.screenshotFileName == nil)
         #expect(unsavedReply.screenGuidance == nil)
@@ -717,7 +567,8 @@ struct ChatHistoryTests {
 
     @Test func theTestHostNeverReadsOrWritesTheRealChatsOrActionLog() {
         let applicationSupportPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.path
-        #expect(!ChatConversationStore.defaultStorageDirectoryURL.path.hasPrefix(applicationSupportPath))
+        // No folder at all: every stream the test host opens lives in memory.
+        #expect(ElfStreamLibrary.defaultStreamsDirectoryURL == nil)
         #expect(!ComputerUseAuditLog.defaultLogFileURL.path.hasPrefix(applicationSupportPath))
     }
 }

@@ -231,8 +231,8 @@ struct SpendLimitEnforcementTests {
 
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
         #expect(textChatViewModel.spendLimitNotice == stoppedTurnNotice)
-        // Shown whichever chat is open (the main window and the compact chat share the model).
-        textChatViewModel.startNewConversation()
+        // Shown whichever Elf's stream is open (the main window and the compact chat share the model).
+        textChatViewModel.selectElf(withIdentifier: "juniper")
         #expect(textChatViewModel.spendLimitNotice == stoppedTurnNotice)
 
         textChatViewModel.dismissSpendLimitNotice()
@@ -369,70 +369,6 @@ struct SpendLimitEnforcementTests {
             elfOwnModelConfigurationIdentifier: juniperModelIdentifier,
             turnConfigurationIdentifier: sampleSpendLimitReachedError().stoppedConfigurationIdentifier
         ) == nil)
-    }
-
-    // MARK: - A long request to a side Elf at a limit
-
-    @Test func aLongRequestIsRefusedPlainlyOnlyWhenTheTurnsOwnModelCouldAnswer() {
-        let stoppedCheck = SpendLimitCheck.stopped(sampleSpendLimitReachedError())
-        var turnChecksMade = 0
-        // Its background model may be used: the request becomes a background task, and the turn's model isn't asked about.
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: .allowed,
-            turnSpendLimitCheck: { turnChecksMade += 1; return .allowed }
-        ) == .handOver)
-        #expect(turnChecksMade == 0)
-        // Stopped, and the turn answers on the same model or another one at a limit: the turn's own check tells the user.
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: stoppedCheck,
-            turnSpendLimitCheck: { stoppedCheck }
-        ) == .leaveToTheTurn)
-        // No model for the turn: the turn says so itself.
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: stoppedCheck,
-            turnSpendLimitCheck: { nil }
-        ) == .leaveToTheTurn)
-        // Its own model can't use tools, so background work would run on the main model, which is at its limit, while the
-        // turn could answer on its own model: a long request is refused with the limit that held it back, never answered as if taken on.
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: stoppedCheck,
-            turnSpendLimitCheck: { .allowed }
-        ) == .refuseALongRequest(sampleSpendLimitReachedError()))
-    }
-
-    @Test func aLongRequestGoesToTheBackgroundOnAFallbackWhenTheElfsModelIsAtItsLimit() {
-        // Both the background work and the turn pick through the list, quietly: the Elf's model is at its limit, so
-        // Claude takes the background work, and the request is handed over rather than refused.
-        let workerSelection = selectForTest(
-            primary: fallbackTestGemini,
-            entries: [fallbackEntry(fallbackTestClaude)],
-            requirement: .callsTools,
-            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
-        )
-        let turnSelection = selectForTest(
-            primary: fallbackTestGemini,
-            entries: [fallbackEntry(fallbackTestClaude)],
-            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
-        )
-        #expect(workerSelection.answering == fallbackTestClaude)
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: workerSelection.answeringSpendLimitCheck,
-            turnSpendLimitCheck: { turnSelection.answeringSpendLimitCheck }
-        ) == .handOver)
-
-        // Nothing left that could take it: the stop on the Elf's model is the background work's, and the turn's own
-        // stop says why.
-        let stoppedWorkerSelection = selectForTest(
-            primary: fallbackTestGemini,
-            entries: [fallbackEntry(fallbackTestLlamaOnThisMac)],
-            requirement: .callsTools,
-            stopped: [fallbackTestGemini.id: sampleSpendLimitReachedError()]
-        )
-        #expect(stoppedWorkerSelection.answeringSpendLimitCheck == .stopped(sampleSpendLimitReachedError()))
-        #expect(CompanionManager.longRequestHandOffAtSpendLimit(
-            backgroundWorkSpendLimitCheck: stoppedWorkerSelection.answeringSpendLimitCheck,
-            turnSpendLimitCheck: { stoppedWorkerSelection.answeringSpendLimitCheck }
-        ) == .leaveToTheTurn)
     }
 
     // MARK: - No screenshot for a turn that will stop

@@ -115,7 +115,7 @@ struct EmptyReplyHistoryTests {
         let storedHistoryTurns = [pointOnlyHistoryTurn] + [silentHistoryTurn].compactMap { $0 }
         let followingRequest = LanguageModelRequest(
             systemPrompt: "you are elfhub",
-            history: CompanionTurnPipeline.historyTurns(forSpeakingElfName: nil, mainElfName: "Nod", from: storedHistoryTurns),
+            history: ConversationHistoryBudget.fitted(storedHistoryTurns),
             userText: "and the export button?"
         )
 

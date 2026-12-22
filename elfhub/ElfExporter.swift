@@ -19,8 +19,6 @@ enum ElfExporter {
         /// The notes about the user (user.md). On by default; only the main
         /// Elf's export can carry them (`includesUserNotes`).
         var includesProfile = true
-        /// Chats with this elf (its exchanges only). Off by default.
-        var includesChats = false
     }
 
     /// Whether the export carries user.md: only the main Elf keeps it, so a
@@ -29,13 +27,12 @@ enum ElfExporter {
         options.includesProfile && exportedElfIdentifier == ElfManager.mainElfIdentifier
     }
 
-    /// Everything that goes into the package, under elf/ and chats/.
+    /// Everything that goes into the package, under elf/. Chats stay on this Mac: an Elf's stream isn't exported.
     /// `configuration` becomes the package's elf.json.
     static func packageFiles(
         home: ElfHome,
         configuration: ElfConfiguration,
         options: Options,
-        chats: [ChatConversation],
         exportedElfIdentifier: String = ElfManager.mainElfIdentifier
     ) throws -> [ElfArchiveFileToWrite] {
         let jsonEncoder = JSONEncoder()
@@ -53,22 +50,6 @@ enum ElfExporter {
                 .filter { !isLeftOutOfExports(packagePath: $0.path) }
         }
         try checkThatItCanBeImported(packageFiles)
-        if options.includesChats {
-            let chatEncoder = ChatConversationStore.makeJSONEncoder()
-            for conversation in chats {
-                guard let exportedConversation = conversationWithOnlyExchanges(of: exportedElfIdentifier, from: conversation) else { continue }
-                packageFiles.append(ElfArchiveFileToWrite(
-                    path: "chats/\(exportedConversation.id.uuidString).json",
-                    data: try chatEncoder.encode(exportedConversation)
-                ))
-            }
-            // The chats count toward the same limits as the files, so an
-            // export with chats never makes a file its own import refuses.
-            guard packageFiles.count < ElfImportValidator.maximumEntryCount,
-                  packageFiles.reduce(0, { $0 + $1.data.count }) <= ElfImportValidator.maximumTotalBytes else {
-                throw ElfExportProblem.chatsTooLargeWithTheFiles
-            }
-        }
         return packageFiles
     }
 
@@ -88,7 +69,6 @@ enum ElfExporter {
         home: ElfHome,
         configuration: ElfConfiguration,
         options: Options,
-        chats: [ChatConversation],
         exportedElfIdentifier: String = ElfManager.mainElfIdentifier,
         to destinationURL: URL
     ) throws {
@@ -96,7 +76,6 @@ enum ElfExporter {
             home: home,
             configuration: configuration,
             options: options,
-            chats: chats,
             exportedElfIdentifier: exportedElfIdentifier
         )
         let packageManifest = ElfPackageManifest(
@@ -110,7 +89,7 @@ enum ElfExporter {
                 description: configuration.identity.description
             ),
             entries: packageFiles.map { ElfPackageEntry(path: $0.path, size: $0.data.count, sha256: ElfImportValidator.sha256Hex($0.data)) },
-            includesChats: options.includesChats,
+            includesChats: false,
             includesProfile: includesUserNotes(options: options, exportedElfIdentifier: exportedElfIdentifier),
             totals: ElfPackageTotals(entryCount: packageFiles.count, byteCount: packageFiles.reduce(0) { $0 + $1.data.count })
         )
@@ -119,50 +98,6 @@ enum ElfExporter {
         let manifestFile = ElfArchiveFileToWrite(path: ElfPackageManifest.fileName, data: try manifestEncoder.encode(packageManifest))
         let zipData = try ElfArchive.zipData(files: [manifestFile] + packageFiles)
         try zipData.write(to: destinationURL, options: .atomic)
-    }
-
-    /// The conversation with only this elf's exchanges (its replies and the
-    /// questions before them), without screenshots or undo links; nil when
-    /// it has none.
-    static func conversationWithOnlyExchanges(of exportedElfIdentifier: String, from conversation: ChatConversation) -> ChatConversation? {
-        let isMainElf = exportedElfIdentifier == ElfManager.mainElfIdentifier
-        var keptMessages: [StoredChatMessage] = []
-        var pendingQuestion: StoredChatMessage?
-        for message in conversation.messages {
-            switch message.role {
-            case .user:
-                pendingQuestion = message
-            case .assistant:
-                let isThisElfsReply = isMainElf ? message.speakingElfIdentifier == nil : message.speakingElfIdentifier == exportedElfIdentifier
-                guard isThisElfsReply, message.kind == .exchange, !message.isError, let question = pendingQuestion else { continue }
-                for keptMessage in [question, message] {
-                    var cleanedMessage = keptMessage
-                    cleanedMessage.screenshotFileName = nil
-                    cleanedMessage.fileChanges = []
-                    // Nothing taken from the screen: no marks, no drawing.
-                    cleanedMessage.screenGuidance = nil
-                    cleanedMessage.userInk = nil
-                    // The screen agent's record and the steps it listed are
-                    // this Mac's, like the action log.
-                    cleanedMessage.screenAgentRun = nil
-                    cleanedMessage.screenSteps = []
-                    // Tasks and their result pages stay on this Mac.
-                    cleanedMessage.startedTaskIdentifiers = []
-                    // A kept lesson holds a screenshot and this Mac's voice
-                    // audio: it stays with the chat on this Mac.
-                    cleanedMessage.keptLesson = nil
-                    cleanedMessage.lessonUse = nil
-                    // The user's attached files stay on this Mac.
-                    cleanedMessage.attachments = []
-                    keptMessages.append(cleanedMessage)
-                }
-                pendingQuestion = nil
-            }
-        }
-        guard !keptMessages.isEmpty else { return nil }
-        var exportedConversation = conversation
-        exportedConversation.messages = keptMessages
-        return exportedConversation
     }
 
     /// "Ada's Helper" → "Ada-s-Helper"; used for the package's file name.
@@ -223,7 +158,6 @@ enum ElfExporter {
 /// Why an elf can't be exported as it is.
 /// Each reason is its own whole sentence, so a translation can order it freely.
 nonisolated enum ElfExportProblem: LocalizedError, Equatable {
-    case chatsTooLargeWithTheFiles
     case tooManyFiles
     case filesTooLargeTogether
     case fileNameCannotBeShared(path: String)
@@ -232,11 +166,6 @@ nonisolated enum ElfExportProblem: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .chatsTooLargeWithTheFiles:
-            return String(
-                localized: "The chats can't go in a .elf file: together with the files they're too large. Export without chats.",
-                comment: "Elf export error: chats and files together are too large."
-            )
         case .tooManyFiles:
             let maximumFileCount = ElfImportValidator.maximumEntryCount
             return String(

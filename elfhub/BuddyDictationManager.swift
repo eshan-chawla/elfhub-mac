@@ -455,7 +455,6 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// on its way when its session ended can tell it's stale.
     private var dictationSessionGeneration = 0
     private var pendingStartRequestIdentifier = UUID()
-    private var contextualKeyterms: [String] = []
     private var activePermissionRequestTask: Task<Bool, Never>?
     /// Timestamp of the last completed permission request, used to debounce
     /// rapid follow-up requests that arrive before macOS updates its cache.
@@ -488,10 +487,6 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// Why the current backend can't be used yet (e.g. missing key), if so.
     var transcriptionProviderUnavailableExplanation: String? {
         transcriptionProvider.unavailableExplanation
-    }
-
-    func updateContextualKeyterms(_ contextualKeyterms: [String]) {
-        self.contextualKeyterms = contextualKeyterms
     }
 
     func startPushToTalkFromKeyboardShortcut(
@@ -1075,10 +1070,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         // Most important first: services that take only so many keep the
         // front of the list (`TranscriptionKeytermBudget`). The user's own
-        // words come first, then a Dictate take's snippet phrases, then the
-        // Elfs' names, then elfhub's built-in words.
+        // words come first, then a Dictate take's snippet phrases, then
+        // elfhub's built-in words.
         let snippetTriggers = activeStartSource == .dictationShortcut ? DictationSnippetStore.shared.triggers : []
-        let combinedKeyterms = TranscriptionVocabularyStore.shared.userWords + snippetTriggers + contextualKeyterms + baseKeyterms
+        let combinedKeyterms = TranscriptionVocabularyStore.shared.userWords + snippetTriggers + baseKeyterms
         var uniqueNormalizedKeyterms = Set<String>()
         var orderedKeyterms: [String] = []
 

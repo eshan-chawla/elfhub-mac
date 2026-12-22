@@ -200,8 +200,7 @@ struct ScreenLookToolTests {
         #expect(!workerToolNames.contains(LookAtScreenTool.toolName))
         let lookTool = LookAtScreenTool(screenLook: makeScreenLook(heldImageData: heldImageData, freshCaptureSource: FreshCaptureSource()))
         #expect(!lookTool.isAvailable(for: .backgroundWorker(taskInstruction: "x"), configuration: ElfConfiguration()))
-        #expect(lookTool.isAvailable(for: .mainForeground, configuration: ElfConfiguration()))
-        #expect(lookTool.isAvailable(for: .sideElfForeground, configuration: ElfConfiguration()))
+        #expect(lookTool.isAvailable(for: .foreground, configuration: ElfConfiguration()))
     }
 
     // MARK: - Looking
