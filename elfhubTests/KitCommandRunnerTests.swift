@@ -453,7 +453,8 @@ struct KitCommandRunnerTests {
     @Test func everyProcessAScriptStartedIsFound() async throws {
         let shellProcess = Process()
         shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
-        shellProcess.arguments = ["-c", "sleep 64 & sleep 65; wait"]
+        // The sleeps far outlast a stalled test run, so both are still there when they're looked for.
+        shellProcess.arguments = ["-c", "sleep 300 & sleep 301; wait"]
         try shellProcess.run()
         defer {
             for startedProcessIdentifier in ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier) {
@@ -461,7 +462,10 @@ struct KitCommandRunnerTests {
             }
             shellProcess.terminate()
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        let startDeadline = Date().addingTimeInterval(120)
+        while ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier).count < 2 && Date() < startDeadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
         #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier).count == 2)
         #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: 0x7FFF_FFF0).isEmpty)
     }
