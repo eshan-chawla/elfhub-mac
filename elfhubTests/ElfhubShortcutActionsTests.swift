@@ -435,7 +435,7 @@ private struct ContextRecordingTool: ElfTool {
     /// Waiting for an answer could take ten minutes; a cancel must end it
     /// long before the time limit (no wall-clock check: the full suite
     /// shares the main actor, so timings there are loose).
-    @Test(.timeLimit(.minutes(1))) func askAnElfStopsWaitingAtOnceWhenTheShortcutIsCancelled() async throws {
+    @Test(.timeLimit(.minutes(5))) func askAnElfStopsWaitingAtOnceWhenTheShortcutIsCancelled() async throws {
         let fixture = try Fixture(modelResponseDelayInSeconds: 3_600, maximumSecondsToWaitForAnAnswer: 600)
         defer { fixture.cleanUp() }
         let askingTask = Task { await fixture.shortcutActions.askElf(elfIdentifier: "juniper", text: "a slow question") }

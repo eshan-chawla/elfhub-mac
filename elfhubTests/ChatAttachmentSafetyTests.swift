@@ -260,7 +260,7 @@ struct ChatAttachmentSafetyTests {
         return folderURL
     }
 
-    @Test(.timeLimit(.minutes(1))) func aFIFOOrADeviceBehindASymlinkIsRefusedWithoutBeingRead() async throws {
+    @Test(.timeLimit(.minutes(5))) func aFIFOOrADeviceBehindASymlinkIsRefusedWithoutBeingRead() async throws {
         let folderURL = try Self.makeTemporaryFolder()
         defer { try? FileManager.default.removeItem(at: folderURL) }
         // Reading either would never end: a pipe waits for a writer, /dev/zero never runs out.

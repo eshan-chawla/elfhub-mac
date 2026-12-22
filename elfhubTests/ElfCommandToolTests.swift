@@ -558,14 +558,15 @@ struct ElfCommandToolTests {
         #expect(fileText.contains("https://[hidden]@example.com/repo"))
     }
 
+    /// The sleeps far outlast a stalled main actor (over 30 s in the full suite on CI), so only the stop can end them.
     @Test func stopEndsTheWholeProcessGroup() async throws {
         let runner = CommandFixture.makeRunner(parentEnvironment: ["HOME": NSTemporaryDirectory(), "TMPDIR": NSTemporaryDirectory()])
         // By cancelling the turn's task (Stop, Esc).
         let cancelledRunIdentifier = UUID()
         let cancelledRun = Task { @MainActor in
             await runner.run(
-                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 30 & /bin/sleep 31; wait"],
-                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 60, runIdentifier: cancelledRunIdentifier
+                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 300 & /bin/sleep 301; wait"],
+                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 600, runIdentifier: cancelledRunIdentifier
             )
         }
         let cancelledGroup = try await waitForProcessGroup(of: cancelledRunIdentifier, in: runner)
@@ -577,8 +578,8 @@ struct ElfCommandToolTests {
         let stoppedRunIdentifier = UUID()
         let stoppedRun = Task { @MainActor in
             await runner.run(
-                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 30 & /bin/sleep 31; wait"],
-                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 60, runIdentifier: stoppedRunIdentifier
+                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 300 & /bin/sleep 301; wait"],
+                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 600, runIdentifier: stoppedRunIdentifier
             )
         }
         let stoppedGroup = try await waitForProcessGroup(of: stoppedRunIdentifier, in: runner)
@@ -589,7 +590,7 @@ struct ElfCommandToolTests {
         // At its time limit.
         let timedOutRunIdentifier = UUID()
         let timedOutOutcome = await runner.run(
-            executablePath: "/bin/sleep", arguments: ["30"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 0.5,
+            executablePath: "/bin/sleep", arguments: ["300"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 0.5,
             runIdentifier: timedOutRunIdentifier
         )
         #expect(timedOutOutcome.ending == .timedOut)
@@ -598,8 +599,8 @@ struct ElfCommandToolTests {
         let finishedRunIdentifier = UUID()
         let finishedRun = Task { @MainActor in
             await runner.run(
-                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 30 </dev/null >/dev/null 2>&1 & /usr/bin/true"],
-                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 60, runIdentifier: finishedRunIdentifier
+                executablePath: "/bin/zsh", arguments: ["-f", "-c", "/bin/sleep 300 </dev/null >/dev/null 2>&1 & /usr/bin/true"],
+                workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 600, runIdentifier: finishedRunIdentifier
             )
         }
         let finishedGroup = try await waitForProcessGroup(of: finishedRunIdentifier, in: runner)
@@ -612,7 +613,7 @@ struct ElfCommandToolTests {
         let fixture = try CommandFixture()
         defer { fixture.cleanUp() }
         let context = fixture.approvalFixture.backgroundContext()
-        _ = try await fixture.tool.run(argumentsJSON: arguments("sleep 30"), context: context)
+        _ = try await fixture.tool.run(argumentsJSON: arguments("sleep 300"), context: context)
         let parkedRequest = try #require(context.parkedEffectApproval)
         let carryingOut = Task { @MainActor in
             await fixture.approvalFixture.gate.carryOutApprovedEffect(parkedRequest, elf: fixture.juniper, answer: .allowOnce, source: .click)
@@ -734,7 +735,7 @@ struct ElfCommandToolTests {
         )
         let runIdentifier = UUID()
         let run = Task { @MainActor in
-            await runner.run(executablePath: "/bin/sleep", arguments: ["30"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 60, runIdentifier: runIdentifier)
+            await runner.run(executablePath: "/bin/sleep", arguments: ["300"], workingFolderPath: NSTemporaryDirectory(), timeLimitSeconds: 600, runIdentifier: runIdentifier)
         }
         let processGroup = try await waitForProcessGroup(of: runIdentifier, in: runner)
         #expect(FileManager.default.fileExists(atPath: recordFileURL.path), "the running group is recorded")

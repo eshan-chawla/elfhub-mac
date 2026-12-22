@@ -943,14 +943,15 @@ struct ConnectorLocalCommandTests {
     }
 
     @Test func itInheritsNoneOfElfhubsOpenFiles() async throws {
-        // A file elfhub holds open (without close-on-exec), at a number nothing else uses.
+        // A file elfhub holds open (without close-on-exec), at a high number that was free: taking a fixed one
+        // could close a file another test has open.
         let heldFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("held-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: heldFileURL.path, contents: Data("private".utf8))
         let openedDescriptor = open(heldFileURL.path, O_RDONLY)
         try #require(openedDescriptor >= 0)
-        let heldDescriptor: Int32 = 211
-        try #require(dup2(openedDescriptor, heldDescriptor) == heldDescriptor)
+        let heldDescriptor = fcntl(openedDescriptor, F_DUPFD, 200)
         close(openedDescriptor)
+        try #require(heldDescriptor >= 200)
         defer {
             close(heldDescriptor)
             try? FileManager.default.removeItem(at: heldFileURL)
@@ -1147,9 +1148,9 @@ struct ConnectorLocalCommandTests {
 struct ConnectorChildProcessInputTests {
     @Test func closingTheInputDuringABlockedWriteLeavesTheDescriptorToTheWrite() async throws {
         let registry = ConnectorLocalProcessRegistry(recordFileURL: nil)
-        // sleep never reads its input, so a large write fills the pipe and blocks.
+        // sleep never reads its input, so a large write fills the pipe and blocks. It far outlasts a stalled test run.
         let childProcess = try ConnectorChildProcess.launch(
-            executablePath: "/bin/sleep", arguments: ["30"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
+            executablePath: "/bin/sleep", arguments: ["300"], environment: [:], workingDirectoryPath: NSTemporaryDirectory(), registry: registry
         )
         let inputDescriptor = childProcess.inputFileDescriptorAtLaunch
         let writeFinished = ConnectorStandardErrorTail(maximumBytes: 64)
@@ -1164,7 +1165,7 @@ struct ConnectorChildProcessInputTests {
         #expect(fcntl(inputDescriptor, F_GETFD) != -1, "the descriptor isn't closed under the write")
 
         childProcess.signalProcessGroup(SIGKILL)
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(120)
         while writeFinished.byteCount == 0 && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         #expect(writeFinished.text == "failed", "the write ends with an error once the command is gone")
         while !childProcess.hasExited() && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }

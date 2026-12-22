@@ -527,7 +527,7 @@ struct ChatGPTPlanAccountTests {
 
         let callbackURL = URL(string: "\(callbackListener.redirectURI)?code=the-code&state=the-state")!
         async let browserVisit = URLSession.shared.data(from: callbackURL)
-        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 10)
+        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 300)
         let (pageData, pageResponse) = try await browserVisit
 
         #expect(queryItems.first(where: { $0.name == "code" })?.value == "the-code")
@@ -547,7 +547,7 @@ struct ChatGPTPlanAccountTests {
 
         let callbackURL = URL(string: "\(callbackListener.redirectURI)?code=the-code&state=the-state")!
         async let browserVisit = URLSession.shared.data(from: callbackURL)
-        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 10)
+        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 300)
         _ = try await browserVisit
         #expect(queryItems.first(where: { $0.name == "code" })?.value == "the-code")
     }
@@ -562,7 +562,7 @@ struct ChatGPTPlanAccountTests {
         callbackListener.expectedState = "the-state"
         let callbackURL = URL(string: "\(callbackListener.redirectURI)?code=the-code&state=the-state")!
         async let browserVisit = URLSession.shared.data(from: callbackURL)
-        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 10)
+        let queryItems = try await callbackListener.waitForCallback(timeoutInSeconds: 300)
         _ = try await browserVisit
         #expect(queryItems.first(where: { $0.name == "code" })?.value == "the-code")
     }

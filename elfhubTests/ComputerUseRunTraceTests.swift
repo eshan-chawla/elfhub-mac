@@ -424,7 +424,9 @@ struct ComputerUseRunTraceTests {
         #expect(trace.subtaskTask == "put [typed text] in the email field")
         let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
         #expect(!traceFileText.lowercased().contains(typedEmailAddress))
-        #expect(!traceFileText.contains("4111"))
+        // Not just "4111": the file's random identifiers can hold those four characters.
+        #expect(!traceFileText.contains("4111 1111"))
+        #expect(!traceFileText.contains("41111111"))
     }
 
     @Test func aReportRoundsLastActionGetsAPlainCapture() async throws {

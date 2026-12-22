@@ -276,7 +276,8 @@ struct ComputerUseWakeGuardTests {
         let runIdentifier = screenActionCoordinator.beginComputerUseRun()
         defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
         let waitTask = Task { @MainActor in
-            try await screenActionCoordinator.waitInComputerUseRun(seconds: 30)
+            // Far longer than the full suite can stall the main actor, so only the cancel can end it.
+            try await screenActionCoordinator.waitInComputerUseRun(seconds: 600)
         }
         try? await Task.sleep(nanoseconds: 100_000_000)
         waitTask.cancel()

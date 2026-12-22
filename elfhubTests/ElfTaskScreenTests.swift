@@ -360,6 +360,7 @@ struct ElfTaskScreenTests {
         let answeredAt = Date()
         try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
         await scheduler.waitUntilIdle()
+        let idleAgainAt = Date()
 
         let finishedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
         #expect(finishedTask.status == .done)
@@ -374,11 +375,14 @@ struct ElfTaskScreenTests {
         // The scheduler's own deadline for the screen work leaves the run
         // time for a wait under way and the worker's last rounds.
         let screenWorkDeadline = try #require(recorder.screenWorkDeadlineReceived)
-        let expectedSecondsFromAnswer = ElfTaskScheduler.maximumDurationPerRunInSeconds
+        let expectedSecondsFromRunStart = ElfTaskScheduler.maximumDurationPerRunInSeconds
             + ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds
             + Double(ComputerUseRunLimits.current().maximumSteps) * ComputerUseRequestBudget.modelSecondsAllowedPerStep
             - ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds
-        #expect(abs(screenWorkDeadline.timeIntervalSince(answeredAt) - expectedSecondsFromAnswer) < 30)
+        // Counted from the run's start, which is some time between the answer and the run's end, however slow the machine.
+        let runStartedAt = screenWorkDeadline.addingTimeInterval(-expectedSecondsFromRunStart)
+        #expect(runStartedAt > answeredAt.addingTimeInterval(-1))
+        #expect(runStartedAt < idleAgainAt.addingTimeInterval(1))
     }
 
     @Test func aNoLetsItCarryOnWithoutTheScreen() async throws {
