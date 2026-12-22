@@ -66,7 +66,7 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 ### Dictate, kits and schedules
 
 - **Dictate into any app.** Hold the Dictate key and your own words — cleaned up, if you like — are typed into the app that was in front when you started. Never into password fields, secure input, apps you've kept private or a locked screen.
-- **Kits.** Saved commands — a script, a web page job or steps on screen — that your Elfs run without asking you each time. A kit that isn't elfhub's own runs only after it passes a check, and official kits come from elfhub's registry on GitHub.
+- **Kits.** Saved commands — a script, a web page job or steps on screen — that your Elfs run without asking you each time, except ones that post, send, buy, delete or change an account, which always ask. A kit that isn't elfhub's own runs only after it passes a check, and official kits come from elfhub's registry on GitHub.
 - **Browser extension.** elfhub's Chrome extension reads pages for your Elf, runs a kit's page commands only on that kit's own sites, and fills a text field only for a screen step that passed elfhub's checks — never a password, code, card or bank field. elfhub never asks it for a private website, and it never clicks or goes online itself.
 - **Schedules.** Reminders, scheduled tasks and watches on a file or page, made only from your own words or by hand, and run only while elfhub is open and your Mac is awake. Each schedule keeps one page that every run updates. A reminder never calls a model, and a scheduled run sees the screen only if you say yes.
 - **Morning brief.** Pick weekdays or every day and a time on your main Elf's Scheduled card, and a page fills each morning with your calendar, reminders, open tasks and, if you tick it, messages. It only reads.
@@ -151,7 +151,7 @@ You need an Apple silicon Mac with macOS 14.2+, and Xcode 26+ with its Metal Too
 2. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set `DEVELOPMENT_TEAM` and `ELFHUB_BUNDLE_IDENTIFIER` (a free Personal Team works).
 3. Select the `elfhub` scheme and press **⌘R**.
 
-Build from Xcode rather than `xcodebuild` in a terminal — terminal builds reset macOS privacy permissions (Screen Recording, Accessibility, …). The unit tests (`elfhubTests/`, about 4,900 of them) run with the `elfhub-OnlyUnitTest` scheme. Every pull request runs them in CI.
+Build from Xcode rather than `xcodebuild` in a terminal — terminal builds reset macOS privacy permissions (Screen Recording, Accessibility, …). The unit tests (`elfhubTests/`, about 5,100 of them) run with the `elfhub-OnlyUnitTest` scheme. Every pull request runs them in CI.
 
 ### How it fits together
 
